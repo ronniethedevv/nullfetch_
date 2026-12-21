@@ -17,9 +17,38 @@
   --acc-dim: #6d9c2f;
   --acc-faint: rgba(184, 255, 92, 0.08);
   --acc-pale: rgba(184, 255, 92, 0.18);
-  --ok: #b8ff5c;
+
+  /* Success is its own green, not the brand lime. They were the same value, so on the agent
+     console "the tunnel is up" and "connect to the mixnet" were the same colour and the eye could
+     not rank them. The accent means "this is the thing to press or follow"; these three mean "this
+     is the state of something". Each has a text colour, a border and a background tint, which is
+     the pattern that lets a status read at a glance without shouting. */
+  --ok: #3ddc97;
+  --ok-dim: #1f7a52;
+  --ok-faint: rgba(61, 220, 151, 0.1);
   --warn: #ffc857;
+  --warn-dim: #8a6a1d;
+  --warn-faint: rgba(255, 200, 87, 0.1);
   --err: #ff5a5f;
+  --err-dim: #8c2d31;
+  --err-faint: rgba(255, 90, 95, 0.1);
+
+  /* One spacing scale, so vertical rhythm is a choice rather than whatever each card happened to
+     use. Everything in the sheet picks from this: before it there were 8, 12, 16 and a stray 20,
+     and nothing separated one section from the next more than one paragraph from another. */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+
+  /* How wide a line of prose may get. Measured at 1440px before this: 123 characters a line, when
+     the readable range is 45 to 75. This product explains itself in sentences on nearly every
+     card, so the measure matters more here than the column width does. `ch` is the advance of a
+     zero, which in this face runs wider than the average letter, so 57ch measures out at about 70
+     real characters: checked by counting, not assumed. */
+  --measure: 57ch;
   --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --sans: "Inter", system-ui, sans-serif;
 }
@@ -43,10 +72,13 @@ body {
 }
 
 /* Mobile first: everything has to work at 360px. Judges mostly use a desktop, so the content
-   stops at 960px rather than stretching across a wide screen. */
+   stops rather than stretching across a wide screen. 820px, not the 960px this started at: the
+   prose inside a card stops at the measure, and at 960 that left a third of every card empty with
+   nothing to put in it. 820 keeps the figure grids whole and leaves an ordinary margin instead of
+   a hole. */
 .wrap {
   width: 100%;
-  max-width: 960px;
+  max-width: 820px;
   margin: 0 auto;
   padding: 0 16px 48px;
 }
@@ -122,9 +154,29 @@ button,
   cursor: pointer;
 }
 
+/* Three states, not two: resting, hover, pressed. A border that changes colour and nothing else
+   is easy to miss on a dark surface, so the surface moves a step as well. */
 button:hover:not(:disabled),
 .btn:hover {
   border-color: var(--acc-dim);
+  background: var(--surface-3);
+}
+
+button:active:not(:disabled),
+.btn:active {
+  background: var(--line);
+}
+
+/* `button:hover:not(:disabled)` outranks `button.primary`, so without these a primary button
+   loses its accent the moment the pointer touches it. */
+button.primary:hover:not(:disabled),
+.btn.primary:hover {
+  background: var(--acc-pale);
+  border-color: var(--acc);
+}
+button.primary:active:not(:disabled),
+.btn.primary:active {
+  background: var(--acc-faint);
 }
 
 button:disabled {
@@ -156,8 +208,33 @@ button.quiet {
   background: var(--surface-1);
   border: 1px solid var(--line);
   border-radius: 2px;
-  padding: 16px;
-  margin: 0 0 16px;
+  padding: var(--s4);
+  margin: 0 0 var(--s4);
+}
+
+/* Prose, and only prose. A figure, a row of numbers, an address or a snippet is not reading
+   matter and is left to take the width it needs.
+   This listed `.card > ul li` and `.card > ol li` first, which looked like "prose in a list" and
+   was in fact every session row and every step in the top-up card: both are lists used for layout,
+   and capping them cut each row's divider off at 70% of the card. Caught by rendering the buyer
+   screen against the deployed vault. The paragraphs inside those rows are the prose, not the rows. */
+.card > p,
+.notice > p,
+.app-row > p,
+.steps li p {
+  max-width: var(--measure);
+}
+
+/* The first card on a page carries the one line that says what the page is, so it gets a headline
+   rather than a label. Everything deeper stays at the dense size a dashboard wants. */
+.hero h1 {
+  font-size: 30px;
+  line-height: 1.15;
+  margin-bottom: var(--s3);
+}
+.hero > p:first-of-type {
+  font-size: 16px;
+  color: var(--text);
 }
 
 .row {
@@ -206,19 +283,25 @@ button.quiet {
   color: var(--text-dim);
 }
 
+/* A tint behind the text as well as a border. Outlined text alone sits too close to the card it
+   is on to read as a state at a glance, and a full-strength border on a 12px pill is the loudest
+   thing on the row. */
 .pill.ok {
   color: var(--ok);
-  border-color: var(--acc-dim);
+  border-color: var(--ok-dim);
+  background: var(--ok-faint);
 }
 
 .pill.warn {
   color: var(--warn);
-  border-color: var(--warn);
+  border-color: var(--warn-dim);
+  background: var(--warn-faint);
 }
 
 .pill.err {
   color: var(--err);
-  border-color: var(--err);
+  border-color: var(--err-dim);
+  background: var(--err-faint);
 }
 
 .notice {
@@ -232,10 +315,12 @@ button.quiet {
 
 .notice.warn {
   border-left-color: var(--warn);
+  background: var(--warn-faint);
 }
 
 .notice.err {
   border-left-color: var(--err);
+  background: var(--err-faint);
 }
 
 header.top {
@@ -302,8 +387,19 @@ nav.tabs a[aria-current="page"] {
   font-size: 13px;
 }
 
+/* This named `--accent`, which is not a token in this sheet: the variable resolved to nothing and
+   a success notice fell back to the same grey border as a neutral one. */
 .notice.ok {
-  border-left-color: var(--accent);
+  border-left-color: var(--ok);
+  background: var(--ok-faint);
+}
+
+/* A plain notice is an aside and stays dim. One that carries a state is the thing the reader came
+   for, so it gets full-strength text: dim grey on a tint reads as something already dealt with. */
+.notice.ok,
+.notice.warn,
+.notice.err {
+  color: var(--text);
 }
 
 /* The one figure a buyer looks for first, so it is the largest thing on the card. */
@@ -396,7 +492,12 @@ label.radio input {
 }
 .app-row {
   border-top: 1px solid var(--line);
-  padding: 16px 0;
+  padding: var(--s4) var(--s3);
+  margin: 0 calc(var(--s3) * -1);
+}
+/* A row holds a control, so it is interactive and says so when the pointer is on it. */
+.app-row:hover {
+  background: var(--surface-2);
 }
 .app-row:first-child {
   border-top: 0;
@@ -475,11 +576,29 @@ button.ghost {
    group: the eye has to travel too far to tie "left" back to "set aside". The content column
    stays wide for prose, the controls do not. */
 @media (min-width: 720px) {
+  /* 14px is right on a phone held close and small on a desktop monitor at arm's length. The
+     comparable products run 14 to 16 for body text on a wide screen; this takes the middle. */
+  body {
+    font-size: 15px;
+  }
+  /* More air between cards once there is room for it, so a page reads as sections rather than as
+     one long strip. The headline grows with the column. */
+  .card {
+    padding: var(--s5);
+    margin-bottom: var(--s5);
+  }
+  .hero h1 {
+    font-size: 40px;
+  }
   .figures {
     max-width: 520px;
   }
+  /* Every control stops at the same width, so a card reads as one column of things to fill in
+     rather than a stack of boxes of different lengths. A fieldset left full width was a 770px
+     outline around two radio buttons. */
   input,
-  select {
+  select,
+  fieldset {
     max-width: 320px;
   }
   .secret,

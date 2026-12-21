@@ -123,7 +123,7 @@ export function ApproveCard({
             // listings can carry the same name and the same owner, and a buyer picking between
             // them needs something that is actually unique.
             <option key={api.apiId.toString(10)} value={api.apiId.toString(10)}>
-              #{api.apiId.toString(10)} {api.name} ({shortAddress(api.owner)}){api.active ? "" : " — inactive"}
+              #{api.apiId.toString(10)} {api.name} ({shortAddress(api.owner)}){api.active ? "" : " (paused)"}
             </option>
           ))}
         </select>

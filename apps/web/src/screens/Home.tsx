@@ -2,7 +2,7 @@
 export function Home() {
   return (
     <>
-      <div className="card">
+      <div className="card hero">
         <h1>Prepaid API access with private balances</h1>
         <p>Sellers store no keys. You give each app its own budget.</p>
         <div className="row">

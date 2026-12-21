@@ -487,7 +487,7 @@ function hostOf(origin: string): string | undefined {
 }
 
 function msOf(value: number | undefined): string {
-  return value === undefined ? "—" : `${value} ms`;
+  return value === undefined ? "not yet" : `${value} ms`;
 }
 
 function medianOf(values: readonly number[]): number | undefined {
