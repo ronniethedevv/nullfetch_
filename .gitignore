@@ -31,3 +31,6 @@ gate-state*.json
 # Produced by npm run nym:smoke and the agent; uploaded as a workflow artifact, never committed.
 routing-report.json
 routing-report*.json
+
+# Produced by npm run smoke:testnet. The hashes that matter are recorded in the tracker.
+smoke-report*.json

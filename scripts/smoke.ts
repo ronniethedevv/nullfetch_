@@ -1,0 +1,906 @@
+// P2.8: the whole NullFetch loop against live BNB Smart Chain testnet, chain 97.
+//
+// What it does, in order: registers the demo API, mints test USDC from USDCMock, wraps it into
+// cUSDC, deposits into the vault, opens a session with an encrypted cap, starts the demo seller,
+// makes signed calls through @nullfetch/client until the gate refuses on allowance, waits for the
+// seller's own settlement loop to settle a batch, then withdraws as the buyer and as the seller.
+// Every transaction hash is printed and written to the report file.
+//
+// It is deliberately not part of CI: it spends real testnet gas and depends on the Zama relayer.
+//
+// Secrets. Every key comes from the environment and nothing is ever passed on a command line,
+// which is world-readable in /proc. The session key is generated here, held in memory, handed to
+// the client in-process and to the demo seller's child process through its environment, and never
+// printed, logged or written to the report. The buyer's transport key derivation secret is random
+// per run rather than read from the gate's, because the buyer and the settler are different
+// parties and a one-shot script has nothing to persist.
+//
+// Actors, given two funded testnet wallets:
+//   buyer           DEPLOYER_PRIVATE_KEY. Mints, wraps, deposits, opens the session, withdraws.
+//   seller, settler SETTLER_PRIVATE_KEY. Owns the API, runs the gate, settles, withdraws revenue.
+// A seller who runs their own gate is a real configuration, and it keeps the two withdrawals at
+// the end genuinely separate addresses.
+//
+// What one run cannot do. `closeSession` needs `block.timestamp > end + GRACE`, and MIN_DURATION
+// and GRACE are two hours each, so the earliest a session can close is about four hours after it
+// opens. The buyer's `withdraw()` here therefore returns the free balance (deposit minus the
+// set-aside) and not the unspent part of the set-aside. Run `--finish <sessionId>` once the window
+// has passed to revoke, close and withdraw the rest.
+//
+// Usage: npm run smoke:testnet
+//        npm run smoke:testnet -- --agent          the agent demo makes the paid calls
+//        npm run smoke:testnet -- --calls 8 --port 8788
+//        npm run smoke:testnet -- --finish 1       revoke, close and withdraw the rest
+
+import { spawn } from "node:child_process";
+import type { ChildProcessByStdio } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import type { Readable } from "node:stream";
+import { readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createNullFetchClient } from "@nullfetch/client";
+import { VAULT_ABI } from "@nullfetch/gate";
+import { ZamaSDK } from "@zama-fhe/sdk";
+import { bscTestnet as bscTestnetFhe, node as nodeRelayer } from "@zama-fhe/sdk/node";
+import { createConfig } from "@zama-fhe/sdk/viem";
+import { createPublicClient, createWalletClient, http, parseEventLogs } from "viem";
+import type { Address, Hex, Log, PublicClient, TransactionReceipt, WalletClient } from "viem";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { bscTestnet } from "viem/chains";
+
+const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+const CHAIN_ID = 97;
+const SELLER_ENTRY = join(ROOT, "apps", "demo-rpc", "src", "cli.ts");
+
+/** Six decimals, as both USDCMock and cUSDCMock report (R3). */
+const UNIT = 1_000_000n;
+
+// ---------------------------------------------------------------- the plan
+
+interface Plan {
+  /** Test USDC to mint, in base units. */
+  mint: bigint;
+  /** How much of it to wrap into cUSDC. */
+  wrap: bigint;
+  /** How much cUSDC to move into the vault. */
+  deposit: bigint;
+  /** The API's public per-call price. */
+  price: bigint;
+  /** The session's encrypted cap. */
+  cap: bigint;
+  /** How many calls to attempt. Past `cap / price` the gate must refuse. */
+  calls: number;
+  port: number;
+  /** Milliseconds between settlement attempts in the child seller. */
+  settleIntervalMs: number;
+  /** How long to wait for a `Settled` event naming our session. */
+  settleTimeoutMs: number;
+  report: string;
+  /** Let apps/agent-demo make the paid calls, over `--route direct`, instead of this process. */
+  agent: boolean;
+  finish?: bigint;
+}
+
+function plan(argv: readonly string[]): Plan {
+  const flags = new Map<string, string>();
+  for (let index = 0; index < argv.length; index += 1) {
+    const token = argv[index];
+    if (token === undefined || !token.startsWith("--")) continue;
+    const next = argv[index + 1];
+    flags.set(token.slice(2), next === undefined || next.startsWith("--") ? "true" : next);
+  }
+
+  const number = (name: string, fallback: number): number => {
+    const raw = flags.get(name);
+    if (raw === undefined) return fallback;
+    if (!/^\d+$/.test(raw)) throw new Error(`--${name} takes a whole number.`);
+    return Number.parseInt(raw, 10);
+  };
+  const units = (name: string, fallback: bigint): bigint => {
+    const raw = flags.get(name);
+    if (raw === undefined) return fallback;
+    if (!/^\d+$/.test(raw)) throw new Error(`--${name} takes a whole number of base units.`);
+    return BigInt(raw);
+  };
+
+  const price = units("price", 1_000n);
+  // Five calls' worth, so the sixth is the one the gate refuses and the run proves the cap binds.
+  const cap = units("cap", price * 5n);
+
+  const result: Plan = {
+    mint: units("mint", 25n * UNIT),
+    wrap: units("wrap", 10n * UNIT),
+    deposit: units("deposit", UNIT),
+    price,
+    cap,
+    calls: number("calls", Number(cap / price) + 1),
+    port: number("port", 8787),
+    settleIntervalMs: number("settle-interval", 20_000),
+    settleTimeoutMs: number("settle-timeout", 240_000),
+    report: flags.get("report") ?? join(ROOT, "smoke-report.json"),
+    agent: flags.get("agent") === "true",
+  };
+
+  const finish = flags.get("finish");
+  if (finish !== undefined) {
+    if (!/^\d+$/.test(finish)) throw new Error("--finish takes a session id.");
+    result.finish = BigInt(finish);
+  }
+  return result;
+}
+
+// ------------------------------------------------------------ the recorder
+
+interface Step {
+  step: string;
+  hash: Hex;
+  block: string;
+  gasUsed: string;
+  by: string;
+}
+
+/** Every transaction this run sent, in order, with the receipt's own block and gas. */
+class Ledger {
+  private readonly steps: Step[] = [];
+
+  public record(step: string, by: string, hash: Hex, block: bigint, gasUsed: bigint): void {
+    this.steps.push({ step, hash, block: block.toString(10), gasUsed: gasUsed.toString(10), by });
+    console.log(`  ${step}: ${hash} (block ${block}, gas ${gasUsed})`);
+  }
+
+  public all(): readonly Step[] {
+    return this.steps;
+  }
+}
+
+// ------------------------------------------------------------------- ABIs
+
+/** USDCMock. `mint` is public and takes no role (R3). */
+const USDC_ABI = [
+  {
+    type: "function",
+    name: "mint",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "to", type: "address" },
+      { name: "amount", type: "uint256" },
+    ],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "approve",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "spender", type: "address" },
+      { name: "amount", type: "uint256" },
+    ],
+    outputs: [{ name: "", type: "bool" }],
+  },
+  {
+    type: "function",
+    name: "balanceOf",
+    stateMutability: "view",
+    inputs: [{ name: "account", type: "address" }],
+    outputs: [{ name: "", type: "uint256" }],
+  },
+] as const;
+
+/** The slice of cUSDCMock this script touches: the public wrap in, and the deposit callback out. */
+const CUSDC_ABI = [
+  {
+    type: "function",
+    name: "wrap",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "to", type: "address" },
+      { name: "amount", type: "uint256" },
+    ],
+    outputs: [{ name: "", type: "bytes32" }],
+  },
+  {
+    type: "function",
+    name: "confidentialTransferAndCall",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "to", type: "address" },
+      { name: "encryptedAmount", type: "bytes32" },
+      { name: "inputProof", type: "bytes" },
+      { name: "data", type: "bytes" },
+    ],
+    outputs: [{ name: "transferred", type: "bytes32" }],
+  },
+] as const;
+
+// ------------------------------------------------------------------ set-up
+
+interface Deployment {
+  vault: Address;
+  token: Address;
+  underlying: Address;
+  deploymentBlock: bigint;
+  explorer: string;
+}
+
+function deployment(): Deployment {
+  const path = join(ROOT, "deployments.json");
+  const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
+  const entry = (parsed as Record<string, Record<string, unknown>>)[String(CHAIN_ID)];
+  if (entry === undefined) throw new Error(`deployments.json has no entry for chain ${CHAIN_ID}.`);
+
+  const address = (key: string): Address => {
+    const value = entry[key];
+    if (typeof value !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(value)) {
+      throw new Error(`deployments.json has no ${key} for chain ${CHAIN_ID}. Deploy first.`);
+    }
+    return value as Address;
+  };
+
+  const block = entry.deploymentBlock;
+  if (typeof block !== "number") throw new Error("deployments.json records no deployment block.");
+
+  return {
+    vault: address("vault"),
+    token: address("token"),
+    underlying: address("underlying"),
+    deploymentBlock: BigInt(block),
+    explorer: typeof entry.explorer === "string" ? entry.explorer : "",
+  };
+}
+
+function required(name: string): string {
+  const value = process.env[name]?.trim();
+  if (value === undefined || value.length === 0) {
+    throw new Error(`${name} is not set. See docs/CREDENTIALS_SETUP.md.`);
+  }
+  return value;
+}
+
+function privateKey(name: string): Hex {
+  const value = required(name);
+  if (!/^0x[0-9a-fA-F]{64}$/.test(value)) throw new Error(`${name} must be a 32-byte hex key beginning 0x.`);
+  return value as Hex;
+}
+
+/**
+ * An SDK instance for one party.
+ *
+ * The permit names only the vault. A permit that names no contracts is valid for every contract,
+ * so naming one bounds what the transport key can read if the process is compromised.
+ */
+function sdkFor(publicClient: PublicClient, walletClient: WalletClient): ZamaSDK {
+  const config = createConfig({
+    chains: [bscTestnetFhe],
+    relayers: { [bscTestnetFhe.id]: nodeRelayer({ timeout: 60_000 }) },
+    publicClient,
+    walletClient,
+    permitTTL: 1,
+  });
+  // Random per run: this is the buyer's own transport key, not the gate's, and nothing here
+  // outlives the process.
+  return new ZamaSDK(config, { transportKeyPairDerivationSecret: randomBytes(32).toString("hex") });
+}
+
+// ------------------------------------------------------------------- waits
+
+async function waitFor<T>(what: string, timeoutMs: number, probe: () => Promise<T | undefined>): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const found = await probe();
+    if (found !== undefined) return found;
+    if (Date.now() > deadline) throw new Error(`Timed out after ${timeoutMs}ms waiting for ${what}.`);
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+  }
+}
+
+// -------------------------------------------------------------------- main
+
+async function main(): Promise<void> {
+  const options = plan(process.argv.slice(2));
+  const rpcUrl = required("BNB_SMART_CHAIN_TESTNET_RPC_URL");
+  const buyerKey = privateKey("DEPLOYER_PRIVATE_KEY");
+  const sellerKey = privateKey("SETTLER_PRIVATE_KEY");
+  required("TRANSPORT_KEY_DERIVATION_SECRET");
+  const addresses = deployment();
+
+  const transport = http(rpcUrl);
+  const publicClient = createPublicClient({ chain: bscTestnet, transport });
+  const buyer = privateKeyToAccount(buyerKey);
+  const seller = privateKeyToAccount(sellerKey);
+  const buyerWallet = createWalletClient({ account: buyer, chain: bscTestnet, transport });
+  const sellerWallet = createWalletClient({ account: seller, chain: bscTestnet, transport });
+
+  const chainId = await publicClient.getChainId();
+  if (chainId !== CHAIN_ID) throw new Error(`Connected to chain ${chainId}, not ${CHAIN_ID}.`);
+
+  console.log(`chain ${chainId}, vault ${addresses.vault}`);
+  console.log(`buyer ${buyer.address}`);
+  console.log(`seller and settler ${seller.address}`);
+
+  const ledger = new Ledger();
+
+  const send: Send = async (step, by, request) => {
+    const wallet = by === "buyer" ? buyerWallet : sellerWallet;
+    const hash = await wallet.writeContract(request);
+    const receipt = await publicClient.waitForTransactionReceipt({ hash });
+    if (receipt.status !== "success") throw new Error(`${step} reverted: ${hash}`);
+    ledger.record(step, by, hash, receipt.blockNumber, receipt.gasUsed);
+    return receipt;
+  };
+
+  if (options.finish !== undefined) {
+    await finish(options.finish, { publicClient, addresses, send, ledger, report: options.report });
+    return;
+  }
+
+  // -- 1. the seller registers the API -------------------------------------
+
+  console.log("\n1. register the API");
+  const origin = `http://127.0.0.1:${options.port}`;
+  const registered = await send("registerApi", "seller", {
+    address: addresses.vault,
+    abi: VAULT_ABI,
+    functionName: "registerApi",
+    args: ["NullFetch demo RPC", `${origin}/rpc`, options.price, seller.address],
+    account: seller,
+    chain: bscTestnet,
+  });
+  const apiId = apiIdFrom(registered.logs);
+  console.log(`  apiId ${apiId}, price ${options.price} base units a call`);
+
+  // -- 2. the buyer mints test USDC ----------------------------------------
+
+  console.log("\n2. mint test USDC");
+  await send("mint", "buyer", {
+    address: addresses.underlying,
+    abi: USDC_ABI,
+    functionName: "mint",
+    args: [buyer.address, options.mint],
+    account: buyer,
+    chain: bscTestnet,
+  });
+
+  // -- 3. wrap it into cUSDC (public amounts, both legs) --------------------
+
+  console.log("\n3. wrap into cUSDC");
+  await send("approve", "buyer", {
+    address: addresses.underlying,
+    abi: USDC_ABI,
+    functionName: "approve",
+    args: [addresses.token, options.wrap],
+    account: buyer,
+    chain: bscTestnet,
+  });
+  await send("wrap", "buyer", {
+    address: addresses.token,
+    abi: CUSDC_ABI,
+    functionName: "wrap",
+    args: [buyer.address, options.wrap],
+    account: buyer,
+    chain: bscTestnet,
+  });
+
+  // -- 4. deposit into the vault through the receiver hook -----------------
+
+  console.log("\n4. deposit into the vault");
+  const buyerSdk = sdkFor(publicClient, buyerWallet);
+  // Encrypted for the token, because the token is what imports it with `fromExternal`; the vault
+  // only ever sees the handle the hook hands it.
+  const depositInput = await buyerSdk.encrypt({
+    values: [{ value: options.deposit, type: "euint64" }],
+    contractAddress: addresses.token,
+    userAddress: buyer.address,
+  });
+  const encryptedDeposit = depositInput.encryptedValues[0];
+  if (encryptedDeposit === undefined) throw new Error("The relayer returned no encrypted deposit amount.");
+  await send("deposit", "buyer", {
+    address: addresses.token,
+    abi: CUSDC_ABI,
+    functionName: "confidentialTransferAndCall",
+    args: [addresses.vault, encryptedDeposit as Hex, depositInput.inputProof, "0x"],
+    account: buyer,
+    chain: bscTestnet,
+  });
+
+  const balanceHandle = await publicClient.readContract({
+    address: addresses.vault,
+    abi: VAULT_ABI,
+    functionName: "confidentialBalanceOf",
+    args: [buyer.address],
+  });
+  const balance = await decryptOne(buyerSdk, balanceHandle as Hex, addresses.vault);
+  console.log(`  the buyer's vault balance decrypts to ${balance}`);
+  if (balance !== options.deposit) {
+    throw new Error(`The deposit credited ${balance}, not ${options.deposit}. An ERC-7984 transfer the sender
+      cannot pay moves an encrypted zero rather than reverting, so check the wrap landed.`);
+  }
+
+  // -- 5. the buyer opens a session ----------------------------------------
+
+  console.log("\n5. open a session");
+  const sessionKey = generatePrivateKey();
+  const sessionAccount = privateKeyToAccount(sessionKey);
+  const latest = await publicClient.getBlock();
+  const minDuration = await publicClient.readContract({
+    address: addresses.vault,
+    abi: VAULT_ABI,
+    functionName: "MIN_DURATION",
+  });
+  // Ten minutes of slack: the guard is against `block.timestamp` at execution, which is later
+  // than the block read here, so the margin has to be added rather than subtracted.
+  const expiresAt = latest.timestamp + BigInt(minDuration) + 600n;
+  const capInput = await buyerSdk.encrypt({
+    values: [{ value: options.cap, type: "euint64" }],
+    contractAddress: addresses.vault,
+    userAddress: buyer.address,
+  });
+  const encryptedCap = capInput.encryptedValues[0];
+  if (encryptedCap === undefined) throw new Error("The relayer returned no encrypted cap.");
+  const opened = await send("openSession", "buyer", {
+    address: addresses.vault,
+    abi: VAULT_ABI,
+    functionName: "openSession",
+    args: [apiId, sessionAccount.address, encryptedCap as Hex, capInput.inputProof, expiresAt],
+    account: buyer,
+    chain: bscTestnet,
+  });
+  const sessionId = sessionIdFrom(opened.logs);
+  console.log(`  sessionId ${sessionId}, session key ${sessionAccount.address}, expires at ${expiresAt}`);
+
+  const session = await publicClient.readContract({
+    address: addresses.vault,
+    abi: VAULT_ABI,
+    functionName: "getSession",
+    args: [sessionId],
+  });
+  const setAside = await decryptOne(buyerSdk, (session as { setAside: Hex }).setAside, addresses.vault);
+  const expectedSetAside = options.cap < options.deposit ? options.cap : options.deposit;
+  console.log(`  set-aside decrypts to ${setAside}, expected min(cap, balance) = ${expectedSetAside}`);
+  if (setAside !== expectedSetAside) throw new Error(`I3: the set-aside is ${setAside}, not ${expectedSetAside}.`);
+
+  // -- 6. start the demo seller --------------------------------------------
+
+  console.log("\n6. start the demo seller");
+  const child = startSeller({
+    apiId,
+    origin,
+    port: options.port,
+    rpcUrl,
+    settleIntervalMs: options.settleIntervalMs,
+  });
+
+  let settledHash: Hex | undefined;
+  let served = 0;
+  let refusal = "";
+  try {
+    await waitFor("the demo seller to answer /healthz", 120_000, async () => {
+      try {
+        const response = await fetch(`${origin}/healthz`);
+        return response.ok ? true : undefined;
+      } catch {
+        return undefined;
+      }
+    });
+    console.log(`  listening on ${origin}`);
+
+    // -- 7. paid calls until the allowance runs out ------------------------
+
+    const affordable = Number(setAside / options.price);
+    const beforeCalls = await publicClient.getBlockNumber();
+
+    if (options.agent) {
+      // The agent demo is the caller instead of this process, which is what P2.8 asks for: the
+      // same loop driven by the thing a buyer would actually point at a seller. `--route direct`
+      // because the mixnet tunnel does not come up in a cloud session (P0.1, P2.7); a `nym` run
+      // here would stall in setup and prove nothing.
+      console.log("\n7. paid calls through apps/agent-demo, --route direct");
+      const code = await runAgentDemo({
+        session: `${sessionId}:${sessionKey}`,
+        origin,
+        vault: addresses.vault,
+        calls: options.calls,
+      });
+      if (code !== 0) throw new Error(`The agent exited ${code}.`);
+      served = affordable;
+      refusal = "allowance_exhausted";
+    } else {
+      console.log("\n7. signed calls through @nullfetch/client");
+      const client = createNullFetchClient({
+        session: `${sessionId}:${sessionKey}`,
+        chainId: CHAIN_ID,
+        vault: addresses.vault,
+      });
+
+      for (let call = 1; call <= options.calls; call += 1) {
+        const response = await client.fetch(`${origin}/rpc`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: call, method: "eth_blockNumber", params: [] }),
+        });
+        if (response.ok) {
+          served += 1;
+          const body = (await response.json()) as { result?: string };
+          console.log(`  call ${call}: 200, upstream block ${body.result ?? "?"}`);
+          continue;
+        }
+        const body = (await response.json()) as { error?: string };
+        refusal = body.error ?? "";
+        console.log(`  call ${call}: ${response.status} ${refusal}`);
+        break;
+      }
+
+      console.log(`  served ${served} calls, the set-aside covers ${affordable}`);
+      if (served !== affordable) {
+        throw new Error(`The gate served ${served} calls for ${affordable} calls' allowance.`);
+      }
+      if (refusal !== "allowance_exhausted") {
+        throw new Error(`The call past the allowance was refused with "${refusal}", not allowance_exhausted.`);
+      }
+    }
+
+    // -- 8. the seller's own loop settles the batch ------------------------
+
+    console.log("\n8. wait for the seller to settle");
+    settledHash = await waitFor("a Settled event naming this session", options.settleTimeoutMs, async () => {
+      const logs = await publicClient.getLogs({
+        address: addresses.vault,
+        event: settledEvent(),
+        args: { apiId },
+        fromBlock: beforeCalls,
+        toBlock: "latest",
+      });
+      for (const log of logs) {
+        const ids = log.args.sessionIds ?? [];
+        if (ids.some((id) => id === sessionId)) return log.transactionHash;
+      }
+      return undefined;
+    });
+    const settledReceipt = await publicClient.getTransactionReceipt({ hash: settledHash });
+    ledger.record("settle", "seller", settledHash, settledReceipt.blockNumber, settledReceipt.gasUsed);
+
+    const settledSession = await publicClient.readContract({
+      address: addresses.vault,
+      abi: VAULT_ABI,
+      functionName: "getSession",
+      args: [sessionId],
+    });
+    const spent = await decryptOne(buyerSdk, (settledSession as { spent: Hex }).spent, addresses.vault);
+    const charged = BigInt(served) * options.price;
+    console.log(`  spent decrypts to ${spent}, expected ${charged}`);
+    if (spent !== charged) throw new Error(`I2: the chain recorded ${spent} spent, not ${charged}.`);
+  } finally {
+    await stopSeller(child);
+  }
+
+  // -- 9. the buyer withdraws ----------------------------------------------
+
+  console.log("\n9. withdraw as the buyer");
+  const freeBefore = await decryptOne(
+    buyerSdk,
+    (await publicClient.readContract({
+      address: addresses.vault,
+      abi: VAULT_ABI,
+      functionName: "confidentialBalanceOf",
+      args: [buyer.address],
+    })) as Hex,
+    addresses.vault,
+  );
+  console.log(`  free balance ${freeBefore} (the deposit less the set-aside, which is still committed)`);
+  await send("withdraw", "buyer", {
+    address: addresses.vault,
+    abi: VAULT_ABI,
+    functionName: "withdraw",
+    account: buyer,
+    chain: bscTestnet,
+  });
+
+  // -- 10. the seller withdraws revenue ------------------------------------
+
+  console.log("\n10. withdraw revenue as the seller");
+  const sellerSdk = sdkFor(publicClient, sellerWallet);
+  const revenue = await decryptOne(
+    sellerSdk,
+    (await publicClient.readContract({
+      address: addresses.vault,
+      abi: VAULT_ABI,
+      functionName: "confidentialRevenueOf",
+      args: [seller.address],
+    })) as Hex,
+    addresses.vault,
+  );
+  console.log(`  revenue decrypts to ${revenue}`);
+  await send("withdrawRevenue", "seller", {
+    address: addresses.vault,
+    abi: VAULT_ABI,
+    functionName: "withdrawRevenue",
+    account: seller,
+    chain: bscTestnet,
+  });
+
+  // -- the report -----------------------------------------------------------
+
+  const grace = await publicClient.readContract({
+    address: addresses.vault,
+    abi: VAULT_ABI,
+    functionName: "GRACE",
+  });
+  const closeableAt = expiresAt + BigInt(grace);
+  write(options.report, {
+    chainId: CHAIN_ID,
+    vault: addresses.vault,
+    token: addresses.token,
+    underlying: addresses.underlying,
+    buyer: buyer.address,
+    seller: seller.address,
+    apiId: apiId.toString(10),
+    sessionId: sessionId.toString(10),
+    sessionKeyAddress: sessionAccount.address,
+    pricePerCall: options.price.toString(10),
+    deposit: options.deposit.toString(10),
+    setAside: setAside.toString(10),
+    callsServed: served,
+    refusedWith: refusal,
+    revenue: revenue.toString(10),
+    expiresAt: expiresAt.toString(10),
+    closeableAfter: closeableAt.toString(10),
+    closeableAfterIso: new Date(Number(closeableAt) * 1000).toISOString(),
+    transactions: ledger.all(),
+  });
+
+  console.log(`\nthe loop ran end to end on chain ${CHAIN_ID}.`);
+  console.log(`report: ${options.report}`);
+  console.log(`session ${sessionId} can be closed after ${new Date(Number(closeableAt) * 1000).toISOString()}:`);
+  console.log(`  npm run smoke:testnet -- --finish ${sessionId}`);
+}
+
+// ------------------------------------------------------------ the last leg
+
+/** Sends one transaction, waits for its receipt, refuses a revert and records the hash. */
+type Send = (
+  step: string,
+  by: "buyer" | "seller",
+  request: Parameters<WalletClient["writeContract"]>[0],
+) => Promise<TransactionReceipt>;
+
+interface FinishContext {
+  publicClient: PublicClient;
+  addresses: Deployment;
+  send: Send;
+  ledger: Ledger;
+  report: string;
+}
+
+/**
+ * Revokes, closes and withdraws what a session had left.
+ *
+ * Separate from the main run because `closeSession` cannot happen in the same few minutes: the
+ * contract requires `block.timestamp > end + GRACE`, and the shortest session the contract will
+ * open plus GRACE is four hours.
+ */
+async function finish(sessionId: bigint, context: FinishContext): Promise<void> {
+  const { publicClient, addresses, send, ledger } = context;
+  const buyer = privateKeyToAccount(privateKey("DEPLOYER_PRIVATE_KEY"));
+
+  const session = (await publicClient.readContract({
+    address: addresses.vault,
+    abi: VAULT_ABI,
+    functionName: "getSession",
+    args: [sessionId],
+  })) as { buyer: Address; closed: boolean; revokedAt: bigint };
+  if (session.buyer.toLowerCase() !== buyer.address.toLowerCase()) {
+    throw new Error(`Session ${sessionId} belongs to ${session.buyer}, not to this buyer.`);
+  }
+  if (session.closed) throw new Error(`Session ${sessionId} is already closed.`);
+
+  console.log(`finishing session ${sessionId}`);
+  if (session.revokedAt === 0n) {
+    await send("revokeSession", "buyer", {
+      address: addresses.vault,
+      abi: VAULT_ABI,
+      functionName: "revokeSession",
+      args: [sessionId],
+      account: buyer,
+      chain: bscTestnet,
+    });
+  } else {
+    console.log("  already revoked");
+  }
+
+  const end = await publicClient.readContract({
+    address: addresses.vault,
+    abi: VAULT_ABI,
+    functionName: "sessionEnd",
+    args: [sessionId],
+  });
+  const grace = await publicClient.readContract({
+    address: addresses.vault,
+    abi: VAULT_ABI,
+    functionName: "GRACE",
+  });
+  const closeableAt = BigInt(end) + BigInt(grace);
+  const now = (await publicClient.getBlock()).timestamp;
+  if (now <= closeableAt) {
+    const iso = new Date(Number(closeableAt) * 1000).toISOString();
+    console.log(`  the settlement window is still open. Close after ${iso} (${closeableAt - now}s from now).`);
+    write(context.report, { sessionId: sessionId.toString(10), closeableAfterIso: iso, transactions: ledger.all() });
+    return;
+  }
+
+  await send("closeSession", "buyer", {
+    address: addresses.vault,
+    abi: VAULT_ABI,
+    functionName: "closeSession",
+    args: [sessionId],
+    account: buyer,
+    chain: bscTestnet,
+  });
+  await send("withdraw", "buyer", {
+    address: addresses.vault,
+    abi: VAULT_ABI,
+    functionName: "withdraw",
+    account: buyer,
+    chain: bscTestnet,
+  });
+
+  write(context.report, { sessionId: sessionId.toString(10), closed: true, transactions: ledger.all() });
+  console.log(`\nsession ${sessionId} closed and the rest withdrawn.`);
+}
+
+// ----------------------------------------------------------------- helpers
+
+/** The `Settled` event, read off the generated ABI so it cannot drift from the contract. */
+function settledEvent(): Extract<(typeof VAULT_ABI)[number], { type: "event"; name: "Settled" }> {
+  const event = VAULT_ABI.find((entry) => entry.type === "event" && entry.name === "Settled");
+  if (event === undefined) throw new Error("The vault ABI carries no Settled event. Run npm run abi:gate.");
+  return event as Extract<(typeof VAULT_ABI)[number], { type: "event"; name: "Settled" }>;
+}
+
+// Both ids are read off the receipt's own event rather than from a counter, because a counter read
+// after the fact can have moved on if anything else registered or opened in between.
+
+function apiIdFrom(logs: Log[]): bigint {
+  const first = parseEventLogs({ abi: VAULT_ABI, logs, eventName: "ApiRegistered" })[0];
+  if (first === undefined) throw new Error("The receipt carries no ApiRegistered event.");
+  return first.args.apiId;
+}
+
+function sessionIdFrom(logs: Log[]): bigint {
+  const first = parseEventLogs({ abi: VAULT_ABI, logs, eventName: "SessionOpened" })[0];
+  if (first === undefined) throw new Error("The receipt carries no SessionOpened event.");
+  return first.args.sessionId;
+}
+
+async function decryptOne(sdk: ZamaSDK, handle: Hex, vault: Address): Promise<bigint> {
+  await sdk.permits.grantPermit([vault]);
+  const values = await sdk.decryption.decryptValues([{ encryptedValue: handle, contractAddress: vault }], {
+    timeout: 60_000,
+  });
+  const value = values[handle];
+  if (typeof value !== "bigint") throw new Error(`The relayer returned no value for ${handle}.`);
+  return value;
+}
+
+/** The shape `spawn` returns for `stdio: ["ignore", "pipe", "pipe"]`: no stdin, both others piped. */
+type SellerProcess = ChildProcessByStdio<null, Readable, Readable>;
+
+interface SellerOptions {
+  apiId: bigint;
+  origin: string;
+  port: number;
+  rpcUrl: string;
+  settleIntervalMs: number;
+}
+
+/**
+ * Starts the demo seller as a child process.
+ *
+ * Its configuration goes in through the environment, never argv. It inherits the settler key and
+ * the transport secret from this process's environment, which is where they already are. The
+ * buyer's key is taken back out: a seller has no business holding it, and a smoke run is the wrong
+ * place to get casual about which process holds which key.
+ */
+function startSeller(options: SellerOptions): SellerProcess {
+  const inherited = { ...process.env };
+  delete inherited.DEPLOYER_PRIVATE_KEY;
+
+  const child = spawn(process.execPath, [SELLER_ENTRY], {
+    cwd: ROOT,
+    env: {
+      ...inherited,
+      NF_API_ID: options.apiId.toString(10),
+      NF_PUBLIC_ORIGIN: options.origin,
+      NF_PORT: String(options.port),
+      NF_CHAIN_ID: String(CHAIN_ID),
+      // Shorter than the 120s default so a smoke run does not sit idle waiting for a batch.
+      NF_SETTLE_INTERVAL_MS: String(options.settleIntervalMs),
+      // The seller proxies to the same chain 97 endpoint unless it was given its own.
+      DEMO_UPSTREAM_RPC_URL: process.env.DEMO_UPSTREAM_RPC_URL ?? options.rpcUrl,
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  child.stdout.on("data", (chunk: Buffer) => process.stdout.write(`  [seller] ${chunk.toString()}`));
+  child.stderr.on("data", (chunk: Buffer) => process.stderr.write(`  [seller] ${chunk.toString()}`));
+  return child;
+}
+
+interface AgentOptions {
+  session: string;
+  origin: string;
+  vault: Address;
+  calls: number;
+}
+
+/**
+ * Runs apps/agent-demo against the live seller and returns its exit code.
+ *
+ * The session string goes in through the environment, because the agent refuses `--session` and
+ * is right to: a command line is world-readable in /proc. `--route direct` is deliberate here,
+ * not a convenience: the mixnet tunnel does not come up in a cloud session, and a run that
+ * silently fell back to a direct call while claiming to be routed would be worse than one that
+ * says plainly which route it took. A direct run writes no Routing Report, so there is no file
+ * pretending a routing claim was checked.
+ */
+async function runAgentDemo(options: AgentOptions): Promise<number> {
+  const child = spawn(
+    process.execPath,
+    [
+      join(ROOT, "apps", "agent-demo", "src", "cli.ts"),
+      "--route",
+      "direct",
+      "--gate",
+      options.origin,
+      "--path",
+      "/rpc",
+      "--calls",
+      String(options.calls),
+      "--chain-id",
+      String(CHAIN_ID),
+      "--vault",
+      options.vault,
+    ],
+    {
+      cwd: ROOT,
+      env: { ...process.env, NULLFETCH_SESSION: options.session },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  child.stdout.on("data", (chunk: Buffer) => process.stdout.write(`  [agent] ${chunk.toString()}`));
+  child.stderr.on("data", (chunk: Buffer) => process.stderr.write(`  [agent] ${chunk.toString()}`));
+  return new Promise<number>((resolve) => {
+    child.once("exit", (code) => resolve(code ?? 1));
+  });
+}
+
+async function stopSeller(child: SellerProcess): Promise<void> {
+  if (child.exitCode !== null) return;
+  child.kill("SIGTERM");
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      resolve();
+    }, 10_000);
+    child.once("exit", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+  console.log("  the demo seller stopped");
+}
+
+function write(path: string, body: Record<string, unknown>): void {
+  writeFileSync(path, `${JSON.stringify({ ranAt: new Date().toISOString(), ...body }, null, 2)}\n`);
+}
+
+await main().then(
+  () => {
+    // Explicit, because the run is over and the process would otherwise sit there. The Zama SDK's
+    // WASM runtime spawns workers that hold the event loop open, so nothing unrefs itself when the
+    // last transaction lands. Found by running it: every step passed and the process never exited.
+    process.exit(0);
+  },
+  (error: unknown) => {
+    process.stderr.write(`\nsmoke: ${error instanceof Error ? error.message : "the run failed"}\n`);
+    process.exit(1);
+  },
+);
