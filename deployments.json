@@ -1,8 +1,8 @@
 {
   "97": {
     "name": "bnb_smart_chain_testnet",
-    "vault": null,
-    "deploymentBlock": null,
+    "vault": "0x56A6528275d0428A5DcaaBD1B0BCf5164D310EF5",
+    "deploymentBlock": 149646585,
     "token": "0xbD875FBC6048461f703691793049Da082CeF9e78",
     "underlying": "0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC",
     "explorer": "https://testnet.bscscan.com"
