@@ -1,0 +1,12 @@
+{
+  "name": "@nullfetch/demo-rpc",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "main": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run --passWithNoTests"
+  },
+  "description": "Demo seller: a gated BSC testnet JSON-RPC proxy."
+}

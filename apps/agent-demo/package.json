@@ -1,0 +1,12 @@
+{
+  "name": "@nullfetch/agent-demo",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "main": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run --passWithNoTests"
+  },
+  "description": "CLI agent that spends through a session, over Nym by default."
+}

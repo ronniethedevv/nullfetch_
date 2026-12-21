@@ -1,0 +1,15 @@
+[profile.default]
+src = "src"
+test = "test"
+script = "script"
+out = "out"
+libs = []
+solc_version = "0.8.24"
+evm_version = "cancun"
+allow_paths = ["../node_modules"]
+
+[fmt]
+line_length = 120
+
+[rpc_endpoints]
+bnb_smart_chain_testnet = "${BNB_SMART_CHAIN_TESTNET_RPC_URL}"

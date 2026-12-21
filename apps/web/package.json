@@ -1,0 +1,11 @@
+{
+  "name": "@nullfetch/web",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run --passWithNoTests"
+  },
+  "description": "Buyer and seller dashboards, agent console, who can see what."
+}

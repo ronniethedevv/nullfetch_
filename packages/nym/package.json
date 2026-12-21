@@ -1,0 +1,13 @@
+{
+  "name": "@nullfetch/nym",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "main": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run --passWithNoTests",
+    "smoke": "node ./src/smoke.mjs"
+  },
+  "description": "Nym tunnel setup, viem transport helper and the Routing Report."
+}

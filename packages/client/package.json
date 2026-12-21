@@ -1,0 +1,12 @@
+{
+  "name": "@nullfetch/client",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "main": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run --passWithNoTests"
+  },
+  "description": "Signs requests with a session key (NF-REQ-1)."
+}

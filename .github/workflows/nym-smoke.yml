@@ -1,0 +1,33 @@
+name: nym-smoke
+
+# Live Routing Report against the Nym mixnet. Started by hand only: it depends on the
+# live mixnet, so it is never part of the default CI run. It needs no secrets.
+on:
+  workflow_dispatch:
+    inputs:
+      demo_seller_url:
+        description: "Base URL of the demo seller to include in the report (optional)"
+        required: false
+        type: string
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Routing Report
+        env:
+          DEMO_SELLER_URL: ${{ inputs.demo_seller_url }}
+        run: npm run nym:smoke
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: routing-report
+          path: routing-report.json
+          if-no-files-found: warn
