@@ -17,6 +17,11 @@ runs = 64
 depth = 64
 fail_on_revert = false
 
+# The deploy script reads deployments.json for the token address. Granted in a profile of its own
+# so that the test run, which is where untrusted-looking fixtures live, has no filesystem access.
+[profile.deploy]
+fs_permissions = [{ access = "read", path = "../deployments.json" }]
+
 [fmt]
 line_length = 120
 

@@ -63,6 +63,9 @@ try {
   for (const name of ["Bad.sol", "Good.sol"]) {
     await copyFile(join(fixtures, name), join(root, "src", name));
   }
+  // Under script/, so the run below also proves deploy scripts are in scope.
+  await mkdir(join(root, "script"), { recursive: true });
+  await copyFile(join(fixtures, "BadDeploy.s.sol"), join(root, "script", "BadDeploy.s.sol"));
   buildFixtures(root, true);
 
   const out = join(root, "out");
@@ -81,6 +84,7 @@ try {
     expect(label, branchAll.out.includes(needle), branchAll.out.trim());
   }
   expect("names Bad.sol, not Good.sol", branchAll.out.includes("Bad.sol") && !branchAll.out.includes("Good.sol:"));
+  expect("covers script/ as well as src/", branchAll.out.includes("BadDeploy.s.sol"), branchAll.out.trim());
 
   // Good.sol on its own must pass.
   const goodOnly = await mkdtemp(join(tmpdir(), "nf-scanners-good-"));

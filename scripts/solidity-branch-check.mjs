@@ -13,12 +13,19 @@
 //   3. calling makePubliclyDecryptable or a delegation helper at all, which would make
 //      a number readable by someone the "who can decrypt" table does not list.
 //
-// Usage: node scripts/solidity-branch-check.mjs [outDir] [srcDir]
+// Usage: node scripts/solidity-branch-check.mjs [outDir] [srcDir] [scriptDir]
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const OUT = process.argv[2] ?? "contracts/out";
 const SRC = process.argv[3] ?? "contracts/src";
+const SCRIPT_DIR = process.argv[4] ?? "contracts/script";
+
+// Deploy and seeding scripts are checked too. None of them touches an encrypted value today, and
+// this is what keeps it that way: a script runs with a real key against a real chain, so a branch
+// on a handle there would leak exactly as much as one in the contract. Tests are not checked:
+// reading a plaintext is what a test is for.
+const SCANNED_PREFIXES = ["src/", "script/"];
 
 // User-defined value types from @fhevm/solidity. A typeString naming one of these is encrypted.
 const ENCRYPTED_TYPE = /\b(ebool|euint\d+|eaddress|externalE(bool|uint\d+|address))\b/;
@@ -165,7 +172,7 @@ for await (const file of walkFiles(OUT)) {
     continue;
   }
   const targets = Object.keys(json.metadata?.settings?.compilationTarget ?? {});
-  if (targets.length === 0 || !targets.every((t) => t.startsWith("src/"))) continue;
+  if (targets.length === 0 || !targets.every((t) => SCANNED_PREFIXES.some((p) => t.startsWith(p)))) continue;
   if (!json.ast) {
     artifactsWithoutAst += 1;
     continue;
@@ -176,12 +183,14 @@ for await (const file of walkFiles(OUT)) {
 
 console.log(`solidity branch check: ${scanned} source file(s)`);
 
-const solSources = (await readdir(SRC, { recursive: true }).catch(() => [])).filter((f) =>
-  String(f).endsWith(".sol"),
-);
+const solSources = (
+  await Promise.all(
+    [SRC, SCRIPT_DIR].map((dir) => readdir(dir, { recursive: true }).catch(() => [])),
+  )
+).flat().filter((f) => String(f).endsWith(".sol"));
 if (solSources.length > 0 && scanned === 0) {
   console.error(
-    `FAIL: ${SRC} has ${solSources.length} source file(s) but no AST was scanned` +
+    `FAIL: ${SRC} and ${SCRIPT_DIR} hold ${solSources.length} source file(s) but no AST was scanned` +
       (artifactsWithoutAst > 0
         ? ` (${artifactsWithoutAst} artifact(s) had no "ast" key). Build with: forge build --ast`
         : ". Run forge build --ast first."),

@@ -16,6 +16,8 @@
     "build:contracts": "node scripts/forge.mjs forge build --ast --root contracts",
     "test:contracts": "node scripts/forge.mjs forge test --root contracts",
     "fmt:contracts": "node scripts/forge.mjs forge fmt --root contracts",
+    "deploy:testnet": "node scripts/deploy-testnet.mjs",
+    "verify:testnet": "node scripts/verify-testnet.mjs",
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "build": "npm run build --workspaces --if-present",
