@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { ECHO_SERVICES, EXIT_SET_URL } from "@nullfetch/nym";
 import type { BypassDetector, MixDriver, SourceCheck } from "@nullfetch/nym";
 import { runAgent } from "../src/agent.ts";
 import { parseOptions } from "../src/options.ts";
@@ -186,6 +187,28 @@ describe("an agent run", () => {
     const direct = result.report?.flows.find((flow) => flow.route === "direct");
     expect(direct?.destination).toBe("relayer.testnet.zama.org:443");
     expect(direct?.reason).toMatch(/no fetch hook/);
+  });
+
+  // The detector fails a run on any app-phase connection it was not told about, and the Routing
+  // Report's own comparison leg makes several: the exit set and every echo service. Declaring only
+  // the relayer made `--route nym` fail its own check whatever the tunnel did, so this pins the
+  // declaration against the constants the check actually reads.
+  it("declares every host its own routing check contacts directly", async () => {
+    const result = await runAgent({
+      options: options(["--calls", "1"]),
+      driver: answering([ok("0x10")]),
+      detector: CLEAN_DETECTOR,
+      sourceCheck: GOOD_SOURCE,
+      log: () => {},
+    });
+
+    const declared = (result.report?.flows ?? [])
+      .filter((flow) => flow.route === "direct")
+      .map((flow) => flow.destination);
+
+    for (const service of [EXIT_SET_URL, ...ECHO_SERVICES]) {
+      expect(declared).toContain(`${new URL(service).hostname}:443`);
+    }
   });
 
   describe("in direct mode", () => {

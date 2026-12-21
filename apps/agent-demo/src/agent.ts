@@ -1,6 +1,8 @@
 import { createNullFetchClient, isGateErrorCode } from "@nullfetch/client";
 import type { GateErrorCode } from "@nullfetch/client";
 import {
+  ECHO_SERVICES,
+  EXIT_SET_URL,
   buildRoutingReport,
   checkSourceAddress,
   createBypassDetector,
@@ -156,9 +158,20 @@ export async function runAgent(run: RunOptions): Promise<AgentResult> {
 /**
  * The direct connections this run makes on purpose.
  *
- * The Zama relayer is the one that matters: `@zama-fhe/sdk` 3.9.2 exposes headers, query, retries
- * and timeouts for relayer requests but no fetch hook, so encrypted inputs and user decryption go
- * out directly. It is declared here rather than silently allowed, and it is in the report.
+ * The Zama relayer is the one that matters for the payment path: `@zama-fhe/sdk` 3.9.2 exposes
+ * headers, query, retries and timeouts for relayer requests but no fetch hook, so encrypted inputs
+ * and user decryption go out directly. It is declared here rather than silently allowed, and it is
+ * in the report.
+ *
+ * The other two entries are the Routing Report's own measurement method, not the app's traffic.
+ * `checkSourceAddress` deliberately asks an echo service twice, once through the tunnel and once
+ * directly, because a source address is only evidence when there is something to compare it with,
+ * and it reads Nym's published exit set to decide whether the routed address belongs to an exit
+ * gateway. Both happen after `enterAppPhase()`, so a detector that was not told about them reports
+ * the report's own comparison leg as a bypass and fails the run. That is what used to happen: the
+ * list held the relayer alone, so `npm run agent --route nym` could never pass its own check,
+ * whatever the tunnel did. `packages/nym/src/smoke.ts` has always declared these; the two callers
+ * of the same detector disagreed, and this one was wrong.
  */
 function declaredDirect(): Array<{ host: string; reason: string }> {
   return [
@@ -168,6 +181,14 @@ function declaredDirect(): Array<{ host: string; reason: string }> {
       host: "relayer.testnet.zama.org",
       reason: "the Zama SDK 3.9.2 exposes no fetch hook, so relayer calls cannot be routed",
     },
+    {
+      host: new URL(EXIT_SET_URL).hostname,
+      reason: "Nym's published exit set, read to classify the routed address",
+    },
+    ...ECHO_SERVICES.map((service) => ({
+      host: new URL(service).hostname,
+      reason: "the direct leg of the source address comparison",
+    })),
   ];
 }
 
