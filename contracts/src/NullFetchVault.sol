@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: MIT
-pragma solidity 0.8.24;
+pragma solidity 0.8.27;
 
-import {FHE, euint64} from "@fhevm/solidity/lib/FHE.sol";
+import {FHE, ebool, euint64, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
 import {ZamaBscConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
+import {IERC7984Receiver} from "@openzeppelin/confidential-contracts/interfaces/IERC7984Receiver.sol";
 
 /// @title  NullFetchVault
 /// @notice Confidential prepaid access for APIs and agents. Buyers hold one encrypted balance in a
 ///         confidential stablecoin, approve each app with its own capped set-aside, and sellers settle
 ///         metered usage on chain in encrypted batches that the contract clamps to the set-aside.
 /// @dev    One contract. No proxy, no upgrades, and no owner powers over funds or decryption rights.
-contract NullFetchVault is ZamaBscConfig {
+contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
     // ---------------------------------------------------------------------
     // Types
     // ---------------------------------------------------------------------
@@ -111,6 +112,7 @@ contract NullFetchVault is ZamaBscConfig {
         string endpoint
     );
     event ApiUpdated(uint256 indexed apiId, address indexed settler, uint64 pricePerCall, bool active);
+    event Deposited(address indexed buyer);
 
     // ---------------------------------------------------------------------
     // Errors
@@ -124,6 +126,8 @@ contract NullFetchVault is ZamaBscConfig {
     error UnknownSession(uint256 sessionId);
     error NotApiOwner(uint256 apiId, address caller);
     error SessionClosed(uint256 sessionId);
+    error NotToken(address caller);
+    error NotAllowedOnAmount();
 
     // ---------------------------------------------------------------------
     // Constructor
@@ -207,6 +211,61 @@ contract NullFetchVault is ZamaBscConfig {
     }
 
     // ---------------------------------------------------------------------
+    // Deposit
+    // ---------------------------------------------------------------------
+
+    /// @notice Receives a confidential transfer made with `confidentialTransferAndCall` and credits it.
+    /// @dev    The preferred deposit path: one transaction, no operator approval.
+    ///
+    ///         Three guards, each closing a real hole:
+    ///
+    ///         - `msg.sender == address(token)`. Anyone can call this function directly. Without the
+    ///           check a caller passes any handle this vault is allowed on, including another buyer's
+    ///           balance, and the add below succeeds, because what makes an FHE operation succeed is
+    ///           *this contract's* ACL rights, not the caller's. They would then withdraw real tokens.
+    ///         - `FHE.isSenderAllowed(amount)`. The same attack, stopped a second way.
+    ///         - Credit `from`, never `operator` and never anything decoded from `data`.
+    ///           `confidentialTransferFromAndCall` lets an operator push a third party's tokens in, and
+    ///           `from` is whose balance actually moved.
+    ///
+    ///         The returned `ebool` must be initialized and true on every success path. An
+    ///         uninitialized return passes `ERC7984Utils.checkOnTransferReceived` and is then read as
+    ///         false, which refunds the sender *after* this function has credited the balance.
+    ///         It needs two grants: `allowThis`, because `checkOnTransferReceived` requires the
+    ///         receiver to be allowed on it, and a transient grant to the token, because the token
+    ///         then runs `FHE.select` on it in its own context.
+    ///
+    ///         No grant is needed on `amount`: the token's `_update` already called
+    ///         `FHE.allow(transferred, to)` for this vault.
+    function onConfidentialTransferReceived(address, address from, euint64 amount, bytes calldata)
+        external
+        returns (ebool)
+    {
+        if (msg.sender != address(token)) revert NotToken(msg.sender);
+        if (!FHE.isSenderAllowed(amount)) revert NotAllowedOnAmount();
+
+        _credit(from, amount);
+
+        ebool ok = FHE.asEbool(true);
+        ok = FHE.allowThis(ok);
+        ok = FHE.allowTransient(ok, msg.sender);
+        return ok;
+    }
+
+    /// @notice Deposits by pulling tokens the buyer has approved this vault to move.
+    /// @dev    The fallback path, for wallets and tokens that do not use the callback. The buyer calls
+    ///         `token.setOperator(vault, until)` first. Credits what the transfer actually moved, never
+    ///         the requested amount: an ERC-7984 transfer the sender cannot pay moves an encrypted zero
+    ///         instead of reverting, so crediting the request would be crediting money that never arrived.
+    ///         The token needs a transient grant on the amount, because it runs the arithmetic itself.
+    function deposit(externalEuint64 encryptedAmount, bytes calldata inputProof) external {
+        euint64 amount = FHE.fromExternal(encryptedAmount, inputProof);
+        FHE.allowTransient(amount, address(token));
+        euint64 transferred = token.confidentialTransferFrom(msg.sender, address(this), amount);
+        _credit(msg.sender, transferred);
+    }
+
+    // ---------------------------------------------------------------------
     // Views
     // ---------------------------------------------------------------------
 
@@ -226,9 +285,53 @@ contract NullFetchVault is ZamaBscConfig {
         return _liveSessionCount[_buyerApi(buyer, apiId)];
     }
 
+    /// @notice Handle for an account's free balance, for user decryption.
+    /// @dev    Only the account itself and this contract are allowed on it. Returning the handle to
+    ///         anyone reveals nothing: a handle carries no information about its value.
+    function confidentialBalanceOf(address account) external view returns (euint64) {
+        return _balanceOf[account];
+    }
+
+    /// @notice Handle for an API owner's revenue across all their APIs, for user decryption.
+    function confidentialRevenueOf(address account) external view returns (euint64) {
+        return _revenueOf[account];
+    }
+
     // ---------------------------------------------------------------------
     // Internals
     // ---------------------------------------------------------------------
+
+    /// @dev Adds `amount` to `account`'s free balance and re-grants exactly the rights the
+    ///      "who can decrypt" table allows: this contract, and the account itself.
+    ///
+    ///      Never store a handle this contract did not produce, and never derive one the way another
+    ///      contract derives the same value. `amount` arrives from the token, which granted itself
+    ///      persistent access to it in `_update`. Storing it as the balance would leave the token
+    ///      allowed on a buyer's balance, which the table does not permit, and would let anyone else
+    ///      on that handle's allow list call the token's own `requestDiscloseEncryptedAmount` and
+    ///      make the balance publicly decryptable.
+    ///
+    ///      Deriving it is not enough on its own. A handle is a deterministic function of its
+    ///      operation and its operands, and the allow list belongs to the handle rather than to the
+    ///      contract that wrote it, so two contracts that compute the same thing from the same
+    ///      operands share one handle and one allow list. On a first deposit the token computes
+    ///      add(itsOwnBalanceOfThisVault, transferred), and both operands are identical to those of
+    ///      add(asEuint64(0), amount) here, so that form reproduces the exact handle the token
+    ///      granted itself on. The scalar add below yields a handle no other contract derives from
+    ///      the same inputs, and because every later balance is derived from the previous one the two
+    ///      chains never meet again.
+    function _credit(address account, euint64 amount) private {
+        euint64 current = _balanceOf[account];
+        // Whether a handle was ever written is public metadata, not an encrypted value, so reading it
+        // here is not a branch on a secret. An unwritten handle cannot be passed to an FHE operation.
+        euint64 updated = FHE.isInitialized(current) ? FHE.add(current, amount) : FHE.add(amount, uint64(0));
+
+        updated = FHE.allowThis(updated);
+        updated = FHE.allow(updated, account);
+        _balanceOf[account] = updated;
+
+        emit Deposited(account);
+    }
 
     function _requireApi(uint256 apiId) private view returns (Api storage api) {
         if (apiId == 0 || apiId > apiCount) revert UnknownApi(apiId);
