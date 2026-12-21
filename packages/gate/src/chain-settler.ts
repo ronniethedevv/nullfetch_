@@ -1,0 +1,106 @@
+import { ZamaSDK } from "@zama-fhe/sdk";
+import { bscTestnet, node } from "@zama-fhe/sdk/node";
+import { createConfig } from "@zama-fhe/sdk/viem";
+import type { FheChain } from "@zama-fhe/sdk/node";
+import type { Address, Hex, PublicClient, WalletClient } from "viem";
+import { GateStartupError } from "./errors.js";
+import type { BatchSender, SettlementBatch } from "./settlement.js";
+import { VAULT_ABI } from "./vault-abi.js";
+
+export interface ChainSettlerOptions {
+  publicClient: PublicClient;
+  /** The settler's wallet client. It signs the encrypted input and sends `settle`. */
+  walletClient: WalletClient;
+  vault: Address;
+  /** At least 32 bytes. See the decryptor for why a headless process needs it. */
+  transportKeyPairDerivationSecret: string | Uint8Array;
+  chain?: FheChain;
+  relayerTimeoutMs?: number;
+}
+
+/**
+ * Sends settlement batches on chain.
+ *
+ * The whole batch is encrypted in one input, which is one relayer round trip for up to
+ * `MAX_BATCH` sessions rather than one each. `MAX_BATCH` is read from the contract instead of
+ * copied here, so a change to the constant cannot leave the gate submitting batches the chain
+ * refuses.
+ */
+export function createChainSettler(options: ChainSettlerOptions): BatchSender {
+  const chain = options.chain ?? bscTestnet;
+  const timeout = options.relayerTimeoutMs ?? 60_000;
+  const account = options.walletClient.account;
+  if (account === undefined) {
+    throw new GateStartupError("The settler's wallet client has no account, so it cannot send settle.");
+  }
+
+  const config = createConfig({
+    chains: [chain],
+    relayers: { [chain.id]: node({ timeout }) },
+    publicClient: options.publicClient,
+    walletClient: options.walletClient,
+  });
+  const sdk = new ZamaSDK(config, {
+    transportKeyPairDerivationSecret: options.transportKeyPairDerivationSecret,
+  });
+
+  return {
+    async maxBatch(): Promise<number> {
+      const value = await options.publicClient.readContract({
+        address: options.vault,
+        abi: VAULT_ABI,
+        functionName: "MAX_BATCH",
+      });
+      return Number(value);
+    },
+
+    async send(batch: SettlementBatch): Promise<Hex> {
+      assertBatch(batch);
+
+      const { encryptedValues, inputProof } = await sdk.encrypt(
+        {
+          values: batch.cumulative.map((value) => ({ value, type: "euint64" as const })),
+          contractAddress: options.vault,
+          userAddress: account.address,
+        },
+        { timeout },
+      );
+
+      return options.walletClient.writeContract({
+        address: options.vault,
+        abi: VAULT_ABI,
+        functionName: "settle",
+        args: [batch.apiId, batch.sessionIds, encryptedValues as readonly Hex[], inputProof],
+        account,
+        chain: options.walletClient.chain ?? null,
+      });
+    },
+  };
+}
+
+/**
+ * Checks the batch before it costs a relayer round trip and a transaction.
+ *
+ * The contract requires strictly increasing ids: it uses that both to dedupe and to bound its
+ * loop, and a duplicate id with a cached remaining would push `spent` past the set-aside. Failing
+ * here names the fault; failing on chain costs gas and says only that the call reverted.
+ */
+function assertBatch(batch: SettlementBatch): void {
+  if (batch.sessionIds.length === 0) {
+    throw new GateStartupError("An empty batch is not a settlement.");
+  }
+  if (batch.sessionIds.length !== batch.cumulative.length) {
+    throw new GateStartupError("Every session in a batch needs exactly one cumulative total.");
+  }
+  for (let index = 1; index < batch.sessionIds.length; index += 1) {
+    const previous = batch.sessionIds[index - 1];
+    const current = batch.sessionIds[index];
+    /* v8 ignore next -- both indexes are inside the array. */
+    if (previous === undefined || current === undefined) continue;
+    if (current <= previous) {
+      throw new GateStartupError("Session ids in a batch must be strictly increasing.");
+    }
+  }
+}
+
+export { assertBatch };

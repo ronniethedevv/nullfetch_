@@ -2,6 +2,8 @@
 // meters. Nothing here is keyed on a network address: many agents share a few Nym exit addresses.
 
 export { AllowanceLedger } from "./allowance.js";
+export { assertBatch, createChainSettler } from "./chain-settler.js";
+export type { ChainSettlerOptions } from "./chain-settler.js";
 export { createChainSessionSource } from "./chain.js";
 export type { ChainSessionSourceOptions, Decryptor } from "./chain.js";
 export { MIN_TRANSPORT_SECRET_BYTES, createZamaDecryptor } from "./decrypt.js";
@@ -18,6 +20,17 @@ export { DEFAULT_POLL_INTERVAL_MS, startPolling } from "./poll.js";
 export type { PollOptions } from "./poll.js";
 export { blockReason, isSettleable, sessionEnd } from "./sessions.js";
 export type { SessionBlock, SessionRecord } from "./sessions.js";
+export {
+  BACKOFF_CAP_MS,
+  BACKOFF_START_MS,
+  DEADLINE_MARGIN_SECONDS,
+  DEFAULT_SETTLE_INTERVAL_MS,
+  createSettlementLoop,
+  retryAfterMs,
+  selectBatch,
+  shouldSettleNow,
+} from "./settlement.js";
+export type { BatchSender, SettlementBatch, SettlementLoop, SettlementOptions } from "./settlement.js";
 export { EMPTY_STATE, STATE_VERSION, loadState, saveState } from "./state.js";
 export type { PersistedState } from "./state.js";
 export { MAX_REQUEST_AGE_SECONDS, verifyRequest } from "./verify.js";
