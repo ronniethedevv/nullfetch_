@@ -1,0 +1,218 @@
+# Threat model
+
+NullFetch is prepaid API access where the amounts stay encrypted. A buyer funds one balance in a
+confidential token, approves each app with its own capped budget, and the app signs every request
+with a key that is only good for that budget. This document says what that protects, what it does
+not, and what you are trusting when you use it.
+
+It covers the deployed contract, the seller's gate, the client that signs requests, the web app, and
+the network path between an agent and a seller. It is written against the code in this repository
+and the deployment recorded in `deployments.json`. Where something is a limitation rather than a
+defence, it is in here as a limitation.
+
+## What is public, whatever else is true
+
+The chain is public and nothing in this design hides it. Anyone can read:
+
+- Which address deposited, opened an app, revoked one, closed one or withdrew, and when.
+- Which API each app pays, and the address that registered it.
+- The price per call. It is the only money value in NullFetch that is not encrypted.
+- Which sessions had usage in each settlement batch, and when the batch landed.
+- The amount converted into the confidential token, and the amount converted back out.
+
+Encrypted balances, set-asides, spending and seller revenue are not public. What follows is about
+those, and about the network path.
+
+## What you are trusting
+
+Five things, and none of them is NullFetch.
+
+**Zama's key management.** Encrypted values are decryptable by a threshold of Zama's KMS nodes.
+That is how the protocol works and it is not something this design can remove. The exact threshold
+is not stated in any official source we could reach: the protocol registry, the documentation and
+the SDK presets name the KMS verifier and no threshold. Do not take a number for this from anywhere
+that is not Zama.
+
+**Zama's relayer, for reading your own numbers.** Decryption happens off chain through the relayer.
+If it is down you cannot read your balance. You can still deposit, approve, revoke and withdraw,
+because none of those needs a decryption.
+
+**The seller's metering, up to the cap you set.** There is no dispute process. Inside the amount you
+set aside, the seller's count of your calls is what settles. What the contract guarantees is that it
+can never take more than that figure, and the cap is yours to choose.
+
+**The seller's custody of the settler key.** That key can settle usage for sessions on its own API,
+and it can read the set-aside and spending of those sessions. Whoever holds it can do both. It
+cannot touch a buyer's balance, another API, or anything beyond the amounts buyers already set
+aside for it.
+
+**Nym, for network privacy, exactly as far as Nym documents.** The mixing and cover traffic are what
+resist someone watching both ends of a connection. This project claims nothing beyond that, and
+nothing about on-chain privacy from routing.
+
+## The vault has no privileged role
+
+There is no owner, no admin, no pause, no upgrade path and no proxy. The constructor stores one
+immutable address, the confidential token. There are eleven state-changing entry points and every
+one of them is bound to the party it concerns: an API's owner, a session's buyer, an API's settler,
+or anyone at all for the two that are deliberately open.
+
+That is a checkable claim rather than a promise. The deployment on BSC testnet is a single
+non-upgradeable contract at `0x56A6528275d0428A5DcaaBD1B0BCf5164D310EF5`, and its source is verified
+against `contracts/src/NullFetchVault.sol` on Sourcify as an exact match, both runtime and creation
+bytecode. BscScan does not render a Sourcify match on its source tab, so read it at
+`sourcify.dev/server/v2/contract/97/0x56A6528275d0428A5DcaaBD1B0BCf5164D310EF5`.
+
+The two open entry points are worth naming. `registerApi` is permissionless, which is the risk
+described under lookalike listings below. `closeSession` is permissionless once a session's window
+and the two hour settlement grace have both passed, which is a protection: it means a buyer's unspent
+set-aside can be returned by anyone, and nobody can hold it hostage by refusing to act.
+
+## What an attacker gets
+
+| If this is compromised                      | What it gets                                                                                                                                                                  | What it does not get                                                                                                                   |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| The seller's servers                        | The settler key. It can settle usage up to the set-asides of that API's open sessions, which buyers already capped, and it can decrypt those set-asides and spending figures. | Any buyer's balance, any buyer's other apps, any reusable credential, anything belonging to another API.                               |
+| One app or agent                            | That one session key. It can spend up to the remaining set-aside, until the session expires or the buyer revokes it.                                                          | Anything beyond that session. The key is not a credential at the seller, and it cannot be used against a second API or a second buyer. |
+| Logs, traces, a proxy, a shared machine     | Signed requests, which stop being usable after 60 seconds and cannot be used twice.                                                                                           | A reusable secret. There is no bearer token to steal: every request carries its own signature over its own body.                       |
+| The buyer's browser session                 | Whatever the buyer can do, which is everything on their own balance.                                                                                                          | Nothing belonging to anyone else. The web app holds no server-side state and no key of its own.                                        |
+| NullFetch, or whoever deployed the contract | Nothing. NullFetch runs no server in the payment path, holds no privileged function and has no decryption right.                                                              | Anything at all. The deployer's address has no standing in the contract once the constructor has run.                                  |
+| The RPC provider or the seller's host       | Which addresses transact and when, which is already public, and the caller's network address if the call was not routed.                                                      | Any encrypted amount.                                                                                                                  |
+
+The 60 second figure is the request window: a signed request is refused if its timestamp is more
+than 5 seconds ahead of the seller's clock or more than 60 seconds behind it, and its nonce is
+remembered for 180 seconds, which is longer than the window so that no nonce expires while it is
+still valid.
+
+## What can stop a withdrawal
+
+The contract is written so that nothing it exposes can stand between someone and their own balance.
+`withdraw` and `withdrawRevenue` take no arguments, read no role, and never look at whether an API is
+active or at any session. An open session's set-aside is not in the free balance, and `closeSession`
+returns it, which anyone may call once the window is over.
+
+Three things outside this code can still stop one. They are documented behaviour of contracts nobody
+here controls, and pretending otherwise would be the wrong kind of confidence.
+
+**Zama's ACL has a deny list and a pause.** Granting decryption rights reverts with `SenderDenied`
+when the calling contract is on the deny list, and with `EnforcedPause` when the ACL is paused. The
+deny list applies to the calling contract, so a denied buyer does not break the vault for everyone,
+but a denied vault or a paused ACL stops every path that changes state, withdrawals included.
+
+**The confidential token has a blocklist, and inherits the underlying token's.** A blocked vault or
+a blocked account makes the transfer revert. This is the ordinary behaviour of a regulated
+stablecoin wrapper and it applies to the wrapper NullFetch was deployed against.
+
+**The chain meters homomorphic work per block.** One global budget is shared by every FHEVM contract
+on the chain, and once a block is full further operations revert. A withdrawal costs about 967,000
+units, so a full block delays it rather than locking it out, but one contract's traffic holding up
+another's withdrawal for a block belongs in this list. The same contract can also gate FHE operations
+behind an allowlist, which would stop every path rather than only withdrawals. Read on chain 97 on
+2026-12-17: the per-block cap is 281,474,976,710,655, which is two to the forty-eighth minus one and
+effectively no cap, and the allowlist is not activated. Both are settable by whoever owns that
+contract.
+
+## Network privacy
+
+Calls from an agent, and from the agent console, go through the Nym mixnet. The buyer app can send
+its chain reads the same way with a switch that is off by default.
+
+What that changes: the seller's server and the RPC provider see the address of a Nym exit gateway
+instead of yours. The entry gateway sees your address but not where the traffic is going. The exit
+sees which host was reached but not who reached it and not what was sent, because the connection is
+encrypted end to end inside the tunnel.
+
+What it does not change: anything on chain. A session's buyer address and which API it pays are
+public whatever route the calls take. Routing changes who sees your network address. It changes
+nothing about the ledger.
+
+Two things are not routed, and the app says so rather than hiding it. Transactions approved in a
+browser wallet use the wallet's own connection, which the page cannot route. Calls to Zama's relayer
+are not routed either: its client offers no way to supply a different fetch, and patching the global
+one to force it would be a change made behind the user's back.
+
+Routing has a cost. The first connection takes several seconds, every routed call is slower than a
+direct one, and a routed call that times out on your side may still have been served and charged, so
+nothing retries a paid call by itself.
+
+### What a Routing Report proves
+
+A run can produce a report listing routed flows, any direct connection observed, and a comparison
+between the address an echo service saw directly and the address the seller reported seeing. A PASS
+means no direct connection of the observed class was seen during that run. It does not mean nothing
+could have reached a routed host. The detector watches a specific set of outbound paths, and a path
+it does not watch would not appear.
+
+In the browser, a leak guard wraps `fetch` and `XMLHttpRequest` and refuses a direct request to a
+routed host rather than sending it. It does not see `WebSocket`, `sendBeacon` or `EventSource`, so
+the agent console's content security policy is what covers those. The policy names no host for the
+seller, which refuses `fetch`, `XMLHttpRequest`, `sendBeacon`, `EventSource`, images, scripts, forms
+and frames alike. WebSockets are the exception, for the reason given next.
+
+## Known gaps, not closed
+
+**The agent console's policy allows `wss:` broadly.** Gateway hostnames come from the mixnet's
+topology at runtime, so they cannot be listed in advance, and `wss:` matches every host including a
+seller's. Page code that opened a WebSocket straight to a seller would reach it, and the leak guard
+does not see WebSockets either. Nothing in the console opens one. That is a property of the code, not
+of the policy, and it is stated here rather than claimed away.
+
+**The seen-nonce set lives in one process.** Two gate processes behind one hostname do not share it,
+so running more than one instance needs a shared store before it is safe. A restart is handled: for
+65 seconds after starting, a gate refuses requests with timestamps from before it started, because it
+cannot know whether the process it replaced already served them.
+
+**An API owner chooses the settler, and can change it.** The settler can read the set-aside and
+spending of sessions on that API. The owner sets that address when they list and can point it at
+another one later, then re-grant it session by session. The address it replaced keeps what it was
+already granted, because a grant cannot be taken back. Revoking the app is what ends the access that
+matters, since it stops any further spending.
+
+**Registering an API is permissionless and nothing about the name or endpoint is checked on chain.**
+A buyer who funds a lookalike listing loses that session's cap. Nothing about this is fixed in the
+contract. The app shows the owner address prominently, never presents a name or endpoint as
+verified, and checks the scheme before making an endpoint clickable, since a `javascript:` or `data:`
+URL in a page with a connected wallet would otherwise be a live link. Check the owner address against
+the provider you mean to pay.
+
+**An app learns its own limit.** Whoever holds a session key can spend until the gate refuses, and
+the price per call is public, so they learn the cap to within one call. Any metered service tells the
+party using it where its limit is.
+
+**Settlement timing narrows a guess.** Each batch names which sessions had usage. With a public price
+per call and a settlement triggered by amount, someone counting a session's settlements can bound its
+spending to within one batch. Padding every batch to a fixed size and schedule would fix this and
+costs more homomorphic work than this design has.
+
+**Wrapping in and out is public.** Amounts are private while they stay in the confidential token. The
+conversion in and the conversion out are both public, so anyone watching both ends of one address
+learns the total that passed through in between. With one buyer and one seller, each reconstructs the
+other. Leaving a balance wrapped is what keeps it private.
+
+**Tokens sent any other way are lost.** The confidential token sent to the vault outside the deposit
+path is not credited to anyone and cannot be swept out. There is no recovery function, because a
+recovery function is a privileged function.
+
+**Revoking takes a few seconds.** The gate stops serving an app within one polling interval of the
+revoke landing on chain, not the instant the button is pressed.
+
+## What is tested, and what is not
+
+Twelve invariants are enforced by the test suites and by two scanners that run in CI.
+
+On the money: the vault always holds at least what it owes, spending never exceeds a set-aside, and
+the set-aside is exactly the smaller of the cap and the balance at the time. On the lifecycle:
+settlement stops at the end of the grace window, a close refunds the remainder once and only once,
+and a session key maps to at most one open session per buyer and API. On access: decryption rights
+match the documented table and nothing more, only an API's settler can settle its sessions, only a
+buyer can revoke, and no function can block a withdrawal. On what leaks: no plaintext amount appears
+in any event, parameter, return value or storage slot except the price, and nothing branches on an
+encrypted value. On the request layer: the gate refuses bad signatures, stale timestamps and reused
+nonces. On the network: nothing reaches a routed host directly in routed mode.
+
+What is not covered: the contract has not been audited. The figures in `docs/gas-and-fhe-costs.md`
+come from testnet. The network privacy claims are tested against the mixnet in a separate workflow
+rather than in CI, because a mixnet route cannot be made deterministic.
+
+Reporting a problem: open an issue in this repository. Do not include a session string, a private key
+or a signed request in it.
