@@ -4,7 +4,14 @@
 // `fetch: mixFetch` to route through the mixnet.
 
 import type { Address, Hex } from "viem";
-import { canonicalContentType, canonicalizeTarget, hashBody, isLoopbackHost, EMPTY_BODY_HASH } from "./canonical.js";
+import {
+  canonicalContentType,
+  canonicalizeTarget,
+  hashBody,
+  impliedContentType,
+  isLoopbackHost,
+  EMPTY_BODY_HASH,
+} from "./canonical.js";
 import type { CanonicalTarget, HashableBody } from "./canonical.js";
 import { NullFetchClientError, isGateErrorCode } from "./errors.js";
 import type { ClientErrorCode, GateErrorCode } from "./errors.js";
@@ -30,6 +37,7 @@ export {
   canonicalContentType,
   canonicalizeTarget,
   hashBody,
+  impliedContentType,
   isLoopbackHost,
   EMPTY_BODY_HASH,
   NullFetchClientError,
@@ -129,6 +137,13 @@ export function createNullFetchClient(options: NullFetchClientOptions): NullFetc
 
     const headers = new Headers(init.headers ?? {});
     rejectReservedHeaders(headers);
+
+    // Set before signing. Otherwise `fetch` adds it from the body type afterwards and the request
+    // travels with a content type the signature does not cover.
+    const implied = impliedContentType(init.body);
+    if (implied !== undefined && !headers.has("content-type")) {
+      headers.set("content-type", implied);
+    }
 
     const message: NfRequestMessage = {
       origin: target.origin,

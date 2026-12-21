@@ -12,6 +12,7 @@ import {
   checkFreshness,
   createNullFetchClient,
   hashBody,
+  impliedContentType,
   nonceFromBytes32,
   nonceToBytes32,
   randomNonce,
@@ -245,6 +246,44 @@ describe("content type", () => {
     expect(canonicalContentType({ "Content-Type": " Application/JSON " })).toBe("application/json");
     expect(canonicalContentType({})).toBe("");
     expect(canonicalContentType(undefined)).toBe("");
+  });
+
+  // `fetch` fills this header in from the body type, and it does so after signing. Left to the
+  // runtime, every string-bodied request would travel with a content type the signature did not
+  // cover and be refused as a bad signature. The gate's end-to-end tests caught exactly that.
+  it("is set by the client for a body that would otherwise get one from the runtime", async () => {
+    const signed = await client().sign("https://api.example.com/rpc", { method: "POST", body: "hi" });
+    const fromRuntime = new Request("https://api.example.com/rpc", { method: "POST", body: "hi" });
+
+    expect(signed.headers["content-type"]).toBe(fromRuntime.headers.get("content-type"));
+    expect(signed.message.contentType).toBe("text/plain;charset=utf-8");
+  });
+
+  it("is left alone when the caller set one", async () => {
+    const signed = await client().sign("https://api.example.com/rpc", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+
+    expect(signed.headers["content-type"]).toBe("application/json");
+  });
+
+  it("is not invented for raw bytes, which no runtime labels", async () => {
+    const signed = await client().sign("https://api.example.com/rpc", {
+      method: "POST",
+      body: new Uint8Array([1, 2, 3]),
+    });
+
+    expect(signed.headers["content-type"]).toBeUndefined();
+    expect(signed.message.contentType).toBe("");
+  });
+
+  it("matches what the runtime would add", () => {
+    expect(impliedContentType("hi")).toBe("text/plain;charset=UTF-8");
+    expect(impliedContentType("")).toBeUndefined();
+    expect(impliedContentType(new Uint8Array([1]))).toBeUndefined();
+    expect(impliedContentType(undefined)).toBeUndefined();
   });
 });
 

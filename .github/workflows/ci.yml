@@ -36,6 +36,9 @@ jobs:
       # Foundry's own linter, over src and script only. It reports warnings and exits 0; it fails
       # the job only on an error, which is what we want from it.
       - run: npm run lint:contracts
+      # The gate's copy of the vault ABI is generated from the build. A hand-edited or stale copy
+      # fails silently: an event whose shape moved stops decoding and the gate finds no sessions.
+      - run: npm run abi:gate:check
       # The scanners are gates, so they are tested before they are trusted.
       - run: npm run test:scanners
       - run: npm run scan:abi

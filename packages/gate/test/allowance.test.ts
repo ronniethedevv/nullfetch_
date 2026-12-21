@@ -1,0 +1,162 @@
+import { describe, expect, it } from "vitest";
+import { AllowanceLedger } from "../src/allowance.js";
+import { isSettleable, sessionEnd } from "../src/sessions.js";
+import { makeSession } from "./helpers.js";
+
+const GRACE = 7_200n;
+
+describe("remaining", () => {
+  it("is the set-aside less what the chain charged and what this process has served", () => {
+    const ledger = new AllowanceLedger();
+    const session = makeSession({ setAside: 10_000n, spent: 2_000n });
+    ledger.setUsage(session.sessionId, { reported: 2_000n, unsettled: 3_000n });
+
+    expect(ledger.remaining(session)).toBe(5_000n);
+    expect(ledger.callsLeft(session)).toBe(5n);
+  });
+
+  it("never goes below zero, even if the chain charged more than the gate knows about", () => {
+    const ledger = new AllowanceLedger();
+    const session = makeSession({ setAside: 1_000n, spent: 4_000n });
+
+    expect(ledger.remaining(session)).toBe(0n);
+    expect(ledger.callsLeft(session)).toBe(0n);
+  });
+
+  it("treats an undecrypted session as having nothing, rather than guessing", () => {
+    const ledger = new AllowanceLedger();
+    const session = makeSession({ setAside: undefined, spent: undefined });
+
+    expect(ledger.remaining(session)).toBe(0n);
+    expect(ledger.reserve(session)).toBeNull();
+  });
+});
+
+describe("reservations", () => {
+  it("take one call's price and give it back on release", () => {
+    const ledger = new AllowanceLedger();
+    const session = makeSession({ setAside: 3_000n, spent: 0n });
+
+    const first = ledger.reserve(session);
+    expect(first).not.toBeNull();
+    expect(ledger.usageOf(session.sessionId).unsettled).toBe(1_000n);
+
+    ledger.release(first!);
+    expect(ledger.usageOf(session.sessionId).unsettled).toBe(0n);
+  });
+
+  // The rule is that the gate never has more calls in flight for a session than
+  // floor(remaining / pricePerCall). Over Nym a request takes seconds, so an agent firing calls in
+  // parallel would otherwise pass the same check many times over.
+  it("stop at exactly the number of calls the allowance covers", () => {
+    const ledger = new AllowanceLedger();
+    const session = makeSession({ setAside: 3_500n, spent: 0n });
+
+    const taken = [];
+    for (let i = 0; i < 10; i += 1) {
+      const reservation = ledger.reserve(session);
+      if (reservation !== null) taken.push(reservation);
+    }
+
+    expect(taken.length).toBe(3);
+    expect(ledger.remaining(session)).toBe(500n);
+  });
+
+  it("refuse a session whose price is zero, which no call could ever meter", () => {
+    const ledger = new AllowanceLedger();
+    expect(ledger.reserve(makeSession({ pricePerCall: 0n }))).toBeNull();
+    expect(ledger.callsLeft(makeSession({ pricePerCall: 0n }))).toBe(0n);
+  });
+
+  it("cannot be released twice into free headroom", () => {
+    const ledger = new AllowanceLedger();
+    const session = makeSession({ setAside: 2_000n });
+    const reservation = ledger.reserve(session)!;
+
+    ledger.release(reservation);
+    ledger.release(reservation);
+
+    expect(ledger.usageOf(session.sessionId).unsettled).toBe(0n);
+  });
+});
+
+describe("settlement bookkeeping", () => {
+  it("sends a cumulative total, so a resubmission charges nothing", () => {
+    const ledger = new AllowanceLedger();
+    const session = makeSession();
+    ledger.setUsage(session.sessionId, { reported: 4_000n, unsettled: 2_000n });
+
+    expect(ledger.cumulative(session.sessionId)).toBe(6_000n);
+  });
+
+  it("moves settled usage out of unsettled once a batch lands", () => {
+    const ledger = new AllowanceLedger();
+    const session = makeSession();
+    ledger.setUsage(session.sessionId, { reported: 4_000n, unsettled: 2_000n });
+
+    ledger.markSettled(session.sessionId, 6_000n);
+
+    expect(ledger.usageOf(session.sessionId)).toEqual({ reported: 6_000n, unsettled: 0n });
+  });
+
+  it("keeps usage served during a settlement, which the batch did not carry", () => {
+    const ledger = new AllowanceLedger();
+    const session = makeSession();
+    ledger.setUsage(session.sessionId, { reported: 4_000n, unsettled: 2_000n });
+
+    // One more call was served after the batch was built.
+    ledger.reserve(makeSession({ setAside: 100_000n, spent: 4_000n }));
+    ledger.setUsage(session.sessionId, { reported: 4_000n, unsettled: 3_000n });
+    ledger.markSettled(session.sessionId, 6_000n);
+
+    expect(ledger.usageOf(session.sessionId)).toEqual({ reported: 6_000n, unsettled: 1_000n });
+  });
+
+  // The common failure over Nym with a rate-limited relayer is not a revert but never learning the
+  // outcome. Reconciling against the decrypted `spent` before a retry is what stops the gate
+  // re-sending totals the contract has already taken.
+  it("reconciles reported upward when a settlement landed unseen", () => {
+    const ledger = new AllowanceLedger();
+    const session = makeSession();
+    ledger.setUsage(session.sessionId, { reported: 4_000n, unsettled: 2_000n });
+
+    ledger.reconcile(session.sessionId, 6_000n);
+
+    expect(ledger.usageOf(session.sessionId)).toEqual({ reported: 6_000n, unsettled: 0n });
+  });
+
+  it("leaves reported alone when the chain is behind, which means nothing landed", () => {
+    const ledger = new AllowanceLedger();
+    const session = makeSession();
+    ledger.setUsage(session.sessionId, { reported: 4_000n, unsettled: 2_000n });
+
+    ledger.reconcile(session.sessionId, 3_000n);
+
+    expect(ledger.usageOf(session.sessionId)).toEqual({ reported: 4_000n, unsettled: 2_000n });
+  });
+});
+
+describe("session timing mirrors the contract", () => {
+  it("ends at expiry when there is no revoke", () => {
+    expect(sessionEnd(makeSession({ expiresAt: 1_000n }))).toBe(1_000n);
+  });
+
+  it("ends at the revoke when that came first", () => {
+    expect(sessionEnd(makeSession({ expiresAt: 1_000n, revokedAt: 400n }))).toBe(400n);
+  });
+
+  it("ignores a revoke recorded after expiry, as the contract's min does", () => {
+    expect(sessionEnd(makeSession({ expiresAt: 1_000n, revokedAt: 1_500n }))).toBe(1_000n);
+  });
+
+  it("stays settleable up to and including end plus grace", () => {
+    const session = makeSession({ expiresAt: 1_000n });
+
+    expect(isSettleable(session, 1_000n + GRACE, GRACE)).toBe(true);
+    expect(isSettleable(session, 1_000n + GRACE + 1n, GRACE)).toBe(false);
+  });
+
+  it("is never settleable once closed", () => {
+    expect(isSettleable(makeSession({ closed: true, expiresAt: 1_000n }), 1_000n, GRACE)).toBe(false);
+  });
+});

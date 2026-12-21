@@ -6,7 +6,15 @@
   "main": "./src/index.ts",
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run"
   },
-  "description": "Verifies signed requests, enforces the allowance, meters and settles."
+  "description": "Seller-side gate: verifies signed requests, meters usage, settles in batches.",
+  "dependencies": {
+    "@nullfetch/client": "*",
+    "@zama-fhe/sdk": "3.9.2",
+    "viem": "2.58.14"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1"
+  }
 }

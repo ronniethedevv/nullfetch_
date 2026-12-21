@@ -1,4 +1,25 @@
-// @nullfetch/gate: Verifies signed requests, enforces the allowance, meters and settles.
-// Scaffold only. The implementation lands in its own task; see the tracker.
+// @nullfetch/gate: verifies signed requests, reserves against an encrypted allowance, forwards and
+// meters. Nothing here is keyed on a network address: many agents share a few Nym exit addresses.
 
-export const PACKAGE_NAME = "@nullfetch/gate" as const;
+export { AllowanceLedger } from "./allowance.js";
+export { createChainSessionSource } from "./chain.js";
+export type { ChainSessionSourceOptions, Decryptor } from "./chain.js";
+export { MIN_TRANSPORT_SECRET_BYTES, createZamaDecryptor } from "./decrypt.js";
+export type { ZamaDecryptorOptions } from "./decrypt.js";
+export { loadDeployment } from "./deployment.js";
+export type { Deployment } from "./deployment.js";
+export type { Reservation, Usage } from "./allowance.js";
+export { GateRejection, GateStartupError, REJECTION_STATUS } from "./errors.js";
+export { createGate } from "./gate.js";
+export type { Gate, GateOptions, GateResult, GateSnapshotEntry, SessionSource } from "./gate.js";
+export { BOOT_GUARD_SECONDS, NONCE_TTL_SECONDS, NonceSet } from "./nonces.js";
+export type { NonceEntry } from "./nonces.js";
+export { DEFAULT_POLL_INTERVAL_MS, startPolling } from "./poll.js";
+export type { PollOptions } from "./poll.js";
+export { blockReason, isSettleable, sessionEnd } from "./sessions.js";
+export type { SessionBlock, SessionRecord } from "./sessions.js";
+export { EMPTY_STATE, STATE_VERSION, loadState, saveState } from "./state.js";
+export type { PersistedState } from "./state.js";
+export { MAX_REQUEST_AGE_SECONDS, verifyRequest } from "./verify.js";
+export type { IncomingRequest, VerifiedRequest, VerifyOptions } from "./verify.js";
+export { MAX_BODY_BYTES, PayloadTooLarge, createRequestHandler, readRawBody, toIncomingRequest } from "./adapter.js";

@@ -17,6 +17,8 @@
     "test:contracts": "node scripts/forge.mjs forge test --root contracts",
     "fmt:contracts": "node scripts/forge.mjs forge fmt --root contracts",
     "lint:contracts": "cd contracts && node ../scripts/forge.mjs forge lint src script",
+    "abi:gate": "node scripts/extract-vault-abi.mjs",
+    "abi:gate:check": "node scripts/extract-vault-abi.mjs --check",
     "fmt:ts": "prettier --write \"**/*.{ts,tsx,mjs,json,md,yml}\"",
     "fmt:ts:check": "prettier --check \"**/*.{ts,tsx,mjs,json,md,yml}\"",
     "deploy:testnet": "node scripts/deploy-testnet.mjs",

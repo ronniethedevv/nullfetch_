@@ -108,6 +108,19 @@ export function hashBody(body: HashableBody): Hex {
 }
 
 /**
+ * The `content-type` a runtime adds for this body when the caller set none.
+ *
+ * `fetch` fills the header in from the body type, and it does so after the client has signed. A
+ * string body would then travel with a `content-type` the signature did not cover, and every such
+ * request would be refused as a bad signature. The client sets the header itself instead, so what
+ * goes out is what was signed. Raw bytes imply nothing, so nothing is set for them.
+ */
+export function impliedContentType(body: HashableBody): string | undefined {
+  if (typeof body === "string" && body.length > 0) return "text/plain;charset=UTF-8";
+  return undefined;
+}
+
+/**
  * The `content-type` that is signed: lowercased, or the empty string when there is none.
  *
  * The gate forwards headers upstream and a JSON-RPC proxy behaves differently without a content

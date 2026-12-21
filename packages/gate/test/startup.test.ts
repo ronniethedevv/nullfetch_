@@ -1,0 +1,137 @@
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { createZamaDecryptor } from "../src/decrypt.js";
+import { loadDeployment } from "../src/deployment.js";
+import { GateStartupError } from "../src/errors.js";
+import { startPolling } from "../src/poll.js";
+import type { Gate } from "../src/gate.js";
+import { VAULT } from "./helpers.js";
+
+async function withFile(contents: string): Promise<string> {
+  const path = join(await mkdtemp(join(tmpdir(), "nf-deploy-")), "deployments.json");
+  await writeFile(path, contents, "utf8");
+  return path;
+}
+
+describe("the deployment file", () => {
+  it("gives the vault and the block to start reading from", async () => {
+    const path = await withFile(JSON.stringify({ "97": { vault: VAULT, block: 143_700_000, token: VAULT } }));
+
+    expect(await loadDeployment(path, 97)).toEqual({
+      vault: VAULT,
+      deploymentBlock: 143_700_000n,
+      token: VAULT,
+    });
+  });
+
+  it("accepts the block as a string, which is how a large one survives JSON", async () => {
+    const path = await withFile(JSON.stringify({ "97": { vault: VAULT, deploymentBlock: "143700000" } }));
+
+    expect((await loadDeployment(path, 97)).deploymentBlock).toBe(143_700_000n);
+  });
+
+  // Each of these is a startup failure rather than a default, because a gate that defaults the
+  // vault to zero finds no sessions and looks like an outage with no cause.
+  const faults: ReadonlyArray<[string, string, RegExp]> = [
+    ["a missing chain", JSON.stringify({ "56": { vault: VAULT, block: 1 } }), /no entry for chain 97/],
+    ["a missing vault", JSON.stringify({ "97": { block: 1 } }), /no vault address/],
+    ["a zero vault", JSON.stringify({ "97": { vault: `0x${"0".repeat(40)}`, block: 1 } }), /is zero/],
+    ["a missing block", JSON.stringify({ "97": { vault: VAULT } }), /no deployment block/],
+    ["a zero block", JSON.stringify({ "97": { vault: VAULT, block: 0 } }), /must be positive/],
+    ["a file that is not JSON", "{", /not valid JSON/],
+    ["a file that is not an object", "[]", /keyed by chain id/],
+  ];
+
+  for (const [name, contents, message] of faults) {
+    it(`refuses to start on ${name}`, async () => {
+      await expect(loadDeployment(await withFile(contents), 97)).rejects.toThrow(message);
+    });
+  }
+
+  // The repo's own file until the deploy lands: the keys are there and the vault is null. That is
+  // the case this check exists for, so it is pinned against the real shape and not only a fixture.
+  it("refuses to start on the repo's pre-deploy file, where vault is null", async () => {
+    const path = await withFile(
+      JSON.stringify({
+        "97": {
+          name: "bnb_smart_chain_testnet",
+          vault: null,
+          deploymentBlock: null,
+          token: "0xbD875FBC6048461f703691793049Da082CeF9e78",
+        },
+      }),
+    );
+
+    await expect(loadDeployment(path, 97)).rejects.toThrow(/no vault address/);
+  });
+
+  it("refuses to start when the file is missing", async () => {
+    const path = join(await mkdtemp(join(tmpdir(), "nf-deploy-")), "absent.json");
+    await expect(loadDeployment(path, 97)).rejects.toThrow(GateStartupError);
+  });
+});
+
+describe("the transport secret", () => {
+  // Without it the transport private key sits in the clear in a headless process, which is what a
+  // gate is. The SDK's own documentation asks for at least 32 bytes.
+  it("must be long enough, or the decryptor refuses to build", () => {
+    const clients = { publicClient: {} as never, walletClient: {} as never, vault: VAULT };
+
+    expect(() => createZamaDecryptor({ ...clients, transportKeyPairDerivationSecret: "short" })).toThrow(
+      /at least 64 characters/,
+    );
+    expect(() => createZamaDecryptor({ ...clients, transportKeyPairDerivationSecret: new Uint8Array(16) })).toThrow(
+      /at least 32 bytes/,
+    );
+  });
+});
+
+describe("the poll loop", () => {
+  function fakeGate(refresh: () => Promise<void>): Gate {
+    return {
+      refresh,
+      persist: async () => {},
+      handle: async () => {
+        throw new Error("not used");
+      },
+      session: () => undefined,
+      snapshot: () => [],
+      ledger: {} as Gate["ledger"],
+      nonces: {} as Gate["nonces"],
+    };
+  }
+
+  it("keeps polling after one fails, because an RPC blip is not a reason to stop noticing revokes", async () => {
+    let calls = 0;
+    const errors: unknown[] = [];
+    const gate = fakeGate(async () => {
+      calls += 1;
+      if (calls === 1) throw new Error("rpc hiccup");
+    });
+
+    const stop = startPolling(gate, { intervalMs: 1, onError: (error) => errors.push(error) });
+    await vi.waitFor(() => expect(calls).toBeGreaterThanOrEqual(3), { timeout: 1_000 });
+    stop();
+
+    expect(errors.length).toBe(1);
+  });
+
+  it("stops when told to", async () => {
+    let calls = 0;
+    const stop = startPolling(
+      fakeGate(async () => {
+        calls += 1;
+      }),
+      { intervalMs: 1 },
+    );
+
+    await vi.waitFor(() => expect(calls).toBeGreaterThanOrEqual(2), { timeout: 1_000 });
+    stop();
+    const atStop = calls;
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    expect(calls).toBe(atStop);
+  });
+});
