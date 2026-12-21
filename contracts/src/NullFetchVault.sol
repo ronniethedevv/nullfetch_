@@ -132,6 +132,8 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
     event ApiUpdated(uint256 indexed apiId, address indexed settler, uint64 pricePerCall, bool active);
     event Deposited(address indexed buyer);
     event Settled(uint256 indexed apiId, uint256 indexed batchId, uint256[] sessionIds);
+    event SessionRevoked(uint256 indexed sessionId);
+    event SessionClosed(uint256 indexed sessionId);
     event SessionOpened(
         uint256 indexed sessionId,
         address indexed buyer,
@@ -152,7 +154,7 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
     error UnknownApi(uint256 apiId);
     error UnknownSession(uint256 sessionId);
     error NotApiOwner(uint256 apiId, address caller);
-    error SessionClosed(uint256 sessionId);
+    error SessionAlreadyClosed(uint256 sessionId);
     error NotToken(address caller);
     error NotAllowedOnAmount();
     error ApiInactive(uint256 apiId);
@@ -164,6 +166,9 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
     error LengthMismatch(uint256 sessionIds, uint256 cumulative);
     error BatchTooLarge(uint256 size);
     error BatchNotSorted(uint256 index, uint256 sessionId);
+    error NotBuyer(uint256 sessionId, address caller);
+    error AlreadyRevoked(uint256 sessionId);
+    error StillSettleable(uint256 sessionId, uint64 until);
 
     // ---------------------------------------------------------------------
     // Constructor
@@ -235,7 +240,7 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
     ///         docs/02_architecture.md.
     function refreshAcl(uint256 sessionId) external {
         Session storage session = _requireSession(sessionId);
-        if (session.closed) revert SessionClosed(sessionId);
+        if (session.closed) revert SessionAlreadyClosed(sessionId);
 
         Api storage api = _apis[session.apiId];
         if (api.owner != msg.sender) revert NotApiOwner(session.apiId, msg.sender);
@@ -364,6 +369,53 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
         _liveSessionCount[buyerApi] += 1;
 
         emit SessionOpened(sessionId, msg.sender, apiId, sessionKey, api.pricePerCall, expiresAt);
+    }
+
+    /// @notice Ends a session early. Only the buyer, and only once.
+    /// @dev    A second revoke would write a later `revokedAt`, and `end` is the earlier of the
+    ///         expiry and the revocation, so a later one could only ever move `end` forward and hand
+    ///         the seller more time to settle. Revoking does not refund: the seller still has GRACE
+    ///         to settle what the session already used, and `closeSession` returns the rest after it.
+    function revokeSession(uint256 sessionId) external {
+        Session storage session = _requireSession(sessionId);
+        if (session.buyer != msg.sender) revert NotBuyer(sessionId, msg.sender);
+        if (session.closed) revert SessionAlreadyClosed(sessionId);
+        if (session.revokedAt != 0) revert AlreadyRevoked(sessionId);
+
+        session.revokedAt = uint64(block.timestamp);
+        emit SessionRevoked(sessionId);
+    }
+
+    /// @notice Returns what a finished session did not spend and frees its slot. Callable by anyone.
+    /// @dev    Open to anyone on purpose: the refund goes to the session's own buyer whoever calls,
+    ///         so a keeper, the seller or the buyer can all tidy up, and a buyer who has lost their
+    ///         session key is not stuck with the slot taken.
+    ///
+    ///         Strictly after `end + GRACE`, while `settle` runs up to and including it, so the two
+    ///         windows are never both open in the same block. Without that a settlement and a close
+    ///         could land in one block and the buyer could be refunded a set-aside the seller was
+    ///         still charging against.
+    ///
+    ///         Idempotent by the `closed` flag, because a second close would refund twice and mint
+    ///         balance out of nothing.
+    function closeSession(uint256 sessionId) external {
+        Session storage session = _requireSession(sessionId);
+        if (session.closed) revert SessionAlreadyClosed(sessionId);
+
+        uint64 settleableUntil = uint64(uint256(_end(session)) + GRACE);
+        if (block.timestamp <= settleableUntil) revert StillSettleable(sessionId, settleableUntil);
+
+        session.closed = true;
+
+        // Saturating, because an underflow here would credit roughly 2^64 and drain the vault.
+        _addToBalance(session.buyer, FHESafeMath.saturatingSub(session.setAside, session.spent));
+
+        delete _liveSessionOfKey[_keyScope(session.buyer, session.apiId, session.sessionKey)];
+        bytes32 buyerApi = _buyerApi(session.buyer, session.apiId);
+        uint16 live = _liveSessionCount[buyerApi];
+        if (live != 0) _liveSessionCount[buyerApi] = live - 1;
+
+        emit SessionClosed(sessionId);
     }
 
     // ---------------------------------------------------------------------
@@ -521,6 +573,13 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
     ///      the same inputs, and because every later balance is derived from the previous one the two
     ///      chains never meet again.
     function _credit(address account, euint64 amount) private {
+        _addToBalance(account, amount);
+        emit Deposited(account);
+    }
+
+    /// @dev Adds to a balance and re-grants it. Shared by deposits and by the refund a close makes,
+    ///      so both derive the handle the same way and grant exactly the same rights.
+    function _addToBalance(address account, euint64 amount) private {
         euint64 current = _balanceOf[account];
         // Whether a handle was ever written is public metadata, not an encrypted value, so reading it
         // here is not a branch on a secret. An unwritten handle cannot be passed to an FHE operation.
@@ -529,8 +588,6 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
         updated = FHE.allowThis(updated);
         updated = FHE.allow(updated, account);
         _balanceOf[account] = updated;
-
-        emit Deposited(account);
     }
 
     function _requireApi(uint256 apiId) private view returns (Api storage api) {
