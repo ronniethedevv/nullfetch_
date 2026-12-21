@@ -22,6 +22,15 @@ fail_on_revert = false
 [profile.deploy]
 fs_permissions = [{ access = "read", path = "../deployments.json" }]
 
+# Foundry 1.10.x runs its linter after every build and fails the build when the engine itself
+# errors. It errors on `override(IERC165, ERC165)` in @openzeppelin/confidential-contracts'
+# ERC7984.sol, which solc compiles without complaint; Foundry prints "internal lint engine
+# failure (compilation itself succeeded)" and asks for a bug report. A dependency's valid
+# Solidity must not be able to fail our build, so the lint runs as its own step instead:
+# `npm run lint:contracts`, which passes src and script as paths and so never parses that file.
+[lint]
+lint_on_build = false
+
 [fmt]
 line_length = 120
 
