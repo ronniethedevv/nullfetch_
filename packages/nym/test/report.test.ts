@@ -1,0 +1,160 @@
+import { describe, expect, it } from "vitest";
+import type { BypassCheck } from "../src/detect.js";
+import { buildRoutingReport, formatRoutingReport } from "../src/report.js";
+import type { SourceCheck } from "../src/source-check.js";
+
+const PASSING_SOURCE: SourceCheck = {
+  service: "https://api.ipify.org",
+  routedSourceDiffersFromDirect: true,
+  routedSourceIsKnownNymExit: true,
+  directSource: "203.0.0.0/16",
+  routedSource: "198.51.0.0/16",
+};
+
+const PASSING_BYPASS: BypassCheck = { pass: true, bypasses: [], counts: { setup: 3, app: 0 } };
+
+const NOW = (): Date => new Date("2026-12-20T00:00:00.000Z");
+
+describe("the report", () => {
+  it("passes only when both halves of the proof hold", () => {
+    const report = buildRoutingReport({
+      routed: [{ destination: "gate.example.com:443", route: "nym", ms: 900, ok: true }],
+      sourceAddress: PASSING_SOURCE,
+      bypass: PASSING_BYPASS,
+      now: NOW,
+    });
+
+    expect(report.pass).toBe(true);
+  });
+
+  it("fails on a detected bypass", () => {
+    const report = buildRoutingReport({
+      routed: [],
+      sourceAddress: PASSING_SOURCE,
+      bypass: { pass: false, bypasses: [{ phase: "app", host: "gate.example.com" }], counts: { setup: 2, app: 1 } },
+      now: NOW,
+    });
+
+    expect(report.pass).toBe(false);
+  });
+
+  it("fails when the routed leg left from this machine's own address", () => {
+    const report = buildRoutingReport({
+      routed: [],
+      sourceAddress: { ...PASSING_SOURCE, routedSourceDiffersFromDirect: false },
+      bypass: PASSING_BYPASS,
+      now: NOW,
+    });
+
+    expect(report.pass).toBe(false);
+  });
+
+  // The exit set endpoint is marked unstable. A lookup that could not be made must not turn a
+  // working tunnel into a failed report.
+  it("still passes when the exit set could not be read", () => {
+    const report = buildRoutingReport({
+      routed: [],
+      sourceAddress: { ...PASSING_SOURCE, routedSourceIsKnownNymExit: "unknown" },
+      bypass: PASSING_BYPASS,
+      now: NOW,
+    });
+
+    expect(report.pass).toBe(true);
+  });
+
+  it("fails when the address was not one of Nym's exits", () => {
+    const report = buildRoutingReport({
+      routed: [],
+      sourceAddress: { ...PASSING_SOURCE, routedSourceIsKnownNymExit: false },
+      bypass: PASSING_BYPASS,
+      now: NOW,
+    });
+
+    expect(report.pass).toBe(false);
+  });
+
+  it("groups flows by destination with a median", () => {
+    const report = buildRoutingReport({
+      routed: [
+        { destination: "gate.example.com:443", route: "nym", ms: 1_000, ok: true },
+        { destination: "gate.example.com:443", route: "nym", ms: 3_000, ok: true },
+        { destination: "gate.example.com:443", route: "nym", ms: 2_000, ok: true },
+        { destination: "rpc.example.com:443", route: "nym", ms: 800, ok: true },
+      ],
+      sourceAddress: PASSING_SOURCE,
+      bypass: PASSING_BYPASS,
+      tunnelSetupMs: 12_000,
+      now: NOW,
+    });
+
+    expect(report.flows).toEqual([
+      { destination: "gate.example.com:443", route: "nym", calls: 3, medianMs: 2_000 },
+      { destination: "rpc.example.com:443", route: "nym", calls: 1, medianMs: 800 },
+    ]);
+    expect(report.latency).toEqual({ tunnelSetupMs: 12_000, routedMedianMs: 1_500 });
+  });
+
+  it("lists a declared direct flow with its reason", () => {
+    const report = buildRoutingReport({
+      routed: [],
+      declaredDirect: [
+        { destination: "relayer.testnet.zama.cloud:443", reason: "the SDK exposes no fetch hook", calls: 2 },
+      ],
+      sourceAddress: PASSING_SOURCE,
+      bypass: PASSING_BYPASS,
+      now: NOW,
+    });
+
+    expect(report.flows[0]).toEqual({
+      destination: "relayer.testnet.zama.cloud:443",
+      route: "direct",
+      reason: "the SDK exposes no fetch hook",
+      calls: 2,
+    });
+  });
+
+  // A file called routing-report.json with pass: true invites a stronger reading than the evidence
+  // supports, so the limits travel with it.
+  it("carries its own caveat", () => {
+    const report = buildRoutingReport({
+      routed: [],
+      sourceAddress: PASSING_SOURCE,
+      bypass: PASSING_BYPASS,
+      now: NOW,
+    });
+
+    expect(report.about).toMatch(/nothing about mixing/);
+    expect(report.about).toMatch(/self-attestation/);
+  });
+
+  it("holds no full address and no request content", () => {
+    const report = buildRoutingReport({
+      routed: [{ destination: "gate.example.com:443", route: "nym", ms: 900, ok: true }],
+      sourceAddress: PASSING_SOURCE,
+      bypass: PASSING_BYPASS,
+      now: NOW,
+    });
+
+    const serialized = JSON.stringify(report);
+    // Every IPv4-shaped string in the file is a truncated network, never a full address.
+    expect(serialized).not.toMatch(/\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}(?!\/16)/);
+    expect(serialized).toContain("203.0.0.0/16");
+  });
+
+  it("prints a table a reader can scan", () => {
+    const text = formatRoutingReport(
+      buildRoutingReport({
+        routed: [{ destination: "gate.example.com:443", route: "nym", ms: 900, ok: true }],
+        sourceAddress: PASSING_SOURCE,
+        bypass: PASSING_BYPASS,
+        tunnelSetupMs: 9_000,
+        now: NOW,
+      }),
+    );
+
+    expect(text).toContain("Routing report  PASS");
+    expect(text).toContain("nym    gate.example.com:443");
+    expect(text).toContain("known Nym exit:      true");
+    expect(text).toContain("Tunnel setup  9000ms");
+  });
+});

@@ -1,0 +1,160 @@
+import { NymError } from "./errors.js";
+
+/** Nym's tunnel states, as `@nymproject/mix-tunnel` reports them. */
+export type TunnelStateName = "connecting" | "ready" | "shutting_down" | "shutdown" | "failed";
+
+export interface SetupOptions {
+  preferredGateway?: string;
+  preferredIpr?: string;
+  connectTimeoutMs?: number;
+  /** Cover traffic and Poisson timing are on by default and should stay on. */
+  disableCoverTraffic?: boolean;
+  disablePoissonTraffic?: boolean;
+  debug?: boolean;
+}
+
+/**
+ * What this package needs from `@nymproject/mix-fetch`.
+ *
+ * Structural, so the tests drive the whole package with a fake and never load the wasm, and so a
+ * version bump that changes anything else cannot break the unit suite silently.
+ */
+export interface MixDriver {
+  setupMixTunnel(options?: SetupOptions): Promise<void>;
+  mixFetch(input: string | URL | Request, init?: RequestInit): Promise<Response>;
+  disconnectMixTunnel(): Promise<void>;
+}
+
+export interface Tunnel {
+  /**
+   * Resolves once the tunnel is up, rejects if setup failed.
+   *
+   * This promise is the only source of tunnel state. Observed in P0.1: when setup hangs,
+   * `getTunnelState()` keeps reporting `connecting` and never reaches `failed`, so anything gated
+   * on it shows a healthy tunnel for as long as the process runs.
+   */
+  ready(): Promise<void>;
+  /** Routed fetch. Throws rather than send directly, whatever has gone wrong. */
+  fetch(input: string | URL | Request, init?: RequestInit): Promise<Response>;
+  /** `connecting` before the first `ready()`, then what actually happened. */
+  state(): TunnelStateName;
+  /** Milliseconds the tunnel took to come up, once it has. */
+  setupMs(): number | undefined;
+  disconnect(): Promise<void>;
+}
+
+export interface TunnelOptions {
+  /** Defaults to `@nymproject/mix-fetch`, imported on first use. */
+  driver?: MixDriver;
+  setup?: SetupOptions;
+  /** Milliseconds. Defaults to 60,000: Nym's own figure for setup is 4 to 30 seconds. */
+  timeoutMs?: number;
+  now?: () => number;
+}
+
+/** How long a routed call waits by default. The first request to a host can take seconds. */
+export const ROUTED_TIMEOUT_MS = 60_000;
+/** How long tunnel setup is given before it is called a failure. */
+export const SETUP_TIMEOUT_MS = 60_000;
+
+/**
+ * One tunnel per process or page.
+ *
+ * The setup promise is memoized, because a second `setupMixTunnel` call rejects, and it is
+ * cleared on failure, because a cached rejection would make every later attempt fail with the
+ * first attempt's error and leave the process unable to recover from one bad gateway.
+ */
+export function createTunnel(options: TunnelOptions = {}): Tunnel {
+  const now = options.now ?? (() => Date.now());
+  const timeoutMs = options.timeoutMs ?? SETUP_TIMEOUT_MS;
+
+  let setup: Promise<void> | undefined;
+  let state: TunnelStateName = "connecting";
+  let setupMs: number | undefined;
+  let driver: MixDriver | undefined = options.driver;
+
+  async function load(): Promise<MixDriver> {
+    if (driver !== undefined) return driver;
+    // Imported here rather than at module load: the package pulls in a wasm bundle, and a CLI
+    // running in direct mode should not pay for it.
+    const module = (await import("@nymproject/mix-fetch")) as unknown as MixDriver;
+    driver = module;
+    return module;
+  }
+
+  async function connect(): Promise<void> {
+    const started = now();
+    const mix = await load();
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(
+        () =>
+          reject(
+            new NymError(
+              "tunnel_setup_failed",
+              `The tunnel did not come up within ${Math.round(timeoutMs / 1000)}s. Nothing was sent.`,
+            ),
+          ),
+        timeoutMs,
+      );
+      timer.unref?.();
+    });
+
+    try {
+      await Promise.race([mix.setupMixTunnel(options.setup), deadline]);
+      state = "ready";
+      setupMs = now() - started;
+    } catch (error) {
+      state = "failed";
+      throw error instanceof NymError
+        ? error
+        : new NymError("tunnel_setup_failed", `The tunnel did not come up: ${messageOf(error)}. Nothing was sent.`);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  }
+
+  async function ready(): Promise<void> {
+    if (state === "shutdown" || state === "shutting_down") {
+      throw new NymError("tunnel_closed", "The tunnel has been disconnected, so nothing can be routed through it.");
+    }
+    if (setup === undefined) {
+      setup = connect().catch((error: unknown) => {
+        // Cleared, so the next attempt is a real one. A cached rejection would hand every later
+        // call the first failure's error for the life of the process.
+        setup = undefined;
+        throw error;
+      });
+    }
+    return setup;
+  }
+
+  return {
+    ready,
+    state: () => state,
+    setupMs: () => setupMs,
+    async fetch(input, init) {
+      await ready();
+      if (state !== "ready") {
+        throw new NymError("tunnel_not_ready", "The tunnel is not ready, so the request was not sent.");
+      }
+      const mix = await load();
+      return mix.mixFetch(input, init);
+    },
+    async disconnect() {
+      if (state === "shutdown") return;
+      state = "shutting_down";
+      try {
+        if (driver !== undefined && setup !== undefined) await driver.disconnectMixTunnel();
+      } finally {
+        state = "shutdown";
+        setup = undefined;
+      }
+    },
+  };
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : "unknown error";
+}

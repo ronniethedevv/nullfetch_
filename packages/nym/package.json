@@ -6,8 +6,15 @@
   "main": "./src/index.ts",
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run --passWithNoTests",
+    "test": "vitest run",
     "smoke": "node ./src/smoke.mjs"
   },
-  "description": "Nym tunnel setup, viem transport helper and the Routing Report."
+  "description": "Nym tunnel setup, viem transport helper and the Routing Report.",
+  "dependencies": {
+    "@nymproject/mix-fetch": "3.1.2",
+    "viem": "2.58.14"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1"
+  }
 }
