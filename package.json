@@ -17,6 +17,8 @@
     "test:contracts": "node scripts/forge.mjs forge test --root contracts",
     "fmt:contracts": "node scripts/forge.mjs forge fmt --root contracts",
     "lint:contracts": "cd contracts && node ../scripts/forge.mjs forge lint src script",
+    "fmt:ts": "prettier --write \"**/*.{ts,tsx,mjs,json,md,yml}\"",
+    "fmt:ts:check": "prettier --check \"**/*.{ts,tsx,mjs,json,md,yml}\"",
     "deploy:testnet": "node scripts/deploy-testnet.mjs",
     "verify:testnet": "node scripts/verify-testnet.mjs",
     "test": "npm run test --workspaces --if-present",
@@ -36,6 +38,7 @@
     }
   },
   "devDependencies": {
+    "prettier": "3.10.3",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   }

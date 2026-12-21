@@ -1,0 +1,252 @@
+import { describe, expect, it, vi } from "vitest";
+import { privateKeyToAccount } from "viem/accounts";
+import type { Hex } from "viem";
+import {
+  NF_HEADERS,
+  NullFetchClientError,
+  createNullFetchClient,
+  isGateErrorCode,
+  parseSessionId,
+  parseSessionString,
+  recoverRequestSigner,
+} from "../src/index.js";
+
+const KEY = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as const;
+const ACCOUNT = privateKeyToAccount(KEY);
+const VAULT = "0x1111111111111111111111111111111111111111" as const;
+const NONCE = "0x0102030405060708090a0b0c0d0e0f10" as Hex;
+
+interface Seen {
+  url: string;
+  init: RequestInit;
+}
+
+function recordingFetch(response: () => Response | Promise<Response> = () => new Response("{}")) {
+  const seen: Seen[] = [];
+  const impl = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+    seen.push({ url: String(url), init: init ?? {} });
+    return response();
+  });
+  return { seen, impl: impl as unknown as typeof globalThis.fetch, calls: () => impl.mock.calls.length };
+}
+
+function client(overrides: Partial<Parameters<typeof createNullFetchClient>[0]> = {}) {
+  return createNullFetchClient({
+    session: `7:${KEY}`,
+    chainId: 97,
+    vault: VAULT,
+    now: () => 1_700_000_000,
+    nonce: () => NONCE,
+    ...overrides,
+  });
+}
+
+describe("session strings", () => {
+  it("parse into an id and the key's address", () => {
+    const parsed = parseSessionString(`7:${KEY}`);
+    expect(parsed.sessionId).toBe(7n);
+    expect(parsed.address).toBe(ACCOUNT.address);
+  });
+
+  it("tolerate surrounding whitespace, which an env var often carries", () => {
+    expect(parseSessionString(` 7:${KEY}\n`).sessionId).toBe(7n);
+  });
+
+  const bad: ReadonlyArray<[string, string, RegExp]> = [
+    ["no colon", `7${KEY}`, /no colon/],
+    ["a non-numeric id", `seven:${KEY}`, /decimal digits/],
+    ["session id zero", `0:${KEY}`, /start at 1/],
+    ["a short key", "7:0x1234", /64 hex characters/],
+    ["a key without 0x", `7:${KEY.slice(2)}`, /64 hex characters/],
+  ];
+
+  for (const [name, value, message] of bad) {
+    it(`reject ${name}`, () => {
+      expect(() => parseSessionString(value)).toThrow(message);
+    });
+  }
+
+  // A parse failure is the likeliest moment for a session string to reach a log, so no error may
+  // carry any part of the key.
+  it("never put the key in an error message", () => {
+    for (const value of [`7:${KEY}x`, `7:${KEY.slice(0, 40)}`, `x:${KEY}`]) {
+      try {
+        parseSessionString(value);
+        expect.unreachable("should have thrown");
+      } catch (error) {
+        const text = `${(error as Error).message}${(error as Error).stack ?? ""}`;
+        expect(text).not.toContain(KEY.slice(2, 20));
+      }
+    }
+  });
+
+  it("carry a stable code", () => {
+    try {
+      parseSessionString("nope");
+      expect.unreachable("should have thrown");
+    } catch (error) {
+      expect(error).toBeInstanceOf(NullFetchClientError);
+      expect((error as NullFetchClientError).code).toBe("bad_session_string");
+    }
+  });
+
+  it("reject a session id that does not fit in uint256", () => {
+    expect(() => parseSessionId((2n ** 256n).toString(10))).toThrow(/uint256/);
+  });
+});
+
+describe("the two key modes", () => {
+  it("accept a session string", () => {
+    expect(client().sessionId).toBe(7n);
+    expect(client().address).toBe(ACCOUNT.address);
+  });
+
+  it("accept the app's own signer and a pasted session id", async () => {
+    const own = createNullFetchClient({
+      sessionId: "9",
+      signer: ACCOUNT,
+      chainId: 97,
+      vault: VAULT,
+      now: () => 1_700_000_000,
+      nonce: () => NONCE,
+    });
+
+    const signed = await own.sign("https://api.example.com/x");
+    expect(signed.message.sessionId).toBe(9n);
+    expect(
+      await recoverRequestSigner({
+        chainId: 97,
+        vault: VAULT,
+        message: signed.message,
+        signature: signed.signature,
+      }),
+    ).toBe(ACCOUNT.address);
+  });
+
+  it("refuse both at once, which would leave it ambiguous which key signs", () => {
+    expect(() =>
+      createNullFetchClient({ session: `7:${KEY}`, sessionId: 9n, signer: ACCOUNT, chainId: 97, vault: VAULT }),
+    ).toThrow(/not both/);
+  });
+
+  it("refuse neither", () => {
+    expect(() => createNullFetchClient({ chainId: 97, vault: VAULT })).toThrow(/session string/);
+  });
+
+  it("refuse a signer that cannot sign typed data", () => {
+    expect(() => createNullFetchClient({ sessionId: 9n, signer: {} as never, chainId: 97, vault: VAULT })).toThrow(
+      /signTypedData/,
+    );
+  });
+
+  it("refuse session id zero from the own-key mode too", () => {
+    expect(() => createNullFetchClient({ sessionId: 0n, signer: ACCOUNT, chainId: 97, vault: VAULT })).toThrow(
+      /start at 1/,
+    );
+  });
+});
+
+describe("what reaches the network", () => {
+  it("is only method, headers, body and redirect", async () => {
+    const fetchImpl = recordingFetch();
+    await client({ fetch: fetchImpl.impl }).fetch("https://api.example.com/v1/call", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+
+    const [call] = fetchImpl.seen;
+    expect(call?.url).toBe("https://api.example.com/v1/call");
+    expect(Object.keys(call?.init ?? {}).sort()).toEqual(["body", "headers", "method", "redirect"]);
+    expect(call?.init.redirect).toBe("error");
+    expect(call?.init.method).toBe("POST");
+  });
+
+  it("omits the body entirely when there is none", async () => {
+    const fetchImpl = recordingFetch();
+    await client({ fetch: fetchImpl.impl }).fetch("https://api.example.com/v1/call");
+
+    expect(Object.keys(fetchImpl.seen[0]?.init ?? {}).sort()).toEqual(["headers", "method", "redirect"]);
+  });
+
+  it("carries the signature the gate will check", async () => {
+    const fetchImpl = recordingFetch();
+    const nf = client({ fetch: fetchImpl.impl });
+    await nf.fetch("https://api.example.com/v1/call", { method: "POST", body: "{}" });
+
+    const headers = fetchImpl.seen[0]?.init.headers as Record<string, string>;
+    const signed = await nf.sign("https://api.example.com/v1/call", { method: "POST", body: "{}" });
+    expect(headers[NF_HEADERS.sig]).toBe(signed.signature);
+    expect(headers[NF_HEADERS.session]).toBe("7");
+  });
+
+  it("passes the caller's abort signal through", async () => {
+    const fetchImpl = recordingFetch();
+    const controller = new AbortController();
+    await client({ fetch: fetchImpl.impl }).fetch("https://api.example.com/x", { signal: controller.signal });
+
+    expect(fetchImpl.seen[0]?.init.signal).toBe(controller.signal);
+  });
+});
+
+describe("retries", () => {
+  // A timeout or an abort does not cancel a request already in the mixnet, so the gate may have
+  // served and metered it. Anything the client retried by itself would charge the buyer twice.
+  it("never happen on a server error", async () => {
+    const fetchImpl = recordingFetch(() => new Response("boom", { status: 502 }));
+    const response = await client({ fetch: fetchImpl.impl }).fetch("https://api.example.com/x");
+
+    expect(response.status).toBe(502);
+    expect(fetchImpl.calls()).toBe(1);
+  });
+
+  it("never happen on a 402 either", async () => {
+    const body = JSON.stringify({ error: "allowance_exhausted" });
+    const fetchImpl = recordingFetch(() => new Response(body, { status: 402 }));
+    const response = await client({ fetch: fetchImpl.impl }).fetch("https://api.example.com/x");
+
+    expect(response.status).toBe(402);
+    expect(isGateErrorCode(((await response.json()) as { error: string }).error)).toBe(true);
+    expect(fetchImpl.calls()).toBe(1);
+  });
+
+  it("never happen on a transport failure: the error reaches the caller", async () => {
+    const fetchImpl = vi.fn(async () => {
+      throw new TypeError("fetch failed");
+    });
+    const nf = client({ fetch: fetchImpl as unknown as typeof globalThis.fetch });
+
+    await expect(nf.fetch("https://api.example.com/x")).rejects.toThrow(/fetch failed/);
+    expect(fetchImpl.mock.calls.length).toBe(1);
+  });
+});
+
+describe("routed mode", () => {
+  it("requires https on port 443, which is what Nym's exit policy accepts", async () => {
+    const nf = client({ routed: true, fetch: recordingFetch().impl });
+
+    await expect(nf.fetch("http://localhost:3000/x")).rejects.toThrow(/must be https/);
+    await expect(nf.fetch("https://api.example.com:8443/x")).rejects.toThrow(/port 443/);
+    await expect(nf.fetch("https://api.example.com:443/x")).resolves.toBeInstanceOf(Response);
+  });
+
+  it("times out by default, and a timeout is not a retry", async () => {
+    const fetchImpl = vi.fn(async (_url: string, init?: RequestInit) => {
+      expect(init?.signal).toBeInstanceOf(AbortSignal);
+      return new Response("{}");
+    });
+    const nf = client({ routed: true, fetch: fetchImpl as unknown as typeof globalThis.fetch });
+
+    await nf.fetch("https://api.example.com/x");
+    expect(fetchImpl.mock.calls.length).toBe(1);
+  });
+});
+
+describe("local development", () => {
+  it("signs a loopback gate over plain http", async () => {
+    const fetchImpl = recordingFetch();
+    const signed = await client({ fetch: fetchImpl.impl }).sign("http://127.0.0.1:8787/rpc", { method: "POST" });
+
+    expect(signed.message.origin).toBe("http://127.0.0.1:8787");
+  });
+});

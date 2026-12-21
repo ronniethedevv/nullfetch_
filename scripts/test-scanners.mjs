@@ -50,7 +50,16 @@ try {
   await mkdir(join(root, "src"), { recursive: true });
   await writeFile(
     join(root, "foundry.toml"),
-    ['[profile.default]', 'src = "src"', 'out = "out"', 'libs = []', 'solc_version = "0.8.24"', 'evm_version = "cancun"', `allow_paths = ["${join(repo, "node_modules")}"]`, ""].join("\n"),
+    [
+      "[profile.default]",
+      'src = "src"',
+      'out = "out"',
+      "libs = []",
+      'solc_version = "0.8.24"',
+      'evm_version = "cancun"',
+      `allow_paths = ["${join(repo, "node_modules")}"]`,
+      "",
+    ].join("\n"),
   );
   // The repo's own remappings, with ../node_modules resolved to this repo's absolute path.
   const remappings = (await readFile(join(repo, "contracts", "remappings.txt"), "utf8"))
@@ -99,7 +108,7 @@ try {
   expect(
     "accepts a branch on an encrypted array's length",
     branchGood.code === 0 && !branchGood.out.includes("length"),
-    branchGood.out.trim()
+    branchGood.out.trim(),
   );
   expect("still catches an unwrapped handle in a condition", branchAll.out.includes("IfStatement"));
 
@@ -134,7 +143,11 @@ try {
   ]);
   expect("accepts Good.sol with its allowlist", abiGood.code === 0, abiGood.out.trim());
 
-  const abiNoAllow = runScanner("abi-amount-scan.mjs", [join(goodOnly, "out"), join(goodOnly, "src"), "/nonexistent.json"]);
+  const abiNoAllow = runScanner("abi-amount-scan.mjs", [
+    join(goodOnly, "out"),
+    join(goodOnly, "src"),
+    "/nonexistent.json",
+  ]);
   expect("rejects Good.sol with no allowlist", abiNoAllow.code === 1, abiNoAllow.out.trim());
 
   const staleList = join(root, "stale.json");

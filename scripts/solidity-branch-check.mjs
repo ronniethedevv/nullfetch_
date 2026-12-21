@@ -47,21 +47,11 @@ function containsCall(node) {
   return false;
 }
 
-const METADATA_CALLS = new Set([
-  "isInitialized",
-  "isSenderAllowed",
-  "isAllowed",
-  "isPubliclyDecryptable",
-]);
+const METADATA_CALLS = new Set(["isInitialized", "isSenderAllowed", "isAllowed", "isPubliclyDecryptable"]);
 
 // Calls that reveal a number to someone the "who can decrypt" table does not list.
 // If one of these is ever genuinely needed, change the table first, then this list.
-const REVEALING_CALLS = new Set([
-  "makePubliclyDecryptable",
-  "decrypt",
-  "delegateForUserDecryption",
-  "delegateAccount",
-]);
+const REVEALING_CALLS = new Set(["makePubliclyDecryptable", "decrypt", "delegateForUserDecryption", "delegateAccount"]);
 
 const CONDITIONALS = {
   IfStatement: "condition",
@@ -184,10 +174,10 @@ for await (const file of walkFiles(OUT)) {
 console.log(`solidity branch check: ${scanned} source file(s)`);
 
 const solSources = (
-  await Promise.all(
-    [SRC, SCRIPT_DIR].map((dir) => readdir(dir, { recursive: true }).catch(() => [])),
-  )
-).flat().filter((f) => String(f).endsWith(".sol"));
+  await Promise.all([SRC, SCRIPT_DIR].map((dir) => readdir(dir, { recursive: true }).catch(() => [])))
+)
+  .flat()
+  .filter((f) => String(f).endsWith(".sol"));
 if (solSources.length > 0 && scanned === 0) {
   console.error(
     `FAIL: ${SRC} and ${SCRIPT_DIR} hold ${solSources.length} source file(s) but no AST was scanned` +

@@ -6,23 +6,23 @@ operations inside that transaction (the depth), and the HCU of a block.
 
 Limits read from the deployed `HCULimit` on BSC testnet (chain 97):
 
-| Limit | Value | Read with |
-| --- | --- | --- |
-| Per transaction | 20,000,000 | `getMaxHCUPerTx()` |
-| Depth per transaction | 5,000,000 | `getMaxHCUDepthPerTx()` |
-| Per block | 281,474,976,710,655 | `getGlobalHCUCapPerBlock()` |
+| Limit                 | Value               | Read with                   |
+| --------------------- | ------------------- | --------------------------- |
+| Per transaction       | 20,000,000          | `getMaxHCUPerTx()`          |
+| Depth per transaction | 5,000,000           | `getMaxHCUDepthPerTx()`     |
+| Per block             | 281,474,976,710,655 | `getGlobalHCUCapPerBlock()` |
 
 ## Measurements
 
 Taken with `resetHCU()` and `lastHCU()` in `contracts/test/NullFetchVaultSession.t.sol`, against the
 cleartext stack that `@fhevm/forge` deploys. Figures are for one transaction each.
 
-| Operation | HCU | Depth | Share of the binding cap |
-| --- | --- | --- | --- |
-| `deposit` through the ERC-7984 receiver hook | 1,551,128 | 738,000 | 15% of depth |
-| `openSession` | 819,032 | 600,000 | 12% of depth |
-| `settle`, batch of 12 | 15,631,000 | 2,515,000 | 78% of the transaction cap |
-| `withdraw` | 967,032 | 588,000 | 12% of depth |
+| Operation                                    | HCU        | Depth     | Share of the binding cap   |
+| -------------------------------------------- | ---------- | --------- | -------------------------- |
+| `deposit` through the ERC-7984 receiver hook | 1,551,128  | 738,000   | 15% of depth               |
+| `openSession`                                | 819,032    | 600,000   | 12% of depth               |
+| `settle`, batch of 12                        | 15,631,000 | 2,515,000 | 78% of the transaction cap |
+| `withdraw`                                   | 967,032    | 588,000   | 12% of depth               |
 
 The deposit figure covers the token's own transfer as well as the vault's credit, because one
 `confidentialTransferAndCall` does both.
@@ -38,13 +38,13 @@ the longest chain.
 
 One settled session costs about 1,303,000 HCU and 210,000 of depth:
 
-| Step | Operation | HCU |
-| --- | --- | --- |
-| `saturatingSub(total, spent)` | min + sub | 381,000 |
+| Step                             | Operation | HCU     |
+| -------------------------------- | --------- | ------- |
+| `saturatingSub(total, spent)`    | min + sub | 381,000 |
 | `saturatingSub(setAside, spent)` | min + sub | 381,000 |
-| `min` of the two | min | 219,000 |
-| `spent += charge` | add | 162,000 |
-| `revenue += charge` | add | 162,000 |
+| `min` of the two                 | min       | 219,000 |
+| `spent += charge`                | add       | 162,000 |
+| `revenue += charge`              | add       | 162,000 |
 
 **The per-transaction cap binds, not the depth cap.** At 1,303,000 HCU per session the 20,000,000
 cap allows 15 sessions, while the 5,000,000 depth cap would allow about 24. Folding the batch's

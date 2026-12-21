@@ -84,11 +84,11 @@ for await (const file of walkFiles(OUT)) {
 console.log(`abi amount scan: ${scanned} artifact(s)`);
 
 // A scan that silently found nothing would pass for the wrong reason.
-const solSources = (await readdir(SRC, { recursive: true }).catch(() => [])).filter((f) =>
-  String(f).endsWith(".sol"),
-);
+const solSources = (await readdir(SRC, { recursive: true }).catch(() => [])).filter((f) => String(f).endsWith(".sol"));
 if (solSources.length > 0 && scanned === 0) {
-  console.error(`FAIL: ${SRC} has ${solSources.length} source file(s) but no artifact was scanned. Run forge build first.`);
+  console.error(
+    `FAIL: ${SRC} has ${solSources.length} source file(s) but no artifact was scanned. Run forge build first.`,
+  );
   process.exit(1);
 }
 

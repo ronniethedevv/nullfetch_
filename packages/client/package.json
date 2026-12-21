@@ -6,7 +6,10 @@
   "main": "./src/index.ts",
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run"
   },
-  "description": "Signs requests with a session key (NF-REQ-1)."
+  "description": "Signs requests with a session key (NF-REQ-1).",
+  "dependencies": {
+    "viem": "2.58.14"
+  }
 }
