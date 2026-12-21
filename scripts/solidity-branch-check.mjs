@@ -26,6 +26,20 @@ const ENCRYPTED_TYPE = /\b(ebool|euint\d+|eaddress|externalE(bool|uint\d+|addres
 // Calls that take an encrypted handle but return public metadata about it, not its value.
 // Branching on these is correct and expected: whether a handle exists, and who may use it,
 // are public facts. Their arguments are not inspected.
+/// True when a subtree holds a function call, so a `.length` base cannot be skipped blindly.
+function containsCall(node) {
+  if (!node || typeof node !== "object") return false;
+  if (node.nodeType === "FunctionCall") return true;
+  for (const value of Object.values(node)) {
+    if (Array.isArray(value)) {
+      if (value.some(containsCall)) return true;
+    } else if (value && typeof value === "object" && containsCall(value)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 const METADATA_CALLS = new Set([
   "isInitialized",
   "isSenderAllowed",
@@ -83,6 +97,14 @@ function unsafeReasons(node, reasons = []) {
   if (node.nodeType === "FunctionCall") {
     const callee = node.expression ?? {};
     if (callee.nodeType === "MemberAccess" && METADATA_CALLS.has(callee.memberName)) return reasons;
+  }
+
+  // `encryptedArray.length` is the array's length, which is public, so stop before the base
+  // expression's encrypted element type is read as a branch on a secret. Only `length`, and only
+  // when the base holds no call: a revealing call inside it still has to be walked. Any other
+  // member of an encrypted value, such as `session.spent`, still counts.
+  if (node.nodeType === "MemberAccess" && node.memberName === "length" && !containsCall(node.expression)) {
+    return reasons;
   }
 
   if (node.nodeType === "MemberAccess" && node.memberName === "unwrap") {

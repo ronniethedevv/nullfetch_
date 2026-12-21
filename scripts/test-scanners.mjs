@@ -92,6 +92,12 @@ try {
 
   const branchGood = runScanner("solidity-branch-check.mjs", [join(goodOnly, "out"), join(goodOnly, "src")]);
   expect("accepts Good.sol", branchGood.code === 0, branchGood.out.trim());
+  expect(
+    "accepts a branch on an encrypted array's length",
+    branchGood.code === 0 && !branchGood.out.includes("length"),
+    branchGood.out.trim()
+  );
+  expect("still catches an unwrapped handle in a condition", branchAll.out.includes("IfStatement"));
 
   // An artifact built without --ast must fail rather than pass silently.
   const noAst = await mkdtemp(join(tmpdir(), "nf-scanners-noast-"));

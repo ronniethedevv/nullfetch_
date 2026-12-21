@@ -3,5 +3,6 @@
   "src/Good.sol:Good.function:openSession.input[0]": "sessionId is a public identifier",
   "src/Good.sol:Good.function:openSession.input[1]": "expiresAt is a public timestamp",
   "src/Good.sol:Good.event:SessionOpened.input[0]": "sessionId is a public identifier",
-  "src/Good.sol:Good.function:handleOf.input[0]": "the mapping key is a public session identifier"
+  "src/Good.sol:Good.function:handleOf.input[0]": "the mapping key is a public session identifier",
+  "src/Good.sol:Good.function:settle.input[0]": "ids, public identifiers"
 }

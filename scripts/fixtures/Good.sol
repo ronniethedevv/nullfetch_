@@ -29,6 +29,16 @@ contract Good {
         FHE.allow(balance, msg.sender);
     }
 
+    /// An encrypted array's length is public: the count of values is not one of the values.
+    function settle(uint256[] calldata ids, externalEuint64[] calldata totals, bytes calldata proof) external {
+        require(ids.length == totals.length, "length");
+        if (ids.length == 0) revert("empty");
+        for (uint256 i = 0; i < totals.length; i++) {
+            balance = FHE.add(balance, FHE.fromExternal(totals[i], proof));
+        }
+        FHE.allowThis(balance);
+    }
+
     /// Choosing between two encrypted values without branching.
     function clamp(euint64 cap) external returns (euint64) {
         euint64 chosen = FHE.min(cap, balance);

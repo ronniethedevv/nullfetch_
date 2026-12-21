@@ -47,4 +47,5 @@ contract Bad {
     function reveal() external {
         FHE.makePubliclyDecryptable(setAside);
     }
+
 }

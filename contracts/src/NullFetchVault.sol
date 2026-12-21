@@ -71,6 +71,20 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
     /// @notice Longest `name` and `endpoint` a registration may carry, to bound calldata and storage.
     uint256 public constant MAX_TEXT_BYTES = 256;
 
+    /// @notice Most sessions one `settle` call may carry.
+    /// @dev    Measured in P1.4: one session costs about 1,303,000 HCU and 210,000 of depth, so a
+    ///         batch of 12 runs at 15,631,000 against the 20,000,000 per-transaction cap and
+    ///         2,515,000 against the 5,000,000 depth cap. The per-transaction cap binds first, which
+    ///         is why a tree-sum of the charges would not buy a larger batch. 12 leaves about a fifth
+    ///         of the transaction budget spare, because a batch that reverts on HCU costs the settler
+    ///         a round trip through a rate-limited relayer, while one extra batch costs only gas.
+    ///
+    ///         The gate reads this rather than carrying its own copy, so one number governs both
+    ///         sides. A larger batch is not unsafe, it simply runs out of HCU and reverts; failing
+    ///         here is cheaper and says why. Splitting a batch is always possible, so this cannot
+    ///         block a settler, and settlement is idempotent, so a split batch charges exactly once.
+    uint256 public constant MAX_BATCH = 12;
+
     /// @notice The confidential token this vault holds, an ERC-7984 (cUSDC on BSC testnet).
     IERC7984 public immutable token;
 
@@ -100,6 +114,9 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
     /// @dev keccak256(buyer, apiId) => number of open sessions.
     mapping(bytes32 buyerApi => uint16 openSessions) private _liveSessionCount;
 
+    /// @dev Per-API batch counter, so a settler can reconcile its submissions against the chain.
+    mapping(uint256 apiId => uint256) private _batchCount;
+
     // ---------------------------------------------------------------------
     // Events. None of these ever carries an amount.
     // ---------------------------------------------------------------------
@@ -114,6 +131,7 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
     );
     event ApiUpdated(uint256 indexed apiId, address indexed settler, uint64 pricePerCall, bool active);
     event Deposited(address indexed buyer);
+    event Settled(uint256 indexed apiId, uint256 indexed batchId, uint256[] sessionIds);
     event SessionOpened(
         uint256 indexed sessionId,
         address indexed buyer,
@@ -141,6 +159,11 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
     error BadExpiry(uint64 expiresAt);
     error TooManySessions(address buyer, uint256 apiId);
     error KeyInUse(address sessionKey, uint256 sessionId);
+    error NotSettler(uint256 apiId, address caller);
+    error EmptyBatch();
+    error LengthMismatch(uint256 sessionIds, uint256 cumulative);
+    error BatchTooLarge(uint256 size);
+    error BatchNotSorted(uint256 index, uint256 sessionId);
 
     // ---------------------------------------------------------------------
     // Constructor
@@ -344,6 +367,86 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
     }
 
     // ---------------------------------------------------------------------
+    // Settlement
+    // ---------------------------------------------------------------------
+
+    /// @notice Charges a batch of this API's sessions for the usage its gate has metered.
+    /// @param  apiId      The API whose sessions are being settled. Only its settler may call.
+    /// @param  sessionIds The sessions to charge, strictly increasing.
+    /// @param  cumulative For each session, the total metered since it opened, encrypted for this
+    ///                    contract and this caller. Not a delta.
+    /// @param  inputProof The one input proof covering every value in `cumulative`.
+    /// @return batchId    This API's batch number, for the settler to reconcile against.
+    ///
+    /// @dev    Settlement is idempotent. `charge` is the difference between the total reported and
+    ///         what the chain has already recorded, clamped to what is left of the set-aside, so
+    ///         resubmitting a batch charges zero. The common failure over Nym, with a rate-limited
+    ///         relayer and a public RPC, is not a revert but never learning the outcome: with deltas
+    ///         an honest gate that retries would charge the buyer twice. A total below what is
+    ///         already settled saturates to zero rather than wrapping.
+    ///
+    ///         Three things make the loop safe. Strictly increasing ids dedupe the batch, because a
+    ///         repeated id with a stale remaining would push `spent` past `setAside` (I2). `spent` is
+    ///         re-read from storage inside the loop, never carried from before it. And a session that
+    ///         is closed, past its settlement window, or not of this API is skipped rather than
+    ///         reverted on, so one ineligible session does not cost the other buyers their batch.
+    ///         All three conditions are public state, so skipping does not branch on a secret.
+    function settle(
+        uint256 apiId,
+        uint256[] calldata sessionIds,
+        externalEuint64[] calldata cumulative,
+        bytes calldata inputProof
+    ) external returns (uint256 batchId) {
+        Api storage api = _requireApi(apiId);
+        if (msg.sender != api.settler) revert NotSettler(apiId, msg.sender);
+
+        if (sessionIds.length == 0) revert EmptyBatch();
+        if (sessionIds.length != cumulative.length) revert LengthMismatch(sessionIds.length, cumulative.length);
+        if (sessionIds.length > MAX_BATCH) revert BatchTooLarge(sessionIds.length);
+
+        euint64 revenue = _revenueOf[api.owner];
+        // Tracks whether this owner's revenue chain has a handle of its own yet. Plaintext metadata,
+        // not an encrypted value.
+        bool hasRevenue = FHE.isInitialized(revenue);
+        bool credited;
+
+        uint256 previousId;
+        for (uint256 i = 0; i < sessionIds.length; i++) {
+            if (sessionIds[i] <= previousId) revert BatchNotSorted(i, sessionIds[i]);
+            previousId = sessionIds[i];
+
+            Session storage session = _sessions[sessionIds[i]];
+            // An unknown id lands on a zero struct, whose apiId is 0, and `_requireApi` has already
+            // rejected apiId 0, so this one test also skips ids that name no session.
+            if (session.apiId != apiId || session.closed) continue;
+            if (block.timestamp > uint256(_end(session)) + GRACE) continue;
+
+            euint64 charge = _charge(session, api.settler, cumulative[i], inputProof);
+
+            // A first credit must not be derived as add(trivially encrypted zero, charge). A handle
+            // is a deterministic function of its operation and operands, and the allow list belongs
+            // to the handle, so that form is the very handle a session's own `spent` derives from the
+            // same charge, and the two would share one allow list: the API owner would gain the
+            // buyer's spending, and the settler the owner's revenue. The scalar add gives this chain
+            // a handle no other accumulator derives, and every later credit descends from it.
+            revenue = hasRevenue ? FHE.add(revenue, charge) : FHE.add(charge, uint64(0));
+            hasRevenue = true;
+            credited = true;
+        }
+
+        // Nothing eligible means nothing to write. Storing a trivially encrypted zero over an unset
+        // revenue would hand this owner's row the globally shared zero handle for no gain.
+        if (credited) {
+            revenue = FHE.allowThis(revenue);
+            revenue = FHE.allow(revenue, api.owner);
+            _revenueOf[api.owner] = revenue;
+        }
+
+        batchId = ++_batchCount[apiId];
+        emit Settled(apiId, batchId, sessionIds);
+    }
+
+    // ---------------------------------------------------------------------
     // Views
     // ---------------------------------------------------------------------
 
@@ -375,6 +478,11 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
         Session storage session = _sessions[sessionId];
         if (sessionId == 0 || sessionId > sessionCount) revert UnknownSession(sessionId);
         return _end(session);
+    }
+
+    /// @notice How many batches have been settled against one API.
+    function batchCount(uint256 apiId) external view returns (uint256) {
+        return _batchCount[apiId];
     }
 
     /// @notice Handle for an account's free balance, for user decryption.
@@ -471,6 +579,30 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
         spent = FHE.allowThis(spent);
         spent = FHE.allow(spent, buyer);
         spent = FHE.allow(spent, settler);
+    }
+
+    /// @dev Charges one session and returns what was taken, so the caller can fold it into revenue.
+    ///      Split out of `settle` to keep its frame on the stack.
+    function _charge(Session storage session, address settler, externalEuint64 reported, bytes calldata inputProof)
+        private
+        returns (euint64 charge)
+    {
+        euint64 total = FHE.fromExternal(reported, inputProof);
+
+        // Read inside the loop, every time. A remaining carried from before the loop would let a
+        // repeated session id charge twice against the same headroom.
+        euint64 spent = session.spent;
+        euint64 setAside = session.setAside;
+
+        // Both subtractions saturate at zero: a reported total below what is settled, or a `spent`
+        // somehow above `setAside`, must give nothing rather than wrap to roughly 2^64.
+        charge = FHE.min(FHESafeMath.saturatingSub(total, spent), FHESafeMath.saturatingSub(setAside, spent));
+
+        euint64 updated = FHE.add(spent, charge);
+        updated = FHE.allowThis(updated);
+        updated = FHE.allow(updated, session.buyer);
+        updated = FHE.allow(updated, settler);
+        session.spent = updated;
     }
 
     function _end(Session storage session) private view returns (uint64) {
