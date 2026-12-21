@@ -89,11 +89,14 @@ export function useApis(vault: Address | undefined): VaultReads & { apis: ApiWit
   };
 }
 
-/** Every session this buyer opened, newest first. */
-export function useBuyerSessions(
-  vault: Address | undefined,
-  buyer: Address | undefined,
-): VaultReads & { sessions: SessionWithId[] } {
+/**
+ * Every session on the vault, newest first.
+ *
+ * Both dashboards need the same list: a buyer wants their own rows, a seller wants a count of what
+ * is live against each of their APIs, and `liveSessionCount` on the contract is per buyer per API
+ * rather than a total. Reading once and filtering twice keeps it to one multicall.
+ */
+export function useAllSessions(vault: Address | undefined): VaultReads & { sessions: SessionWithId[] } {
   const count = useReadContract({
     address: vault,
     abi: VAULT_ABI,
@@ -109,19 +112,14 @@ export function useBuyerSessions(
       functionName: "getSession" as const,
       args: [sessionId] as const,
     })),
-    query: { enabled: vault !== undefined && buyer !== undefined && ids.length > 0 },
+    query: { enabled: vault !== undefined && ids.length > 0 },
   });
 
   const sessions: SessionWithId[] = [];
   reads.data?.forEach((entry, index) => {
     const sessionId = ids[index];
     if (entry.status !== "success" || sessionId === undefined) return;
-    const session = entry.result as Session;
-    // Addresses from the chain are checksummed and the connected account may not be, so both sides
-    // are lowercased. A case-sensitive compare here would show the buyer an empty list.
-    if (buyer !== undefined && session.buyer.toLowerCase() === buyer.toLowerCase()) {
-      sessions.push({ sessionId, ...session });
-    }
+    sessions.push({ sessionId, ...(entry.result as Session) });
   });
   sessions.reverse();
 
@@ -134,6 +132,50 @@ export function useBuyerSessions(
       void reads.refetch();
     },
   };
+}
+
+/** The sessions one buyer opened. */
+export function useBuyerSessions(
+  vault: Address | undefined,
+  buyer: Address | undefined,
+): VaultReads & { sessions: SessionWithId[] } {
+  const all = useAllSessions(vault);
+  return { ...all, sessions: all.sessions.filter((session) => sameAddress(session.buyer, buyer)) };
+}
+
+/** The seller's encrypted revenue, as a handle. Only that seller can decrypt it. */
+export function useConfidentialRevenueHandle(
+  vault: Address | undefined,
+  account: Address | undefined,
+): Hex | undefined {
+  const { data } = useReadContract({
+    address: vault,
+    abi: VAULT_ABI,
+    functionName: "confidentialRevenueOf",
+    args: account === undefined ? undefined : [account],
+    query: { enabled: vault !== undefined && account !== undefined },
+  });
+  return typeof data === "string" ? (data as Hex) : undefined;
+}
+
+/** The contract's own limit on a name or an endpoint, so the form refuses before the chain does. */
+export function useMaxTextBytes(vault: Address | undefined): bigint | undefined {
+  const { data } = useReadContract({
+    address: vault,
+    abi: VAULT_ABI,
+    functionName: "MAX_TEXT_BYTES",
+    query: { enabled: vault !== undefined, staleTime: Infinity },
+  });
+  return typeof data === "bigint" ? data : undefined;
+}
+
+/**
+ * Addresses from the chain are checksummed and a connected account may not be, so both sides are
+ * lowercased. A case-sensitive compare here shows a buyer or a seller an empty list.
+ */
+export function sameAddress(left: string | undefined, right: string | undefined): boolean {
+  if (left === undefined || right === undefined) return false;
+  return left.toLowerCase() === right.toLowerCase();
 }
 
 /** Ids run 1..count, because both counters are pre-incremented and never reuse an id. */

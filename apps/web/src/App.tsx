@@ -5,6 +5,7 @@ import { ROUTE_TITLES, routeFromHash } from "./lib/route.ts";
 import type { Route } from "./lib/route.ts";
 import { BuyerScreen } from "./screens/Buyer.tsx";
 import { Home } from "./screens/Home.tsx";
+import { SellerScreen } from "./screens/Seller.tsx";
 import { Placeholder } from "./screens/Placeholder.tsx";
 
 export function App() {
@@ -49,12 +50,7 @@ export function App() {
         {route === "buyer" || route === "seller" ? <DeploymentNotice /> : null}
         {route === "home" ? <Home /> : null}
         {route === "buyer" ? <BuyerScreen /> : null}
-        {route === "seller" ? (
-          <Placeholder
-            title="Your APIs"
-            what="Register an API, see open sessions, reveal revenue and withdraw it, and copy the gate snippet. Built next."
-          />
-        ) : null}
+        {route === "seller" ? <SellerScreen /> : null}
         {route === "privacy" ? (
           <Placeholder
             title="Who can see what"
