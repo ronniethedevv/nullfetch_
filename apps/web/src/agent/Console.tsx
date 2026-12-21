@@ -122,7 +122,11 @@ export function Console(): React.ReactElement {
   const routedFetch = useCallback((): typeof globalThis.fetch => {
     const tunnel = tunnelRef.current;
     if (tunnel === undefined) {
-      throw new Error("The tunnel has not been started, so nothing was sent.");
+      // Worth reading, because pressing Send before connecting is how most people meet this rule:
+      // the page would rather send nothing than send it directly.
+      throw new Error(
+        "Private routing is on and the tunnel is not up, so nothing was sent. There is no direct fallback: connect the tunnel above and send it again.",
+      );
     }
     return createNymFetch(tunnel, {
       onFlow: (flow) => setFlows((previous) => [...previous, flow]),
@@ -219,15 +223,19 @@ export function Console(): React.ReactElement {
     );
   }, [comparison, flows, refusals, setupMs]);
 
-  // In Nym mode the tunnel has to be up. The call fails closed without it, which is right, but a
-  // button that is pressable and always fails is not: "Compare the two" waits for the tunnel for the
-  // same reason. Direct stays pressable at any phase, because being refused is what it demonstrates.
-  const canSend =
-    session.trim().length > 0 &&
-    sellerHost !== undefined &&
-    vault !== undefined &&
-    !calling &&
-    (route === "direct" || phase === "ready");
+  /*
+   * Deliberately not gated on `phase`, which is where "Compare the two" differs.
+   *
+   * A send in Nym mode with no tunnel fails closed and says so: "Private routing is on and the
+   * tunnel is not up, so nothing was sent." That sentence is the page's whole argument happening in
+   * front of the person, so it is worth more pressed than greyed out. A comparison without a routed
+   * leg has nothing to compare, so refusing it early teaches nobody anything, which is why that
+   * button does wait for the tunnel.
+   *
+   * This was gated on `phase` once, for consistency with that button. The consistency was only
+   * skin deep: the two fail for different reasons and should behave differently.
+   */
+  const canSend = session.trim().length > 0 && sellerHost !== undefined && vault !== undefined && !calling;
 
   return (
     <>
