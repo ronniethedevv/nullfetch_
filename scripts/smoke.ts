@@ -37,7 +37,7 @@ import type { ChildProcessByStdio } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import type { Readable } from "node:stream";
 import { readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createNullFetchClient } from "@nullfetch/client";
 import { VAULT_ABI } from "@nullfetch/gate";
@@ -79,6 +79,8 @@ interface Plan {
   report: string;
   /** Let apps/agent-demo make the paid calls, over `--route direct`, instead of this process. */
   agent: boolean;
+  /** How long the agent child may run before it is killed and the run fails. */
+  agentTimeoutMs: number;
   finish?: bigint;
 }
 
@@ -120,12 +122,18 @@ function plan(argv: readonly string[]): Plan {
     settleTimeoutMs: number("settle-timeout", 240_000),
     report: flags.get("report") ?? join(ROOT, "smoke-report.json"),
     agent: flags.get("agent") === "true",
+    agentTimeoutMs: number("agent-timeout", 300_000),
   };
 
   const finish = flags.get("finish");
   if (finish !== undefined) {
     if (!/^\d+$/.test(finish)) throw new Error("--finish takes a session id.");
     result.finish = BigInt(finish);
+    // Its own file unless one was asked for. The main run's report is the only record of those
+    // nine hashes, and a finishing run writes four fields; it must not land on top of them.
+    if (flags.get("report") === undefined) {
+      result.report = join(ROOT, `smoke-report-finish-${finish}.json`);
+    }
   }
   return result;
 }
@@ -201,6 +209,13 @@ const CUSDC_ABI = [
   },
   {
     type: "function",
+    name: "confidentialBalanceOf",
+    stateMutability: "view",
+    inputs: [{ name: "account", type: "address" }],
+    outputs: [{ name: "", type: "bytes32" }],
+  },
+  {
+    type: "function",
     name: "confidentialTransferAndCall",
     stateMutability: "nonpayable",
     inputs: [
@@ -249,10 +264,29 @@ function deployment(): Deployment {
   };
 }
 
+/**
+ * Takes the RPC endpoint out of text on its way to a terminal.
+ *
+ * `.env.example` says that endpoint can carry an API key in its path, and viem puts the URL it
+ * called into the message of every transport error, which this script prints. viem's own redaction
+ * covers basic-auth credentials and a `?token=` query, not a key in a path segment, so the run
+ * does it itself, for its own errors and for whatever the children forward.
+ */
+function redact(text: string): string {
+  const url = process.env.BNB_SMART_CHAIN_TESTNET_RPC_URL?.trim();
+  if (url === undefined || url.length === 0) return text;
+  const bare = url.replace(/\/+$/, "");
+  let out = text;
+  for (const variant of new Set([url, bare, `${bare}/`])) {
+    out = out.split(variant).join("<rpc url>");
+  }
+  return out;
+}
+
 function required(name: string): string {
   const value = process.env[name]?.trim();
   if (value === undefined || value.length === 0) {
-    throw new Error(`${name} is not set. See docs/CREDENTIALS_SETUP.md.`);
+    throw new Error(`${name} is not set. See .env.example for every name a testnet run reads.`);
   }
   return value;
 }
@@ -385,6 +419,10 @@ async function main(): Promise<void> {
 
   console.log("\n4. deposit into the vault");
   const buyerSdk = sdkFor(publicClient, buyerWallet);
+  // Read before, because a vault that already holds something for this buyer is a normal state:
+  // an earlier run that stopped before its withdrawal leaves exactly that, and an absolute
+  // assertion would then fail on a deposit that worked.
+  const vaultBefore = await vaultBalance(publicClient, buyerSdk, addresses.vault, buyer.address);
   // Encrypted for the token, because the token is what imports it with `fromExternal`; the vault
   // only ever sees the handle the hook hands it.
   const depositInput = await buyerSdk.encrypt({
@@ -403,16 +441,11 @@ async function main(): Promise<void> {
     chain: bscTestnet,
   });
 
-  const balanceHandle = await publicClient.readContract({
-    address: addresses.vault,
-    abi: VAULT_ABI,
-    functionName: "confidentialBalanceOf",
-    args: [buyer.address],
-  });
-  const balance = await decryptOne(buyerSdk, balanceHandle as Hex, addresses.vault);
-  console.log(`  the buyer's vault balance decrypts to ${balance}`);
-  if (balance !== options.deposit) {
-    throw new Error(`The deposit credited ${balance}, not ${options.deposit}. An ERC-7984 transfer the sender
+  const balance = await vaultBalance(publicClient, buyerSdk, addresses.vault, buyer.address);
+  const credited = balance - vaultBefore;
+  console.log(`  the buyer's vault balance decrypts to ${balance}, up ${credited} on this deposit`);
+  if (credited !== options.deposit) {
+    throw new Error(`The deposit credited ${credited}, not ${options.deposit}. An ERC-7984 transfer the sender
       cannot pay moves an encrypted zero rather than reverting, so check the wrap landed.`);
   }
 
@@ -495,21 +528,30 @@ async function main(): Promise<void> {
       // because the mixnet tunnel does not come up in a cloud session (P0.1, P2.7); a `nym` run
       // here would stall in setup and prove nothing.
       console.log("\n7. paid calls through apps/agent-demo, --route direct");
-      const code = await runAgentDemo({
+      const run = await runAgentDemo({
         session: `${sessionId}:${sessionKey}`,
         origin,
         vault: addresses.vault,
         calls: options.calls,
+        timeoutMs: options.agentTimeoutMs,
       });
-      if (code !== 0) throw new Error(`The agent exited ${code}.`);
-      served = affordable;
-      refusal = "allowance_exhausted";
+      if (run.code !== 0) throw new Error(`The agent exited ${run.code}.`);
+      // Read off the agent's own output. Taking these from the plan instead would have made the
+      // on-chain check below compare one assumption with another: a gate that served one call too
+      // many, or refused with the wrong code, would have gone unnoticed in this mode.
+      if (run.served === undefined) {
+        throw new Error("The agent exited 0 but printed no count of the calls it was served.");
+      }
+      served = run.served;
+      refusal = run.refusal;
     } else {
       console.log("\n7. signed calls through @nullfetch/client");
       const client = createNullFetchClient({
         session: `${sessionId}:${sessionKey}`,
         chainId: CHAIN_ID,
         vault: addresses.vault,
+        // A direct call to a local seller answers in milliseconds; 30s is a hang, not slowness.
+        timeoutMs: 30_000,
       });
 
       for (let call = 1; call <= options.calls; call += 1) {
@@ -529,14 +571,14 @@ async function main(): Promise<void> {
         console.log(`  call ${call}: ${response.status} ${refusal}`);
         break;
       }
+    }
 
-      console.log(`  served ${served} calls, the set-aside covers ${affordable}`);
-      if (served !== affordable) {
-        throw new Error(`The gate served ${served} calls for ${affordable} calls' allowance.`);
-      }
-      if (refusal !== "allowance_exhausted") {
-        throw new Error(`The call past the allowance was refused with "${refusal}", not allowance_exhausted.`);
-      }
+    console.log(`  served ${served} calls, the set-aside covers ${affordable}`);
+    if (served !== affordable) {
+      throw new Error(`The gate served ${served} calls for ${affordable} calls' allowance.`);
+    }
+    if (refusal !== "allowance_exhausted") {
+      throw new Error(`The call past the allowance was refused with "${refusal}", not allowance_exhausted.`);
     }
 
     // -- 8. the seller's own loop settles the batch ------------------------
@@ -576,16 +618,8 @@ async function main(): Promise<void> {
   // -- 9. the buyer withdraws ----------------------------------------------
 
   console.log("\n9. withdraw as the buyer");
-  const freeBefore = await decryptOne(
-    buyerSdk,
-    (await publicClient.readContract({
-      address: addresses.vault,
-      abi: VAULT_ABI,
-      functionName: "confidentialBalanceOf",
-      args: [buyer.address],
-    })) as Hex,
-    addresses.vault,
-  );
+  const freeBefore = await vaultBalance(publicClient, buyerSdk, addresses.vault, buyer.address);
+  const buyerTokenBefore = await tokenBalance(publicClient, buyerSdk, addresses.token, buyer.address);
   console.log(`  free balance ${freeBefore} (the deposit less the set-aside, which is still committed)`);
   await send("withdraw", "buyer", {
     address: addresses.vault,
@@ -595,20 +629,28 @@ async function main(): Promise<void> {
     chain: bscTestnet,
   });
 
+  // I7 is about the call going through, and the receipt already says it did. This is the other
+  // half: an ERC-7984 transfer the vault cannot pay moves an encrypted zero instead of reverting,
+  // so a successful receipt is not by itself proof that the buyer got their money. Both sides are
+  // checked, because a vault that zeroed its own ledger and transferred nothing would pass either
+  // one alone.
+  const buyerTokenAfter = await tokenBalance(publicClient, buyerSdk, addresses.token, buyer.address);
+  const vaultAfter = await vaultBalance(publicClient, buyerSdk, addresses.vault, buyer.address);
+  const paidOut = buyerTokenAfter - buyerTokenBefore;
+  console.log(`  the buyer's cUSDC balance is up ${paidOut}, the vault now holds ${vaultAfter} for them`);
+  if (paidOut !== freeBefore) {
+    throw new Error(`I7: withdraw() moved ${paidOut} to the buyer, not the ${freeBefore} the vault held.`);
+  }
+  if (vaultAfter !== 0n) {
+    throw new Error(`I7: the vault still holds ${vaultAfter} free for the buyer after withdraw().`);
+  }
+
   // -- 10. the seller withdraws revenue ------------------------------------
 
   console.log("\n10. withdraw revenue as the seller");
   const sellerSdk = sdkFor(publicClient, sellerWallet);
-  const revenue = await decryptOne(
-    sellerSdk,
-    (await publicClient.readContract({
-      address: addresses.vault,
-      abi: VAULT_ABI,
-      functionName: "confidentialRevenueOf",
-      args: [seller.address],
-    })) as Hex,
-    addresses.vault,
-  );
+  const revenue = await vaultRevenue(publicClient, sellerSdk, addresses.vault, seller.address);
+  const sellerTokenBefore = await tokenBalance(publicClient, sellerSdk, addresses.token, seller.address);
   console.log(`  revenue decrypts to ${revenue}`);
   await send("withdrawRevenue", "seller", {
     address: addresses.vault,
@@ -617,6 +659,17 @@ async function main(): Promise<void> {
     account: seller,
     chain: bscTestnet,
   });
+
+  const sellerTokenAfter = await tokenBalance(publicClient, sellerSdk, addresses.token, seller.address);
+  const revenueAfter = await vaultRevenue(publicClient, sellerSdk, addresses.vault, seller.address);
+  const received = sellerTokenAfter - sellerTokenBefore;
+  console.log(`  the seller's cUSDC balance is up ${received}, the vault now owes them ${revenueAfter}`);
+  if (received !== revenue) {
+    throw new Error(`I7: withdrawRevenue() moved ${received} to the seller, not the ${revenue} it owed.`);
+  }
+  if (revenueAfter !== 0n) {
+    throw new Error(`I7: the vault still owes the seller ${revenueAfter} after withdrawRevenue().`);
+  }
 
   // -- the report -----------------------------------------------------------
 
@@ -781,6 +834,69 @@ async function decryptOne(sdk: ZamaSDK, handle: Hex, vault: Address): Promise<bi
   return value;
 }
 
+/** An encrypted slot that was never written. The relayer has nothing to say about one. */
+const ZERO_HANDLE = `0x${"0".repeat(64)}` as Hex;
+
+/**
+ * Decrypts a handle, reading the uninitialised handle as zero.
+ *
+ * A balance that has never been credited is `bytes32(0)`, not a ciphertext of zero, and asking the
+ * relayer about it fails. Every before-and-after reading here has to cope with that, because the
+ * buyer's first run starts from exactly that state.
+ */
+async function decryptOrZero(sdk: ZamaSDK, handle: Hex, contract: Address): Promise<bigint> {
+  if (handle === ZERO_HANDLE) return 0n;
+  return decryptOne(sdk, handle, contract);
+}
+
+/** The buyer's or seller's confidential cUSDC balance, in the clear, for this process only. */
+async function tokenBalance(
+  publicClient: PublicClient,
+  sdk: ZamaSDK,
+  token: Address,
+  account: Address,
+): Promise<bigint> {
+  const handle = (await publicClient.readContract({
+    address: token,
+    abi: CUSDC_ABI,
+    functionName: "confidentialBalanceOf",
+    args: [account],
+  })) as Hex;
+  return decryptOrZero(sdk, handle, token);
+}
+
+/** What the vault holds for an account that is not committed to a session. */
+async function vaultBalance(
+  publicClient: PublicClient,
+  sdk: ZamaSDK,
+  vault: Address,
+  account: Address,
+): Promise<bigint> {
+  const handle = (await publicClient.readContract({
+    address: vault,
+    abi: VAULT_ABI,
+    functionName: "confidentialBalanceOf",
+    args: [account],
+  })) as Hex;
+  return decryptOrZero(sdk, handle, vault);
+}
+
+/** The revenue the vault owes a seller. */
+async function vaultRevenue(
+  publicClient: PublicClient,
+  sdk: ZamaSDK,
+  vault: Address,
+  account: Address,
+): Promise<bigint> {
+  const handle = (await publicClient.readContract({
+    address: vault,
+    abi: VAULT_ABI,
+    functionName: "confidentialRevenueOf",
+    args: [account],
+  })) as Hex;
+  return decryptOrZero(sdk, handle, vault);
+}
+
 /** The shape `spawn` returns for `stdio: ["ignore", "pipe", "pipe"]`: no stdin, both others piped. */
 type SellerProcess = ChildProcessByStdio<null, Readable, Readable>;
 
@@ -819,8 +935,11 @@ function startSeller(options: SellerOptions): SellerProcess {
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
-  child.stdout.on("data", (chunk: Buffer) => process.stdout.write(`  [seller] ${chunk.toString()}`));
-  child.stderr.on("data", (chunk: Buffer) => process.stderr.write(`  [seller] ${chunk.toString()}`));
+  child.stdout.on("data", (chunk: Buffer) => process.stdout.write(redact(`  [seller] ${chunk.toString()}`)));
+  child.stderr.on("data", (chunk: Buffer) => process.stderr.write(redact(`  [seller] ${chunk.toString()}`)));
+  // A child that fails to spawn emits this and no exit, and an unhandled 'error' on a child would
+  // take the whole run down with a stack trace instead of the health-check timeout's own message.
+  child.on("error", (error: Error) => process.stderr.write(`  [seller] failed to start: ${error.message}\n`));
   return child;
 }
 
@@ -829,6 +948,15 @@ interface AgentOptions {
   origin: string;
   vault: Address;
   calls: number;
+  timeoutMs: number;
+}
+
+/** What the agent itself reported, read off its own output rather than assumed from the plan. */
+interface AgentRun {
+  code: number;
+  /** Undefined when the agent printed no count, which is a failure in itself. */
+  served: number | undefined;
+  refusal: string;
 }
 
 /**
@@ -841,7 +969,15 @@ interface AgentOptions {
  * says plainly which route it took. A direct run writes no Routing Report, so there is no file
  * pretending a routing claim was checked.
  */
-async function runAgentDemo(options: AgentOptions): Promise<number> {
+async function runAgentDemo(options: AgentOptions): Promise<AgentRun> {
+  // The agent holds no keys. It signs with the session key it is handed and talks to one local
+  // port, so the two wallet keys and the transport secret in this process's environment have no
+  // use to it and are taken back out, the same way the seller is denied the buyer's key.
+  const env: NodeJS.ProcessEnv = { ...process.env, NULLFETCH_SESSION: options.session };
+  delete env.DEPLOYER_PRIVATE_KEY;
+  delete env.SETTLER_PRIVATE_KEY;
+  delete env.TRANSPORT_KEY_DERIVATION_SECRET;
+
   const child = spawn(
     process.execPath,
     [
@@ -859,17 +995,48 @@ async function runAgentDemo(options: AgentOptions): Promise<number> {
       "--vault",
       options.vault,
     ],
-    {
-      cwd: ROOT,
-      env: { ...process.env, NULLFETCH_SESSION: options.session },
-      stdio: ["ignore", "pipe", "pipe"],
-    },
+    { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] },
   );
-  child.stdout.on("data", (chunk: Buffer) => process.stdout.write(`  [agent] ${chunk.toString()}`));
-  child.stderr.on("data", (chunk: Buffer) => process.stderr.write(`  [agent] ${chunk.toString()}`));
-  return new Promise<number>((resolve) => {
-    child.once("exit", (code) => resolve(code ?? 1));
+
+  // Kept so the counts in the report are the agent's own and not this script's arithmetic.
+  let transcript = "";
+  const keep = (chunk: Buffer): void => {
+    transcript = `${transcript}${chunk.toString()}`.slice(-16_384);
+  };
+  child.stdout.on("data", (chunk: Buffer) => {
+    keep(chunk);
+    process.stdout.write(redact(`  [agent] ${chunk.toString()}`));
   });
+  child.stderr.on("data", (chunk: Buffer) => {
+    keep(chunk);
+    process.stderr.write(redact(`  [agent] ${chunk.toString()}`));
+  });
+
+  const code = await new Promise<number>((resolve) => {
+    // A child that never exits would otherwise hold the run open for as long as the shell lives.
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      resolve(1);
+    }, options.timeoutMs);
+    // `spawn` reports a failure to start here, not as a non-zero exit; without this the promise
+    // would never settle and the script would wait on its own timeout instead of saying why.
+    child.once("error", () => {
+      clearTimeout(timer);
+      resolve(1);
+    });
+    child.once("exit", (exitCode) => {
+      clearTimeout(timer);
+      resolve(exitCode ?? 1);
+    });
+  });
+
+  const counted = /(\d+) call\(s\) served of (\d+) attempted/.exec(transcript);
+  const refused = /the gate refused with ([a-z_]+)/.exec(transcript);
+  return {
+    code,
+    served: counted === undefined || counted === null ? undefined : Number(counted[1]),
+    refusal: refused === undefined || refused === null ? "" : (refused[1] ?? ""),
+  };
 }
 
 async function stopSeller(child: SellerProcess): Promise<void> {
@@ -888,7 +1055,18 @@ async function stopSeller(child: SellerProcess): Promise<void> {
   console.log("  the demo seller stopped");
 }
 
+/**
+ * Writes the run's record.
+ *
+ * The report holds decrypted amounts in the clear: the set-aside, what was spent, the revenue. That
+ * is the point of it, and `.gitignore` covers `smoke-report*.json` for exactly that reason. A
+ * `--report` somewhere else is not covered, so it says so rather than quietly leaving a file with
+ * a buyer's numbers where `git add .` would pick it up.
+ */
 function write(path: string, body: Record<string, unknown>): void {
+  if (!/^smoke-report.*\.json$/.test(basename(path))) {
+    console.log(`  note: ${path} is outside the smoke-report*.json pattern .gitignore covers, and holds amounts`);
+  }
   writeFileSync(path, `${JSON.stringify({ ranAt: new Date().toISOString(), ...body }, null, 2)}\n`);
 }
 
@@ -900,7 +1078,7 @@ await main().then(
     process.exit(0);
   },
   (error: unknown) => {
-    process.stderr.write(`\nsmoke: ${error instanceof Error ? error.message : "the run failed"}\n`);
+    process.stderr.write(redact(`\nsmoke: ${error instanceof Error ? error.message : "the run failed"}\n`));
     process.exit(1);
   },
 );
