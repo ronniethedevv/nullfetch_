@@ -1,13 +1,13 @@
 import type { Address } from "viem";
-import { AllowanceLedger } from "./allowance.js";
-import type { Reservation, Usage } from "./allowance.js";
-import { GateRejection, GateStartupError } from "./errors.js";
-import { NonceSet } from "./nonces.js";
-import { loadState, saveState } from "./state.js";
-import type { PersistedState } from "./state.js";
-import type { SessionRecord } from "./sessions.js";
-import { verifyRequest } from "./verify.js";
-import type { IncomingRequest } from "./verify.js";
+import { AllowanceLedger } from "./allowance.ts";
+import type { Reservation, Usage } from "./allowance.ts";
+import { GateRejection, GateStartupError } from "./errors.ts";
+import { NonceSet } from "./nonces.ts";
+import { loadState, saveState } from "./state.ts";
+import type { PersistedState } from "./state.ts";
+import type { SessionRecord } from "./sessions.ts";
+import { verifyRequest } from "./verify.ts";
+import type { IncomingRequest } from "./verify.ts";
 
 /** Headers a proxy must not copy to the upstream. */
 const HOP_BY_HOP = new Set([

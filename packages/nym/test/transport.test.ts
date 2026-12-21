@@ -1,7 +1,7 @@
 import { createPublicClient } from "viem";
 import { bscTestnet } from "viem/chains";
 import { describe, expect, it, vi } from "vitest";
-import { nymHttpTransport } from "../src/transport.js";
+import { nymHttpTransport } from "../src/transport.ts";
 
 function rpcAnswer(result: unknown): Response {
   return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result }), {

@@ -1,4 +1,4 @@
-import { NymError } from "./errors.js";
+import { NymError } from "./errors.ts";
 
 /** Nym's tunnel states, as `@nymproject/mix-tunnel` reports them. */
 export type TunnelStateName = "connecting" | "ready" | "shutting_down" | "shutdown" | "failed";
@@ -98,7 +98,9 @@ export function createTunnel(options: TunnelOptions = {}): Tunnel {
           ),
         timeoutMs,
       );
-      timer.unref?.();
+      // Deliberately not unref'd. The tunnel's own worker does not always hold the event loop
+      // open, and with an unref'd timer a CLI exits silently mid-setup instead of failing with a
+      // reason: observed here, where the process ended after the entry gateway's websocket opened.
     });
 
     try {

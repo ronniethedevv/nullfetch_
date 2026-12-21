@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { BypassDetector, MixDriver, SourceCheck } from "@nullfetch/nym";
-import { runAgent } from "../src/agent.js";
-import { parseOptions } from "../src/options.js";
+import { runAgent } from "../src/agent.ts";
+import { parseOptions } from "../src/options.ts";
 
 const SESSION = "7:0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d";
 const VAULT = "0x1111111111111111111111111111111111111111";

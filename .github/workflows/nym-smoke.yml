@@ -1,15 +1,26 @@
 name: nym-smoke
 
-# Live Routing Report against the Nym mixnet. Started by hand only: it depends on the
-# live mixnet, so it is never part of the default CI run. It needs no secrets.
+# Live Routing Report against the Nym mixnet. Started by hand only: it depends on the live
+# mixnet, so a failure here is as likely to be Nym having a bad day as a bug in this repo, and
+# that is not something a default CI run should decide. It needs no secrets and no session: the
+# report proves that traffic leaves from somewhere else, which has to be checkable before anyone
+# has paid for anything.
 on:
   workflow_dispatch:
     inputs:
       demo_seller_url:
-        description: "Base URL of the demo seller to include in the report (optional)"
+        description: "Origin of the demo seller, to record its view of the source address (optional)"
         required: false
         type: string
+      disable_cover_traffic:
+        description: "Turn cover traffic and Poisson timing OFF for this run (the comparison leg)"
+        required: false
+        default: false
+        type: boolean
 
+# The comparison is two runs of this workflow and two artifacts, not one run that measures both:
+# a second tunnel in the same process cannot be relied on, and a half-finished comparison would be
+# worse than none.
 jobs:
   smoke:
     runs-on: ubuntu-latest
@@ -21,13 +32,15 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Routing Report
+      - name: Routing report
         env:
           DEMO_SELLER_URL: ${{ inputs.demo_seller_url }}
+          NYM_DISABLE_COVER_TRAFFIC: ${{ inputs.disable_cover_traffic }}
         run: npm run nym:smoke
-      - uses: actions/upload-artifact@v4
+      - name: Upload the report
         if: always()
+        uses: actions/upload-artifact@v4
         with:
-          name: routing-report
+          name: routing-report${{ inputs.disable_cover_traffic && '-no-cover-traffic' || '' }}
           path: routing-report.json
           if-no-files-found: warn

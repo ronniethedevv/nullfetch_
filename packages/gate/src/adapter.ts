@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { GateRejection } from "./errors.js";
-import type { Gate } from "./gate.js";
-import type { IncomingRequest } from "./verify.js";
+import { GateRejection } from "./errors.ts";
+import type { Gate } from "./gate.ts";
+import type { IncomingRequest } from "./verify.ts";
 
 /** Bytes the gate will buffer from a request body before refusing it. */
 export const MAX_BODY_BYTES = 1_048_576;

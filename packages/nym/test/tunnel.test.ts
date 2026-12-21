@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { isNymError } from "../src/errors.js";
-import { createTunnel } from "../src/tunnel.js";
-import type { MixDriver } from "../src/tunnel.js";
+import { isNymError } from "../src/errors.ts";
+import { createTunnel } from "../src/tunnel.ts";
+import type { MixDriver } from "../src/tunnel.ts";
 
 function fakeDriver(overrides: Partial<MixDriver> = {}): MixDriver & { setups: number } {
   const driver = {

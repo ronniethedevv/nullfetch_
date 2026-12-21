@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { loadConfig } from "../src/config.js";
-import type { Env } from "../src/config.js";
+import { loadConfig } from "../src/config.ts";
+import type { Env } from "../src/config.ts";
 
 const KEY = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d";
 const SECRET = "a".repeat(64);

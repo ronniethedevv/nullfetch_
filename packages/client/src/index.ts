@@ -11,12 +11,12 @@ import {
   impliedContentType,
   isLoopbackHost,
   EMPTY_BODY_HASH,
-} from "./canonical.js";
-import type { CanonicalTarget, HashableBody } from "./canonical.js";
-import { NullFetchClientError, isGateErrorCode } from "./errors.js";
-import type { ClientErrorCode, GateErrorCode } from "./errors.js";
-import { parseSessionId, parseSessionString } from "./session.js";
-import type { ParsedSession } from "./session.js";
+} from "./canonical.ts";
+import type { CanonicalTarget, HashableBody } from "./canonical.ts";
+import { NullFetchClientError, isGateErrorCode } from "./errors.ts";
+import type { ClientErrorCode, GateErrorCode } from "./errors.ts";
+import { parseSessionId, parseSessionString } from "./session.ts";
+import type { ParsedSession } from "./session.ts";
 import {
   MAX_CLOCK_SKEW_SECONDS,
   MAX_REQUEST_AGE_SECONDS,
@@ -30,8 +30,8 @@ import {
   randomNonce,
   recoverRequestSigner,
   signRequestMessage,
-} from "./sign.js";
-import type { NfRequestMessage, TypedDataSigner } from "./sign.js";
+} from "./sign.ts";
+import type { NfRequestMessage, TypedDataSigner } from "./sign.ts";
 
 export {
   canonicalContentType,

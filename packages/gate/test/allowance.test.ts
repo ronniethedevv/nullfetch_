@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { AllowanceLedger } from "../src/allowance.js";
-import { isSettleable, sessionEnd } from "../src/sessions.js";
-import { makeSession } from "./helpers.js";
+import { AllowanceLedger } from "../src/allowance.ts";
+import { isSettleable, sessionEnd } from "../src/sessions.ts";
+import { makeSession } from "./helpers.ts";
 
 const GRACE = 7_200n;
 

@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import type { Address } from "viem";
-import { GateStartupError } from "./errors.js";
+import { GateStartupError } from "./errors.ts";
 
 export interface Deployment {
   vault: Address;

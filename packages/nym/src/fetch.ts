@@ -1,7 +1,7 @@
-import { NymError } from "./errors.js";
-import { assertRoutable, destinationOf } from "./routable.js";
-import { ROUTED_TIMEOUT_MS } from "./tunnel.js";
-import type { Tunnel } from "./tunnel.js";
+import { NymError } from "./errors.ts";
+import { assertRoutable, destinationOf } from "./routable.ts";
+import { ROUTED_TIMEOUT_MS } from "./tunnel.ts";
+import type { Tunnel } from "./tunnel.ts";
 
 export interface NymFetchOptions {
   /** Milliseconds for one routed call. Defaults to 60,000. */
@@ -35,11 +35,12 @@ export function createNymFetch(tunnel: Tunnel, options: NymFetchOptions = {}): t
     const destination = destinationOf(url);
 
     const controller = new AbortController();
+    // Not unref'd, for the same reason as the setup deadline: a routed call that never settles
+    // must end in a timeout the caller can see, not in a process that quietly exits.
     const timer = setTimeout(
       () => controller.abort(new NymError("tunnel_not_ready", "The routed call timed out.")),
       timeoutMs,
     );
-    timer.unref?.();
 
     const started = Date.now();
     try {

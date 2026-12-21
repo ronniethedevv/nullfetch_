@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { NF_HEADERS } from "@nullfetch/client";
-import { GateRejection, GateStartupError } from "../src/errors.js";
-import { createGate } from "../src/gate.js";
-import type { GateOptions } from "../src/gate.js";
+import { GateRejection, GateStartupError } from "../src/errors.ts";
+import { createGate } from "../src/gate.ts";
+import type { GateOptions } from "../src/gate.ts";
 import {
   API_ID,
   CHAIN_ID,
@@ -18,7 +18,7 @@ import {
   makeClient,
   makeSession,
   signed,
-} from "./helpers.js";
+} from "./helpers.ts";
 
 const NOW = 1_700_000_000;
 const UPSTREAM = "https://upstream.example.com/rpc";

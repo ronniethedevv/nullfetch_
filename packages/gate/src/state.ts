@@ -1,6 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import type { NonceEntry } from "./nonces.js";
+import type { NonceEntry } from "./nonces.ts";
 
 /** Bumped when the shape changes, so an old file is ignored rather than misread. */
 export const STATE_VERSION = 1;

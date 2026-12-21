@@ -1,5 +1,5 @@
-import { NymError } from "./errors.js";
-import { destinationOf } from "./routable.js";
+import { NymError } from "./errors.ts";
+import { destinationOf } from "./routable.ts";
 
 /**
  * The browser leak guard.

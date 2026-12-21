@@ -8,7 +8,7 @@ import {
   createTunnel,
 } from "@nullfetch/nym";
 import type { BypassDetector, MixDriver, RoutedFlow, RoutingReport, SourceCheck } from "@nullfetch/nym";
-import type { AgentOptions } from "./options.js";
+import type { AgentOptions } from "./options.ts";
 
 /** Why the run ended. */
 export type StopReason =

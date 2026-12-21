@@ -1,6 +1,6 @@
 import { sha256, toHex } from "viem";
 import type { Hex } from "viem";
-import { NullFetchClientError } from "./errors.js";
+import { NullFetchClientError } from "./errors.ts";
 
 /** What both sides sign about a request's target, derived the same way on each side. */
 export interface CanonicalTarget {

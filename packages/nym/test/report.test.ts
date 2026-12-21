@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { BypassCheck } from "../src/detect.js";
-import { buildRoutingReport, formatRoutingReport } from "../src/report.js";
-import type { SourceCheck } from "../src/source-check.js";
+import type { BypassCheck } from "../src/detect.ts";
+import { buildRoutingReport, formatRoutingReport } from "../src/report.ts";
+import type { SourceCheck } from "../src/source-check.ts";
 
 const PASSING_SOURCE: SourceCheck = {
   service: "https://api.ipify.org",

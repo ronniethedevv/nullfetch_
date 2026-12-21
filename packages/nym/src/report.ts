@@ -1,6 +1,6 @@
-import type { BypassCheck, DirectConnection } from "./detect.js";
-import type { RoutedFlow } from "./fetch.js";
-import type { SourceCheck } from "./source-check.js";
+import type { BypassCheck, DirectConnection } from "./detect.ts";
+import type { RoutedFlow } from "./fetch.ts";
+import type { SourceCheck } from "./source-check.ts";
 
 /**
  * What a Routing Report is, and what it is not.

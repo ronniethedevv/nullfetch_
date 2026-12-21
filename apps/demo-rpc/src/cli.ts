@@ -1,4 +1,4 @@
-import { startSeller } from "./main.js";
+import { startSeller } from "./main.ts";
 
 /**
  * Runs the demo seller until the process is told to stop.

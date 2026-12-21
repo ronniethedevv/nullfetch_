@@ -1,6 +1,6 @@
 import { privateKeyToAccount } from "viem/accounts";
 import type { Address, Hex, PrivateKeyAccount } from "viem";
-import { NullFetchClientError } from "./errors.js";
+import { NullFetchClientError } from "./errors.ts";
 
 /**
  * A parsed `NULLFETCH_SESSION` string.

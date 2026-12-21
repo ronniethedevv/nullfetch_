@@ -3,8 +3,8 @@ import { bscTestnet, node } from "@zama-fhe/sdk/node";
 import { createConfig } from "@zama-fhe/sdk/viem";
 import type { FheChain } from "@zama-fhe/sdk/node";
 import type { Address, Hex, PublicClient, WalletClient } from "viem";
-import type { Decryptor } from "./chain.js";
-import { GateStartupError } from "./errors.js";
+import type { Decryptor } from "./chain.ts";
+import { GateStartupError } from "./errors.ts";
 
 /** Bytes the SDK wants for `transportKeyPairDerivationSecret`, as its own documentation states. */
 export const MIN_TRANSPORT_SECRET_BYTES = 32;

@@ -3,9 +3,9 @@ import { bscTestnet, node } from "@zama-fhe/sdk/node";
 import { createConfig } from "@zama-fhe/sdk/viem";
 import type { FheChain } from "@zama-fhe/sdk/node";
 import type { Address, Hex, PublicClient, WalletClient } from "viem";
-import { GateStartupError } from "./errors.js";
-import type { BatchSender, SettlementBatch } from "./settlement.js";
-import { VAULT_ABI } from "./vault-abi.js";
+import { GateStartupError } from "./errors.ts";
+import type { BatchSender, SettlementBatch } from "./settlement.ts";
+import { VAULT_ABI } from "./vault-abi.ts";
 
 export interface ChainSettlerOptions {
   publicClient: PublicClient;

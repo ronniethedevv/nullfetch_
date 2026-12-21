@@ -1,7 +1,7 @@
 import type { Hex } from "viem";
-import type { Gate } from "./gate.js";
-import { isSettleable, sessionEnd } from "./sessions.js";
-import type { SessionRecord } from "./sessions.js";
+import type { Gate } from "./gate.ts";
+import { isSettleable, sessionEnd } from "./sessions.ts";
+import type { SessionRecord } from "./sessions.ts";
 
 /** Seconds before `end + GRACE` at which a session must be settled whatever else is pending. */
 export const DEADLINE_MARGIN_SECONDS = 900n;

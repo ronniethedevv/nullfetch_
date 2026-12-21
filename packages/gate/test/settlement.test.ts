@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { Hex } from "viem";
-import { assertBatch } from "../src/chain-settler.js";
-import { createGate } from "../src/gate.js";
-import type { Gate } from "../src/gate.js";
+import { assertBatch } from "../src/chain-settler.ts";
+import { createGate } from "../src/gate.ts";
+import type { Gate } from "../src/gate.ts";
 import {
   BACKOFF_START_MS,
   DEADLINE_MARGIN_SECONDS,
@@ -13,10 +13,10 @@ import {
   retryAfterMs,
   selectBatch,
   shouldSettleNow,
-} from "../src/settlement.js";
-import type { BatchSender, SettlementBatch } from "../src/settlement.js";
-import { API_ID, CHAIN_ID, ORIGIN, PRICE, VAULT, fakeSource, jsonResponse, makeSession } from "./helpers.js";
-import type { SessionRecord } from "../src/sessions.js";
+} from "../src/settlement.ts";
+import type { BatchSender, SettlementBatch } from "../src/settlement.ts";
+import { API_ID, CHAIN_ID, ORIGIN, PRICE, VAULT, fakeSource, jsonResponse, makeSession } from "./helpers.ts";
+import type { SessionRecord } from "../src/sessions.ts";
 
 const NOW = 1_700_000_000;
 const GRACE = 7_200n;

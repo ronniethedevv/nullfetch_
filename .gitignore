@@ -27,3 +27,7 @@ gate-state*.json
 # settings.local.json with its permission rules, must never be committed.
 .claude/*
 !.claude/settings.json
+
+# Produced by npm run nym:smoke and the agent; uploaded as a workflow artifact, never committed.
+routing-report.json
+routing-report*.json

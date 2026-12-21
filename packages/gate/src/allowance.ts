@@ -1,4 +1,4 @@
-import type { SessionRecord } from "./sessions.js";
+import type { SessionRecord } from "./sessions.ts";
 
 /**
  * Per-session usage the gate holds between settlements.

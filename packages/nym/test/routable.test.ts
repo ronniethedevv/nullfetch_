@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assertRoutable, destinationOf, isRoutable } from "../src/routable.js";
+import { assertRoutable, destinationOf, isRoutable } from "../src/routable.ts";
 
 describe("what may be routed", () => {
   it("accepts HTTPS on port 443", () => {

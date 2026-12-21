@@ -9,7 +9,7 @@ import { createGate } from "@nullfetch/gate";
 import type { Gate, SessionRecord } from "@nullfetch/gate";
 import { privateKeyToAccount } from "viem/accounts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createDemoRequestHandler } from "../src/server.js";
+import { createDemoRequestHandler } from "../src/server.ts";
 
 const SESSION_KEY = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as const;
 const SESSION_ACCOUNT = privateKeyToAccount(SESSION_KEY);

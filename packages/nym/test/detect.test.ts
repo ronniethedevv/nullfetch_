@@ -1,8 +1,8 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { classifyConnection, createBypassDetector } from "../src/detect.js";
-import type { DirectConnection } from "../src/detect.js";
+import { classifyConnection, createBypassDetector } from "../src/detect.ts";
+import type { DirectConnection } from "../src/detect.ts";
 
 const detectors: ReturnType<typeof createBypassDetector>[] = [];
 const servers: ReturnType<typeof createServer>[] = [];

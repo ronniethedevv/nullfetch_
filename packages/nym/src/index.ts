@@ -4,20 +4,20 @@
 // I12: in Nym mode nothing may reach a routed host directly. Nothing here falls back to a direct
 // connection under any timeout, in development as much as in production.
 
-export { NYM_ERROR_CODES, NymError, isNymError } from "./errors.js";
-export type { NymErrorCode } from "./errors.js";
-export { classifyConnection, createBypassDetector } from "./detect.js";
-export type { BypassCheck, BypassDetector, DeclaredFlow, DirectConnection, Phase } from "./detect.js";
-export { createNymFetch } from "./fetch.js";
-export type { NymFetchOptions, RoutedFlow } from "./fetch.js";
-export { installLeakGuard } from "./guard.js";
-export type { LeakGuard, LeakGuardTarget } from "./guard.js";
-export { REPORT_CAVEAT, buildRoutingReport, formatRoutingReport } from "./report.js";
-export type { BuildReportOptions, LatencySummary, OutboundFlow, RoutingReport } from "./report.js";
-export { assertRoutable, destinationOf, isRoutable } from "./routable.js";
-export { ECHO_SERVICES, EXIT_SET_URL, checkSourceAddress, truncate } from "./source-check.js";
-export type { SourceCheck, SourceCheckOptions } from "./source-check.js";
-export { ROUTED_TIMEOUT_MS, SETUP_TIMEOUT_MS, createTunnel } from "./tunnel.js";
-export type { MixDriver, SetupOptions, Tunnel, TunnelOptions, TunnelStateName } from "./tunnel.js";
-export { nymHttpTransport } from "./transport.js";
-export type { NymTransportOptions } from "./transport.js";
+export { NYM_ERROR_CODES, NymError, isNymError } from "./errors.ts";
+export type { NymErrorCode } from "./errors.ts";
+export { classifyConnection, createBypassDetector } from "./detect.ts";
+export type { BypassCheck, BypassDetector, DeclaredFlow, DirectConnection, Phase } from "./detect.ts";
+export { createNymFetch } from "./fetch.ts";
+export type { NymFetchOptions, RoutedFlow } from "./fetch.ts";
+export { installLeakGuard } from "./guard.ts";
+export type { LeakGuard, LeakGuardTarget } from "./guard.ts";
+export { REPORT_CAVEAT, buildRoutingReport, formatRoutingReport } from "./report.ts";
+export type { BuildReportOptions, LatencySummary, OutboundFlow, RoutingReport } from "./report.ts";
+export { assertRoutable, destinationOf, isRoutable } from "./routable.ts";
+export { ECHO_SERVICES, EXIT_SET_URL, checkSourceAddress, truncate } from "./source-check.ts";
+export type { SourceCheck, SourceCheckOptions } from "./source-check.ts";
+export { ROUTED_TIMEOUT_MS, SETUP_TIMEOUT_MS, createTunnel } from "./tunnel.ts";
+export type { MixDriver, SetupOptions, Tunnel, TunnelOptions, TunnelStateName } from "./tunnel.ts";
+export { nymHttpTransport } from "./transport.ts";
+export type { NymTransportOptions } from "./transport.ts";

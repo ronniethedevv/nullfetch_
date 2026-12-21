@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ALLOWED_METHODS, checkRpcBody } from "../src/jsonrpc.js";
+import { ALLOWED_METHODS, checkRpcBody } from "../src/jsonrpc.ts";
 
 function body(payload: unknown): Uint8Array {
   return new TextEncoder().encode(JSON.stringify(payload));

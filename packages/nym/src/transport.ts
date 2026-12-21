@@ -1,7 +1,7 @@
 import { http } from "viem";
 import type { HttpTransport } from "viem";
-import { assertRoutable } from "./routable.js";
-import { ROUTED_TIMEOUT_MS } from "./tunnel.js";
+import { assertRoutable } from "./routable.ts";
+import { ROUTED_TIMEOUT_MS } from "./tunnel.ts";
 
 export interface NymTransportOptions {
   /** Milliseconds. Defaults to 60,000: a routed JSON-RPC call is seconds, not milliseconds. */

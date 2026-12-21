@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readClientAddress, truncateAddress } from "../src/client-address.js";
+import { readClientAddress, truncateAddress } from "../src/client-address.ts";
 
 function headers(entries: Record<string, string>): Headers {
   return new Headers(entries);

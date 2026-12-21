@@ -7,7 +7,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
-    "smoke": "node ./src/smoke.mjs"
+    "smoke": "node ./src/smoke.ts"
   },
   "description": "Nym tunnel setup, viem transport helper and the Routing Report.",
   "dependencies": {

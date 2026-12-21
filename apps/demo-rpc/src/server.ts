@@ -1,9 +1,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { GateRejection, PayloadTooLarge, readRawBody, toIncomingRequest } from "@nullfetch/gate";
 import type { Gate } from "@nullfetch/gate";
-import { readClientAddress, truncateAddress } from "./client-address.js";
-import type { ClientAddressOptions } from "./client-address.js";
-import { ALLOWED_METHODS, checkRpcBody, rpcErrorBody } from "./jsonrpc.js";
+import { readClientAddress, truncateAddress } from "./client-address.ts";
+import type { ClientAddressOptions } from "./client-address.ts";
+import { ALLOWED_METHODS, checkRpcBody, rpcErrorBody } from "./jsonrpc.ts";
 
 /** The gated path. Everything else this app serves is ungated and free. */
 export const RPC_PATH = "/rpc";

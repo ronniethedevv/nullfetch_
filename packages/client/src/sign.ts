@@ -1,6 +1,6 @@
 import { padHex, recoverTypedDataAddress } from "viem";
 import type { Address, Hex, TypedDataDomain } from "viem";
-import { NullFetchClientError } from "./errors.js";
+import { NullFetchClientError } from "./errors.ts";
 
 /** The four headers NF-REQ-1 puts on every request. */
 export const NF_HEADERS = {

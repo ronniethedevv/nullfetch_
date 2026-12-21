@@ -1,4 +1,4 @@
-import type { Gate } from "./gate.js";
+import type { Gate } from "./gate.ts";
 
 /** Seconds between event polls. Revocation takes effect within one of these. */
 export const DEFAULT_POLL_INTERVAL_MS = 3_000;

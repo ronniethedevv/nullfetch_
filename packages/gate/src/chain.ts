@@ -1,8 +1,8 @@
 import type { Address, Hex, PublicClient } from "viem";
-import { GateStartupError } from "./errors.js";
-import type { SessionSource } from "./gate.js";
-import type { SessionRecord } from "./sessions.js";
-import { VAULT_ABI } from "./vault-abi.js";
+import { GateStartupError } from "./errors.ts";
+import type { SessionSource } from "./gate.ts";
+import type { SessionRecord } from "./sessions.ts";
+import { VAULT_ABI } from "./vault-abi.ts";
 
 /** An uninitialized `euint64` handle. The value behind it is zero and no relayer call is needed. */
 const ZERO_HANDLE = `0x${"0".repeat(64)}` as Hex;

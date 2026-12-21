@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Address, Hex, PublicClient } from "viem";
-import { createChainSessionSource } from "../src/chain.js";
-import type { Decryptor } from "../src/chain.js";
-import { API_ID, PRICE, SESSION_ACCOUNT, VAULT } from "./helpers.js";
+import { createChainSessionSource } from "../src/chain.ts";
+import type { Decryptor } from "../src/chain.ts";
+import { API_ID, PRICE, SESSION_ACCOUNT, VAULT } from "./helpers.ts";
 
 const BUYER = "0x2222222222222222222222222222222222222222" as Address;
 const SET_ASIDE_HANDLE = "0xaa00000000000000000000000000000000000000000000000000000000000001" as Hex;

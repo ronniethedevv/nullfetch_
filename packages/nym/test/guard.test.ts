@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { isNymError } from "../src/errors.js";
-import { installLeakGuard } from "../src/guard.js";
-import type { LeakGuardTarget } from "../src/guard.js";
+import { isNymError } from "../src/errors.ts";
+import { installLeakGuard } from "../src/guard.ts";
+import type { LeakGuardTarget } from "../src/guard.ts";
 
 class FakeXhr {
   public opened: Array<[string, string]> = [];

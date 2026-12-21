@@ -2,12 +2,12 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { createZamaDecryptor } from "../src/decrypt.js";
-import { loadDeployment } from "../src/deployment.js";
-import { GateStartupError } from "../src/errors.js";
-import { startPolling } from "../src/poll.js";
-import type { Gate } from "../src/gate.js";
-import { VAULT } from "./helpers.js";
+import { createZamaDecryptor } from "../src/decrypt.ts";
+import { loadDeployment } from "../src/deployment.ts";
+import { GateStartupError } from "../src/errors.ts";
+import { startPolling } from "../src/poll.ts";
+import type { Gate } from "../src/gate.ts";
+import { VAULT } from "./helpers.ts";
 
 async function withFile(contents: string): Promise<string> {
   const path = join(await mkdtemp(join(tmpdir(), "nf-deploy-")), "deployments.json");

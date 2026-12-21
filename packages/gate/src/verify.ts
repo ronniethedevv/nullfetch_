@@ -10,10 +10,10 @@ import {
 } from "@nullfetch/client";
 import type { NfRequestMessage } from "@nullfetch/client";
 import type { Address, Hex } from "viem";
-import { GateRejection } from "./errors.js";
-import type { NonceSet } from "./nonces.js";
-import { blockReason } from "./sessions.js";
-import type { SessionRecord } from "./sessions.js";
+import { GateRejection } from "./errors.ts";
+import type { NonceSet } from "./nonces.ts";
+import { blockReason } from "./sessions.ts";
+import type { SessionRecord } from "./sessions.ts";
 
 /** A request as the gate received it, before anything was parsed or normalised. */
 export interface IncomingRequest {

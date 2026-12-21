@@ -1,4 +1,4 @@
-import { NymError } from "./errors.js";
+import { NymError } from "./errors.ts";
 
 /**
  * Whether a URL may be routed through the mixnet.

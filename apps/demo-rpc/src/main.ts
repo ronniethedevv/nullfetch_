@@ -14,9 +14,9 @@ import {
 import { createPublicClient, createWalletClient, defineChain, http } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { bscTestnet } from "viem/chains";
-import { loadConfig } from "./config.js";
-import type { DemoConfig } from "./config.js";
-import { createDemoRequestHandler } from "./server.js";
+import { loadConfig } from "./config.ts";
+import type { DemoConfig } from "./config.ts";
+import { createDemoRequestHandler } from "./server.ts";
 
 export interface RunningSeller {
   /** The port the server is listening on, which is the configured one unless it was 0. */

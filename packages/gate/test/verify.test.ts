@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { MAX_CLOCK_SKEW_SECONDS, MAX_REQUEST_AGE_SECONDS, NF_HEADERS } from "@nullfetch/client";
-import { GateRejection } from "../src/errors.js";
-import { BOOT_GUARD_SECONDS, NonceSet } from "../src/nonces.js";
-import { verifyRequest } from "../src/verify.js";
-import type { SessionRecord } from "../src/sessions.js";
-import { CHAIN_ID, ORIGIN, OTHER_KEY, VAULT, makeClient, makeSession, signed } from "./helpers.js";
+import { GateRejection } from "../src/errors.ts";
+import { BOOT_GUARD_SECONDS, NonceSet } from "../src/nonces.ts";
+import { verifyRequest } from "../src/verify.ts";
+import type { SessionRecord } from "../src/sessions.ts";
+import { CHAIN_ID, ORIGIN, OTHER_KEY, VAULT, makeClient, makeSession, signed } from "./helpers.ts";
 
 const NOW = 1_700_000_000;
 

@@ -4,11 +4,11 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { MAX_BODY_BYTES, createRequestHandler } from "../src/adapter.js";
-import { createGate } from "../src/gate.js";
-import type { Gate } from "../src/gate.js";
-import { EMPTY_STATE, STATE_VERSION, loadState, saveState } from "../src/state.js";
-import { API_ID, CHAIN_ID, PRICE, VAULT, fakeSource, jsonResponse, makeClient, makeSession } from "./helpers.js";
+import { MAX_BODY_BYTES, createRequestHandler } from "../src/adapter.ts";
+import { createGate } from "../src/gate.ts";
+import type { Gate } from "../src/gate.ts";
+import { EMPTY_STATE, STATE_VERSION, loadState, saveState } from "../src/state.ts";
+import { API_ID, CHAIN_ID, PRICE, VAULT, fakeSource, jsonResponse, makeClient, makeSession } from "./helpers.ts";
 
 const servers: ReturnType<typeof createServer>[] = [];
 

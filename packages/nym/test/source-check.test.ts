@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ECHO_SERVICES, checkSourceAddress, truncate } from "../src/source-check.js";
+import { ECHO_SERVICES, checkSourceAddress, truncate } from "../src/source-check.ts";
 
 function text(value: string, status = 200): Response {
   return new Response(value, { status, headers: { "content-type": "text/plain" } });
