@@ -46,9 +46,10 @@
   /* How wide a line of prose may get. Measured at 1440px before this: 123 characters a line, when
      the readable range is 45 to 75. This product explains itself in sentences on nearly every
      card, so the measure matters more here than the column width does. `ch` is the advance of a
-     zero, which in this face runs wider than the average letter, so 57ch measures out at about 70
-     real characters: checked by counting, not assumed. */
-  --measure: 57ch;
+     zero, which in this face runs wider than the average letter, so the value is not the character
+     count. Counted by walking a range character by character and watching the line box move:
+     52ch gives a longest line of 75 and a median of 67 across every page. */
+  --measure: 52ch;
   --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --sans: "Inter", system-ui, sans-serif;
 }
@@ -653,5 +654,180 @@ button.ghost {
   .readouts {
     grid-template-columns: 1fr 1fr;
     max-width: 640px;
+  }
+}
+
+/* The explainer pages.
+ *
+ * A bulleted list is prose, so it gets the same measure as a paragraph. It is given a class rather
+ * than matched by element, because `.app-rows` and `.steps` are also `ul` and `ol`: a measure
+ * applied to those cut every divider short of its card. */
+.bullets {
+  margin: var(--s3) 0;
+  padding-left: var(--s5);
+  max-width: var(--measure);
+}
+.bullets li {
+  margin-bottom: var(--s2);
+}
+.bullets li:last-child {
+  margin-bottom: 0;
+}
+
+/* A part of the network section: a sub-heading and its paragraph, separated by a hairline so the
+   four parts read as four answers rather than one wall. */
+.part {
+  border-top: 1px solid var(--line);
+  padding-top: var(--s4);
+  margin-top: var(--s4);
+}
+.part h3 {
+  margin-bottom: var(--s2);
+}
+.part > p,
+.part .bullets {
+  max-width: var(--measure);
+}
+
+/* The limitations: the same divided rhythm as `.steps`, without the numbering. */
+.plain {
+  list-style: none;
+  margin: var(--s4) 0 0;
+  padding: 0;
+}
+.plain > li {
+  border-top: 1px solid var(--line);
+  padding-top: var(--s4);
+  margin-top: var(--s4);
+}
+.plain > li:first-child {
+  border-top: 0;
+  padding-top: 0;
+  margin-top: 0;
+}
+.plain h3 {
+  margin-bottom: var(--s1);
+}
+.plain p {
+  max-width: var(--measure);
+}
+
+/* The "who can read it" table. Two columns at every width: the value on the left, everyone the
+   contract grants on the right. Borders are hairlines on the row only, never a grid, so it reads
+   as a list with a second column rather than a spreadsheet. */
+.vis {
+  width: 100%;
+  border-collapse: collapse;
+  margin: var(--s4) 0;
+  text-align: left;
+}
+.vis th,
+.vis td {
+  border-top: 1px solid var(--line);
+  padding: var(--s3) var(--s3) var(--s3) 0;
+  vertical-align: top;
+  font-weight: 400;
+}
+.vis thead th {
+  border-top: 0;
+  padding-top: 0;
+  color: var(--text-dim);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.vis tbody th {
+  width: 40%;
+  color: var(--text);
+}
+/* The answer is the point of the row, so it is at full contrast and only the reason behind it is
+   dimmed. Both dim made the column that matters the quietest thing on the page. */
+.vis td {
+  color: var(--text);
+  padding-right: 0;
+}
+.vis td p {
+  margin: var(--s2) 0 0;
+  max-width: 46ch;
+}
+
+/* The diagram. It keeps one size and scrolls on a narrow screen: scaled to fit 360px its labels
+   would be nine pixels, which is a picture of a diagram rather than a diagram. Nothing depends on
+   it, so a reader who does not scroll loses nothing. */
+.flow {
+  margin: var(--s5) 0 0;
+  padding: 0;
+  overflow-x: auto;
+}
+.flow svg {
+  display: block;
+  width: 520px;
+  height: auto;
+}
+.flow figcaption {
+  margin-top: var(--s3);
+  max-width: var(--measure);
+}
+.flow-box rect {
+  fill: var(--surface-2);
+  stroke: var(--line-strong);
+  stroke-width: 1;
+}
+.flow-box text {
+  fill: var(--text);
+  font-family: var(--sans);
+  font-size: 14px;
+  text-anchor: middle;
+}
+.flow-box text.flow-sub {
+  fill: var(--text-dim);
+  font-size: 11px;
+}
+.flow-line line {
+  stroke: var(--line-strong);
+  stroke-width: 1;
+}
+.flow-head {
+  fill: var(--line-strong);
+}
+.flow-label text {
+  fill: var(--text-dim);
+  font-family: var(--sans);
+  font-size: 11px;
+}
+
+/* On a phone a two-column table gives the left column about 130px, which broke "An amount while it
+   is moving between the vault and the token" into six lines of two words. Below the one breakpoint
+   this sheet uses, each row becomes a block: the value, then who can read it, both full width. The
+   header stays in the accessibility tree and only leaves the screen, because stacked rows have no
+   columns for it to sit over. */
+@media (max-width: 719px) {
+  .vis thead th {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .vis tbody tr {
+    display: block;
+    border-top: 1px solid var(--line);
+    padding: var(--s3) 0;
+  }
+  .vis tbody tr:first-child {
+    border-top: 0;
+    padding-top: 0;
+  }
+  .vis tbody th,
+  .vis tbody td {
+    display: block;
+    width: auto;
+    border-top: 0;
+    padding: 0;
+  }
+  .vis tbody td {
+    margin-top: var(--s1);
   }
 }

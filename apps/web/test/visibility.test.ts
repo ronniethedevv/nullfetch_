@@ -1,0 +1,100 @@
+import { describe, expect, it } from "vitest";
+import {
+  ENCRYPTED_VALUES,
+  LIMITATIONS,
+  NETWORK,
+  NEVER_GRANTED,
+  PUBLIC_FACTS,
+  TABLE_CAVEAT,
+} from "../src/lib/visibility.ts";
+
+/**
+ * The page says who can read each encrypted value, and the contract decides that. These tests hold
+ * the page to the architecture doc's binding table: a row that gained a reader, or a page that
+ * started telling someone their numbers are private from a party that can in fact read them, fails
+ * here rather than shipping as a sentence nobody re-checks.
+ */
+describe("who can read each encrypted value", () => {
+  it("lists the four values the contract grants, plus the one it grants to no account", () => {
+    expect(ENCRYPTED_VALUES).toHaveLength(5);
+    expect(ENCRYPTED_VALUES.filter((row) => row.readers.length === 0)).toHaveLength(1);
+  });
+
+  it("never names anyone the table never grants", () => {
+    const everyReader = ENCRYPTED_VALUES.flatMap((row) => row.readers)
+      .join(" ")
+      .toLowerCase();
+    for (const party of NEVER_GRANTED) {
+      expect(everyReader).not.toContain(party.toLowerCase());
+    }
+    // The words a page would most plausibly drift into using.
+    for (const word of ["operator", "owner of the vault", "anyone", "the public"]) {
+      expect(everyReader).not.toContain(word);
+    }
+  });
+
+  it("gives the settler exactly the two session values and nothing else", () => {
+    const withSettler = ENCRYPTED_VALUES.filter((row) => row.readers.some((reader) => reader.includes("settler")));
+    expect(withSettler).toHaveLength(2);
+    expect(withSettler.map((row) => row.what)).toEqual([
+      "What you set aside for one app",
+      "What that app has spent so far",
+    ]);
+  });
+
+  it("names the person themselves on every value that has a reader at all", () => {
+    for (const row of ENCRYPTED_VALUES) {
+      if (row.readers.length === 0) continue;
+      expect(row.readers[0]).toMatch(/^(you|that seller)$/);
+    }
+  });
+
+  it("says what the table does not cover, because a reader can pass a value on", () => {
+    expect(TABLE_CAVEAT).toMatch(/pass that right on/);
+    expect(TABLE_CAVEAT).toMatch(/no function, role or upgrade/i);
+  });
+
+  it("explains every reader beyond the person who owns the value", () => {
+    for (const row of ENCRYPTED_VALUES) {
+      if (row.readers.length > 1) expect(row.note).toBeDefined();
+    }
+  });
+});
+
+describe("the rest of the page", () => {
+  it("names the price per call as the one public money value", () => {
+    expect(PUBLIC_FACTS.join(" ")).toMatch(/price per call/i);
+  });
+
+  it("says plainly that routing hides nothing on chain", () => {
+    const hidesNothing = NETWORK.find((part) => part.title === "What it does not hide");
+    expect(hidesNothing?.body).toMatch(/Anything on chain/);
+    expect(hidesNothing?.body).toMatch(/whatever route the calls take/);
+  });
+
+  it("names both of the paths that are not routed", () => {
+    const notRouted = NETWORK.find((part) => part.title === "What is not routed");
+    expect(notRouted?.items).toHaveLength(2);
+    expect(notRouted?.items?.join(" ")).toMatch(/wallet/i);
+    expect(notRouted?.items?.join(" ")).toMatch(/relayer/i);
+  });
+
+  it("keeps the limitations as plain statements rather than reassurance", () => {
+    expect(LIMITATIONS.length).toBeGreaterThanOrEqual(6);
+    for (const limit of LIMITATIONS) {
+      expect(limit.detail.length).toBeGreaterThan(40);
+      expect(limit.detail).not.toMatch(/don't worry|no risk|completely safe|fully private/i);
+    }
+  });
+
+  it("uses no em dashes anywhere, which the project's writing rules forbid", () => {
+    const everything = [
+      ...ENCRYPTED_VALUES.map((row) => `${row.what} ${row.readers.join(" ")} ${row.note ?? ""}`),
+      ...PUBLIC_FACTS,
+      ...NETWORK.map((part) => `${part.title} ${part.body} ${(part.items ?? []).join(" ")}`),
+      ...LIMITATIONS.map((limit) => `${limit.title} ${limit.detail}`),
+      TABLE_CAVEAT,
+    ].join(" ");
+    expect(everything).not.toContain("\u2014");
+  });
+});

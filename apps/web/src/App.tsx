@@ -6,7 +6,8 @@ import type { Route } from "./lib/route.ts";
 import { BuyerScreen } from "./screens/Buyer.tsx";
 import { Home } from "./screens/Home.tsx";
 import { SellerScreen } from "./screens/Seller.tsx";
-import { Placeholder } from "./screens/Placeholder.tsx";
+import { How } from "./screens/How.tsx";
+import { Privacy } from "./screens/Privacy.tsx";
 
 export function App() {
   const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash));
@@ -51,15 +52,8 @@ export function App() {
         {route === "home" ? <Home /> : null}
         {route === "buyer" ? <BuyerScreen /> : null}
         {route === "seller" ? <SellerScreen /> : null}
-        {route === "privacy" ? (
-          <Placeholder
-            title="Who can see what"
-            what="What is encrypted, who can read each number, what stays public, and what Nym does and does not hide. Built next."
-          />
-        ) : null}
-        {route === "how" ? (
-          <Placeholder title="How it works" what="Six steps, from topping up to settlement. Built next." />
-        ) : null}
+        {route === "privacy" ? <Privacy /> : null}
+        {route === "how" ? <How /> : null}
       </main>
     </>
   );

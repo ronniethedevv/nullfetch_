@@ -216,9 +216,9 @@ export function Console(): React.ReactElement {
             it signs one request, sends it through the Nym mixnet, and then asks the seller what address it saw.
           </p>
           <p className="dim small">
-            Nothing on this page is stored. The session string stays in this tab&rsquo;s memory and is gone when you
-            close it. The page&rsquo;s own security policy leaves the seller out, so the only way it can reach the
-            seller is through the mixnet.
+            Nothing on this page is stored. The session string stays in this tab's memory and is gone when you close it.
+            The page's own security policy leaves the seller out, so the only way it can reach the seller is through the
+            mixnet.
           </p>
         </div>
 
@@ -245,8 +245,8 @@ export function Console(): React.ReactElement {
             />
           </label>
           <p className="dim small">
-            The origin only, with no path. A routed call has to be https on port 443: that is what Nym&rsquo;s exit
-            policy accepts, and plain http would be readable at the exit gateway.
+            The origin only, with no path. A routed call has to be https on port 443: that is what Nym's exit policy
+            accepts, and plain http would be readable at the exit gateway.
           </p>
 
           <label>
@@ -262,7 +262,7 @@ export function Console(): React.ReactElement {
           </label>
           <p className="dim small">
             The one-time string the buyer dashboard shows when it opens an app. Anyone holding it can spend up to that
-            app&rsquo;s cap.
+            app's cap.
           </p>
 
           <fieldset>
@@ -296,7 +296,7 @@ export function Console(): React.ReactElement {
         <div className="card">
           <h2>Where the seller thinks you are</h2>
           <p className="dim small">
-            Your own address comes from an echo service, asked directly. The seller&rsquo;s view comes from its own
+            Your own address comes from an echo service, asked directly. The seller's view comes from its own
             /nf/whoami, asked through the same route as the calls, so the second address is what the seller says it saw
             rather than a guess about what it can see.
           </p>
@@ -362,8 +362,8 @@ function TunnelCard(props: {
       {phase === "idle" ? (
         <>
           <p>
-            Connecting downloads Nym&rsquo;s client as WebAssembly, around 28 MB, and then builds a route through the
-            mixnet. The first connection takes several seconds.
+            Connecting downloads Nym's client as WebAssembly, around 28 MB, and then builds a route through the mixnet.
+            The first connection takes several seconds.
           </p>
           <div className="row">
             <button type="button" className="primary" onClick={onConnect}>
