@@ -163,7 +163,9 @@ export async function runAgent(run: RunOptions): Promise<AgentResult> {
 function declaredDirect(): Array<{ host: string; reason: string }> {
   return [
     {
-      host: "relayer.testnet.zama.cloud",
+      // Read off `bscTestnet.relayerUrl` in @zama-fhe/sdk 3.9.2, not from memory: a wrong host
+      // here would be declared as allowed while the real one was reported as a bypass.
+      host: "relayer.testnet.zama.org",
       reason: "the Zama SDK 3.9.2 exposes no fetch hook, so relayer calls cannot be routed",
     },
   ];

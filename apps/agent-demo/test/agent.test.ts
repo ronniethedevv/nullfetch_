@@ -184,7 +184,7 @@ describe("an agent run", () => {
     });
 
     const direct = result.report?.flows.find((flow) => flow.route === "direct");
-    expect(direct?.destination).toBe("relayer.testnet.zama.cloud:443");
+    expect(direct?.destination).toBe("relayer.testnet.zama.org:443");
     expect(direct?.reason).toMatch(/no fetch hook/);
   });
 

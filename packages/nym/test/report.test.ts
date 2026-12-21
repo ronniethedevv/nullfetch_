@@ -98,7 +98,7 @@ describe("the report", () => {
     const report = buildRoutingReport({
       routed: [],
       declaredDirect: [
-        { destination: "relayer.testnet.zama.cloud:443", reason: "the SDK exposes no fetch hook", calls: 2 },
+        { destination: "relayer.testnet.zama.org:443", reason: "the SDK exposes no fetch hook", calls: 2 },
       ],
       sourceAddress: PASSING_SOURCE,
       bypass: PASSING_BYPASS,
@@ -106,7 +106,7 @@ describe("the report", () => {
     });
 
     expect(report.flows[0]).toEqual({
-      destination: "relayer.testnet.zama.cloud:443",
+      destination: "relayer.testnet.zama.org:443",
       route: "direct",
       reason: "the SDK exposes no fetch hook",
       calls: 2,

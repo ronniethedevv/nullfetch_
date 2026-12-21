@@ -35,9 +35,9 @@ describe("classifying one connection", () => {
   });
 
   it("allows a declared direct flow and says why", () => {
-    const connection = entry({ host: "relayer.testnet.zama.cloud" });
+    const connection = entry({ host: "relayer.testnet.zama.org" });
 
-    classifyConnection(connection, new Map([["relayer.testnet.zama.cloud", "the Zama SDK has no fetch hook"]]));
+    classifyConnection(connection, new Map([["relayer.testnet.zama.org", "the Zama SDK has no fetch hook"]]));
 
     expect(connection.reason).toBe("the Zama SDK has no fetch hook");
   });
@@ -55,7 +55,7 @@ describe("classifying one connection", () => {
   it("calls an undeclared host a bypass", () => {
     const connection = entry({ host: "gate.example.com" });
 
-    classifyConnection(connection, new Map([["relayer.testnet.zama.cloud", "declared"]]));
+    classifyConnection(connection, new Map([["relayer.testnet.zama.org", "declared"]]));
 
     expect(connection.reason).toBe(undefined);
   });
