@@ -5,6 +5,7 @@ import {FHE, ebool, euint64, externalEuint64} from "@fhevm/solidity/lib/FHE.sol"
 import {ZamaBscConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
 import {IERC7984Receiver} from "@openzeppelin/confidential-contracts/interfaces/IERC7984Receiver.sol";
+import {FHESafeMath} from "@openzeppelin/confidential-contracts/utils/FHESafeMath.sol";
 
 /// @title  NullFetchVault
 /// @notice Confidential prepaid access for APIs and agents. Buyers hold one encrypted balance in a
@@ -113,6 +114,14 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
     );
     event ApiUpdated(uint256 indexed apiId, address indexed settler, uint64 pricePerCall, bool active);
     event Deposited(address indexed buyer);
+    event SessionOpened(
+        uint256 indexed sessionId,
+        address indexed buyer,
+        uint256 indexed apiId,
+        address sessionKey,
+        uint64 pricePerCall,
+        uint64 expiresAt
+    );
 
     // ---------------------------------------------------------------------
     // Errors
@@ -128,6 +137,10 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
     error SessionClosed(uint256 sessionId);
     error NotToken(address caller);
     error NotAllowedOnAmount();
+    error ApiInactive(uint256 apiId);
+    error BadExpiry(uint64 expiresAt);
+    error TooManySessions(address buyer, uint256 apiId);
+    error KeyInUse(address sessionKey, uint256 sessionId);
 
     // ---------------------------------------------------------------------
     // Constructor
@@ -266,6 +279,71 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
     }
 
     // ---------------------------------------------------------------------
+    // Sessions
+    // ---------------------------------------------------------------------
+
+    /// @notice Approves one app, agent or teammate against one API with its own capped budget.
+    /// @param  apiId        The API to approve against. Must be active.
+    /// @param  sessionKey   The address that will sign this session's requests. One non-closed
+    ///                      session per (buyer, API, key) (I11).
+    /// @param  encryptedCap The budget ceiling, encrypted for this contract and this caller.
+    /// @param  inputProof   The input proof for `encryptedCap`.
+    /// @param  expiresAt    Unix seconds. Between MIN_DURATION and MAX_DURATION from now.
+    /// @return sessionId    The new session's id. Ids start at 1, so 0 can mean "none".
+    ///
+    /// @dev    `setAside` is `min(cap, balance)` rather than `cap`, because a cap above the balance
+    ///         cannot be honoured and refusing it would mean branching on an encrypted value. The
+    ///         buyer's balance falls by exactly the set-aside, so the money is committed at open and
+    ///         the sum over open sessions is bounded by what was deposited (I1, I3).
+    ///
+    ///         Every guard below reads public state only. The cap is encrypted, so the contract
+    ///         cannot and does not refuse a cap for its value: a zero cap opens a session that can
+    ///         never be charged, which is the buyer's own business.
+    function openSession(
+        uint256 apiId,
+        address sessionKey,
+        externalEuint64 encryptedCap,
+        bytes calldata inputProof,
+        uint64 expiresAt
+    ) external returns (uint256 sessionId) {
+        Api storage api = _requireApi(apiId);
+        if (!api.active) revert ApiInactive(apiId);
+        if (sessionKey == address(0)) revert ZeroAddress();
+
+        // MIN_DURATION is >= GRACE, so a session is never born with a settlement window too short to
+        // use, and never born already expired.
+        if (expiresAt < block.timestamp + MIN_DURATION || expiresAt > block.timestamp + MAX_DURATION) {
+            revert BadExpiry(expiresAt);
+        }
+
+        bytes32 keyScope = _keyScope(msg.sender, apiId, sessionKey);
+        if (_liveSessionOfKey[keyScope] != 0) revert KeyInUse(sessionKey, _liveSessionOfKey[keyScope]);
+
+        bytes32 buyerApi = _buyerApi(msg.sender, apiId);
+        if (_liveSessionCount[buyerApi] >= MAX_LIVE_SESSIONS) revert TooManySessions(msg.sender, apiId);
+
+        (euint64 setAside, euint64 spent) = _reserve(msg.sender, api.settler, encryptedCap, inputProof);
+
+        sessionId = ++sessionCount;
+        // Written field by field rather than as a struct literal, which does not fit on the stack.
+        // The id comes from a counter that only rises, so `revokedAt` and `closed` start clear.
+        Session storage session = _sessions[sessionId];
+        session.buyer = msg.sender;
+        session.apiId = apiId;
+        session.sessionKey = sessionKey;
+        // Snapshot, so a later price change cannot alter a session already open.
+        session.pricePerCall = api.pricePerCall;
+        session.expiresAt = expiresAt;
+        session.setAside = setAside;
+        session.spent = spent;
+
+        _liveSessionOfKey[keyScope] = sessionId;
+        _liveSessionCount[buyerApi] += 1;
+
+        emit SessionOpened(sessionId, msg.sender, apiId, sessionKey, api.pricePerCall, expiresAt);
+    }
+
+    // ---------------------------------------------------------------------
     // Views
     // ---------------------------------------------------------------------
 
@@ -283,6 +361,20 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
     /// @notice How many sessions a buyer currently has open against one API.
     function liveSessionCount(address buyer, uint256 apiId) external view returns (uint16) {
         return _liveSessionCount[_buyerApi(buyer, apiId)];
+    }
+
+    /// @notice A session's public metadata and its two handles, for user decryption.
+    function getSession(uint256 sessionId) external view returns (Session memory) {
+        if (sessionId == 0 || sessionId > sessionCount) revert UnknownSession(sessionId);
+        return _sessions[sessionId];
+    }
+
+    /// @notice When a session ends: its expiry, or the moment it was revoked, whichever is earlier.
+    /// @dev    Settlement is allowed until this plus GRACE, and close only strictly after that.
+    function sessionEnd(uint256 sessionId) external view returns (uint64) {
+        Session storage session = _sessions[sessionId];
+        if (sessionId == 0 || sessionId > sessionCount) revert UnknownSession(sessionId);
+        return _end(session);
     }
 
     /// @notice Handle for an account's free balance, for user decryption.
@@ -341,6 +433,50 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
     function _requireSession(uint256 sessionId) private view returns (Session storage session) {
         if (sessionId == 0 || sessionId > sessionCount) revert UnknownSession(sessionId);
         session = _sessions[sessionId];
+    }
+
+    /// @dev Moves `min(cap, balance)` out of the buyer's balance and returns the session's two
+    ///      handles, granted exactly as the "who can decrypt" table allows. Split out of
+    ///      `openSession` because the two frames together do not fit on the stack.
+    function _reserve(address buyer, address settler, externalEuint64 encryptedCap, bytes calldata inputProof)
+        private
+        returns (euint64 setAside, euint64 spent)
+    {
+        // fromExternal checks that the proof binds this contract and this caller, which is what makes
+        // an encrypted input safe to use without an isSenderAllowed check.
+        euint64 cap = FHE.fromExternal(encryptedCap, inputProof);
+
+        euint64 balance = _balanceOf[buyer];
+        // Whether a handle was ever written is public metadata, not an encrypted value.
+        if (!FHE.isInitialized(balance)) balance = FHE.asEuint64(0);
+
+        setAside = FHE.min(cap, balance);
+        // setAside <= balance by construction, so this subtraction is exact. It still saturates,
+        // because a bare FHE.sub on an encrypted pair wraps and is a review failure here.
+        euint64 remaining = FHESafeMath.saturatingSub(balance, setAside);
+
+        // `spent` starts at the globally shared trivially-encrypted zero. That is safe only because
+        // every session starts at zero and that is public, so the handle carries no secret and the
+        // grants on it decide nothing. A balance may never be derived this way, see `_credit`.
+        spent = FHE.asEuint64(0);
+
+        remaining = FHE.allowThis(remaining);
+        remaining = FHE.allow(remaining, buyer);
+        _balanceOf[buyer] = remaining;
+
+        setAside = FHE.allowThis(setAside);
+        setAside = FHE.allow(setAside, buyer);
+        setAside = FHE.allow(setAside, settler);
+
+        spent = FHE.allowThis(spent);
+        spent = FHE.allow(spent, buyer);
+        spent = FHE.allow(spent, settler);
+    }
+
+    function _end(Session storage session) private view returns (uint64) {
+        uint64 revokedAt = session.revokedAt;
+        if (revokedAt != 0 && revokedAt < session.expiresAt) return revokedAt;
+        return session.expiresAt;
     }
 
     function _keyScope(address buyer, uint256 apiId, address sessionKey) private pure returns (bytes32) {
