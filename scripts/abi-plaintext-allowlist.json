@@ -1,0 +1,3 @@
+{
+  "_comment": "I5 allowlist. Each key is an integer in the public ABI that a human has approved, with the reason. Keys look like Contract.function:name.input[0]. Anything not listed here fails the build, and a key that no longer matches anything also fails, so this file cannot rot. Per docs/02_architecture.md the per-call price is the only public money value."
+}

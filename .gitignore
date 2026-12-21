@@ -21,3 +21,9 @@ gate-state*.json
 .DS_Store
 
 .context/
+
+# Claude Code's local files. .claude/settings.json is tracked on purpose until cleanup
+# (cloud sessions read it from the clone); everything else here, including
+# settings.local.json with its permission rules, must never be committed.
+.claude/*
+!.claude/settings.json

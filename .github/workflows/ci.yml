@@ -20,10 +20,14 @@ jobs:
           cache: npm
       - uses: foundry-rs/foundry-toolchain@v1
       - run: npm ci
-      - run: forge build --root contracts
-      - run: forge test --root contracts
-      - run: node scripts/abi-amount-scan.mjs
-      - run: node scripts/solidity-branch-check.mjs
+      # Through scripts/forge.mjs, which forwards Foundry's exit code. The
+      # @foundry-rs/forge npm shim does not, so a failing build or test reports success.
+      - run: npm run build:contracts
+      - run: npm run test:contracts
+      # The scanners are gates, so they are tested before they are trusted.
+      - run: npm run test:scanners
+      - run: npm run scan:abi
+      - run: npm run scan:branch
 
   typescript:
     runs-on: ubuntu-latest
@@ -38,6 +42,8 @@ jobs:
       - run: npm test
       - run: npm run build --workspaces --if-present
 
+  # Advisory only: continue-on-error means this never fails a build. It is here to
+  # surface advisories in the log, not to gate anything.
   audit:
     runs-on: ubuntu-latest
     continue-on-error: true

@@ -13,9 +13,9 @@
     "apps/*"
   ],
   "scripts": {
-    "build:contracts": "forge build --root contracts",
-    "test:contracts": "forge test --root contracts",
-    "fmt:contracts": "forge fmt --root contracts",
+    "build:contracts": "node scripts/forge.mjs forge build --ast --root contracts",
+    "test:contracts": "node scripts/forge.mjs forge test --root contracts",
+    "fmt:contracts": "node scripts/forge.mjs forge fmt --root contracts",
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "build": "npm run build --workspaces --if-present",
@@ -24,7 +24,8 @@
     "agent": "npm run start --workspace apps/agent-demo",
     "nym:smoke": "npm run smoke --workspace packages/nym",
     "scan:abi": "node scripts/abi-amount-scan.mjs",
-    "scan:branch": "node scripts/solidity-branch-check.mjs"
+    "scan:branch": "node scripts/solidity-branch-check.mjs",
+    "test:scanners": "node scripts/test-scanners.mjs"
   },
   "overrides": {
     "@openzeppelin/confidential-contracts": {
