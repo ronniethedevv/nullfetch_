@@ -268,10 +268,13 @@ button.quiet {
   color: var(--text-faint);
 }
 
-/* An encrypted value shows as a dimmed placeholder until it is revealed. Never a fake number. */
+/* An encrypted value shows as a dimmed placeholder until it is revealed. Never a fake number.
+   Not `--text-faint`, which is the colour of a disabled control: these dots say a number is there
+   and hidden, which is something to read, and at 2.2:1 they read as a rendering fault instead.
+   This value measures over 4.5:1 on a card, which is the floor for the 14px set used in a session row. */
 .hidden-value {
   font-family: var(--mono);
-  color: var(--text-faint);
+  color: #7b7b85;
   letter-spacing: 0.1em;
 }
 
@@ -339,7 +342,12 @@ header.top .wrap {
   padding-bottom: 12px;
 }
 
+/* The brand is the link home, so it is a tap target and gets the same 44px as every other one.
+   Stretching it inside the header row costs no height: the connect button already sets that. */
 .brand {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   font: 600 15px/1 var(--mono);
   letter-spacing: -0.02em;
 }
@@ -786,7 +794,7 @@ button.ghost {
 }
 .flow-box text.flow-sub {
   fill: var(--text-dim);
-  font-size: 11px;
+  font-size: 12px;
 }
 .flow-line line {
   stroke: var(--line-strong);
@@ -795,10 +803,12 @@ button.ghost {
 .flow-head {
   fill: var(--line-strong);
 }
+/* 12px, not 11: the diagram keeps its size and scrolls on a phone rather than scaling, so these
+   are real pixels there and 11 was under the floor the rest of the app holds to. */
 .flow-label text {
   fill: var(--text-dim);
   font-family: var(--sans);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 /* On a phone a two-column table gives the left column about 130px, which broke "An amount while it
