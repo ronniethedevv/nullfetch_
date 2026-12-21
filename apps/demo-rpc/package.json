@@ -6,7 +6,17 @@
   "main": "./src/index.ts",
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run",
+    "start": "node --experimental-strip-types src/cli.ts",
+    "dev": "node --experimental-strip-types src/cli.ts"
   },
-  "description": "Demo seller: a gated BSC testnet JSON-RPC proxy."
+  "description": "Demo seller: a gated BSC testnet JSON-RPC proxy.",
+  "dependencies": {
+    "@nullfetch/gate": "*",
+    "viem": "2.58.14"
+  },
+  "devDependencies": {
+    "@nullfetch/client": "*",
+    "@types/node": "24.10.1"
+  }
 }

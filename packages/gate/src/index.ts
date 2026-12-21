@@ -33,6 +33,7 @@ export {
 export type { BatchSender, SettlementBatch, SettlementLoop, SettlementOptions } from "./settlement.js";
 export { EMPTY_STATE, STATE_VERSION, loadState, saveState } from "./state.js";
 export type { PersistedState } from "./state.js";
+export { VAULT_ABI } from "./vault-abi.js";
 export { MAX_REQUEST_AGE_SECONDS, verifyRequest } from "./verify.js";
 export type { IncomingRequest, VerifiedRequest, VerifyOptions } from "./verify.js";
 export { MAX_BODY_BYTES, PayloadTooLarge, createRequestHandler, readRawBody, toIncomingRequest } from "./adapter.js";
