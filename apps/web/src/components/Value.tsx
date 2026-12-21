@@ -20,6 +20,8 @@ export interface EncryptedAmountProps {
   decimals: number;
   /** Shown when the buyer holds a permit but this particular handle came back unreadable. */
   unreadable?: boolean;
+  /** The decryption is in flight. Takes precedence: nothing is unreadable until an answer is in. */
+  loading?: boolean;
 }
 
 /**
@@ -29,8 +31,9 @@ export interface EncryptedAmountProps {
  * same as zero: the gate makes the same distinction, because treating an unreadable handle as 0
  * would read as "nothing spent".
  */
-export function EncryptedAmount({ value, decimals, unreadable }: EncryptedAmountProps): React.ReactElement {
+export function EncryptedAmount({ value, decimals, unreadable, loading }: EncryptedAmountProps): React.ReactElement {
   if (value !== undefined) return <span className="amount">{formatAmount(value, decimals, { group: true })}</span>;
+  if (loading === true) return <span className="dim">reading it</span>;
   if (unreadable === true) return <span className="dim">not readable by this account</span>;
   return <HiddenValue />;
 }

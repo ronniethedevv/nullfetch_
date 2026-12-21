@@ -68,7 +68,7 @@ export function RoutingCard() {
           {routing.routedReads === 0
             ? "No reads have gone through it yet."
             : `${routing.routedReads} ${routing.routedReads === 1 ? "read has" : "reads have"} gone through it` +
-              (routing.medianMs === undefined ? "." : `, ${seconds(routing.medianMs)} each on average.`)}
+              (routing.medianMs === undefined ? "." : `, the middle one taking ${seconds(routing.medianMs)}.`)}
         </p>
       ) : null}
 

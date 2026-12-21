@@ -51,7 +51,19 @@ describe("who can read each encrypted value", () => {
 
   it("says what the table does not cover, because a reader can pass a value on", () => {
     expect(TABLE_CAVEAT).toMatch(/pass that right on/);
+  });
+
+  // The contract lets an API owner rotate the settler and re-grant it per session (`updateApi` plus
+  // `refreshAcl`), and a grant cannot be taken back. The caveat used to say no function could add a
+  // reader, which that pair makes false. These two pin the honest version in place.
+  it("admits that the API owner can point the settler role at another address", () => {
+    expect(TABLE_CAVEAT).toMatch(/settler key/i);
+    expect(TABLE_CAVEAT).toMatch(/cannot be taken back/i);
+  });
+
+  it("still names everyone no function can ever add", () => {
     expect(TABLE_CAVEAT).toMatch(/no function, role or upgrade/i);
+    for (const party of NEVER_GRANTED) expect(TABLE_CAVEAT.toLowerCase()).toContain(party.toLowerCase());
   });
 
   it("explains every reader beyond the person who owns the value", () => {

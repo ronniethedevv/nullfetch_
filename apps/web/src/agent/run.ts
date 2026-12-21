@@ -1,9 +1,21 @@
-import { createNullFetchClient } from "@nullfetch/client";
+import {
+  MAX_CLOCK_SKEW_SECONDS,
+  MAX_REQUEST_AGE_SECONDS,
+  createNullFetchClient,
+  isGateErrorCode,
+} from "@nullfetch/client";
+import type { GateErrorCode } from "@nullfetch/client";
 // Imported file by file rather than through `@nullfetch/nym`, whose index re-exports the Node
 // bypass detector: that pulls `node:diagnostics_channel` into a browser bundle. Types are safe to
 // take from anywhere, because they erase.
 import { buildRoutingReport } from "../../../../packages/nym/src/report.ts";
-import { ECHO_SERVICES, isKnownNymExit, readEchoAddress, truncate } from "../../../../packages/nym/src/source-check.ts";
+import {
+  ECHO_SERVICES,
+  EXIT_SET_URL,
+  isKnownNymExit,
+  readEchoAddress,
+  truncate,
+} from "../../../../packages/nym/src/source-check.ts";
 import { destinationOf } from "../../../../packages/nym/src/routable.ts";
 import type { DirectConnection } from "../../../../packages/nym/src/detect.ts";
 import type { RoutedFlow } from "../../../../packages/nym/src/fetch.ts";
@@ -92,15 +104,20 @@ export async function sendTestCall(options: CallOptions): Promise<CallResult> {
  */
 export function gateError(status: number, body: unknown): { code?: string; message: string } {
   const code = (body as { error?: unknown } | undefined)?.error;
-  const known = typeof code === "string" ? code : undefined;
+  const known = isGateErrorCode(code) ? code : undefined;
 
-  const messages: Record<string, string> = {
+  // Keyed by the gate's own union rather than by `string`, so a code the gate can answer with and
+  // this map does not cover is a build error. The first version of this map was written from
+  // memory and invented two codes, `stale_timestamp` and `nonce_seen`, that no gate sends; the
+  // real ones, `stale_request` and `replay`, fell through to "The seller answered 401".
+  const messages: Record<GateErrorCode, string> = {
     allowance_exhausted: "This app has spent its whole budget. Open another session, or raise the cap on a new one.",
     session_revoked: "The buyer revoked this app. Nothing more can be spent on this session.",
     session_expired: "This session has expired. Open a new one.",
-    stale_timestamp:
-      "The seller refused the timestamp. This machine's clock is more than a minute away from the seller's.",
-    nonce_seen: "That request was already sent. Each signed request can only be used once.",
+    unknown_session:
+      "The seller does not know this session. Check the id in the session string, and that this seller settles against the same vault the app was approved on.",
+    stale_request: `The seller refused the timestamp. This machine's clock is more than ${MAX_CLOCK_SKEW_SECONDS} seconds ahead of the seller's, or more than ${MAX_REQUEST_AGE_SECONDS} seconds behind it.`,
+    replay: "That request was already sent. Each signed request can be used once, and the seller remembers the nonce.",
     bad_signature: "The signature did not match. Check the session string and the origin.",
   };
 
@@ -108,7 +125,10 @@ export function gateError(status: number, body: unknown): { code?: string; messa
   const result: { code?: string; message: string } = {
     message: base ?? `The seller answered ${status}.`,
   };
-  if (known !== undefined) result.code = known;
+  // The raw code is carried through even when it is not one of the gate's own, so a seller running
+  // something else is debuggable from the page rather than only from the status. React renders it
+  // as text, so there is nothing to escape.
+  if (typeof code === "string" && code.length > 0) result.code = code;
   return result;
 }
 
@@ -147,6 +167,16 @@ export interface SourceComparison {
   sellerSaw?: string;
   directMs?: number;
   routedMs?: number;
+  /**
+   * Direct requests this comparison sent, counted at the fetch rather than guessed.
+   *
+   * The comparison is the one part of the console that goes direct on purpose: asking an echo
+   * service what address it sees is the control the routed answer is compared against, and it is
+   * worthless through the tunnel. The page says the number out loud rather than reporting
+   * "0 direct" while these are in flight. More than one echo service can be tried, and the exit
+   * set is fetched as well, so the count is kept by the counter, not inferred from the result.
+   */
+  directCalls: number;
 }
 
 export interface CompareOptions {
@@ -163,12 +193,18 @@ export async function compareSourceAddress(options: CompareOptions): Promise<Sou
   const now = options.now ?? (() => Date.now());
   const services = options.services ?? ECHO_SERVICES;
 
+  let directCalls = 0;
+  const directFetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    directCalls += 1;
+    return options.directFetch(input as RequestInfo, init);
+  }) as typeof globalThis.fetch;
+
   let service: string | undefined;
   let yourAddress: string | undefined;
   let directMs: number | undefined;
   for (const candidate of services) {
     const started = now();
-    const answer = await readEchoAddress(options.directFetch, candidate);
+    const answer = await readEchoAddress(directFetch, candidate);
     if (answer === undefined) continue;
     service = candidate;
     yourAddress = answer;
@@ -190,7 +226,7 @@ export async function compareSourceAddress(options: CompareOptions): Promise<Sou
       routedSourceIsKnownNymExit: "unknown",
       note,
     };
-    const partial: SourceComparison = { check };
+    const partial: SourceComparison = { check, directCalls };
     if (yourAddress !== undefined) partial.yourAddress = yourAddress;
     if (sellerSaw !== undefined) partial.sellerSaw = sellerSaw;
     if (directMs !== undefined) partial.directMs = directMs;
@@ -200,7 +236,7 @@ export async function compareSourceAddress(options: CompareOptions): Promise<Sou
 
   const check: SourceCheck = {
     routedSourceDiffersFromDirect: yourAddress !== sellerSaw,
-    routedSourceIsKnownNymExit: await isKnownNymExit(options.directFetch, sellerSaw, options.exitSetUrl),
+    routedSourceIsKnownNymExit: await isKnownNymExit(directFetch, sellerSaw, options.exitSetUrl),
   };
   if (service !== undefined) check.service = service;
   const yourShort = truncate(yourAddress);
@@ -208,7 +244,7 @@ export async function compareSourceAddress(options: CompareOptions): Promise<Sou
   if (yourShort !== undefined) check.directSource = yourShort;
   if (sellerShort !== undefined) check.routedSource = sellerShort;
 
-  const comparison: SourceComparison = { check, yourAddress, sellerSaw };
+  const comparison: SourceComparison = { check, yourAddress, sellerSaw, directCalls };
   if (directMs !== undefined) comparison.directMs = directMs;
   if (routedMs !== undefined) comparison.routedMs = routedMs;
   return comparison;
@@ -299,14 +335,22 @@ export function classifyRefusals(
  * Counts, on every run, whether anything went direct. Refusals are counted separately from sent
  * requests, because a refused attempt is not traffic: nothing left the machine.
  */
-export function routingLine(flows: readonly RoutedFlow[], refusals: readonly DirectRefusal[]): string {
+export function routingLine(
+  flows: readonly RoutedFlow[],
+  refusals: readonly DirectRefusal[],
+  /** Direct requests sent on purpose, which the comparison counts as it makes them. */
+  declaredDirect = 0,
+): string {
   const total = flows.length;
   const routed = flows.filter((flow) => flow.ok).length;
-  if (total === 0 && refusals.length === 0) return "No requests sent yet.";
+  if (total === 0 && refusals.length === 0 && declaredDirect === 0) return "No requests sent yet.";
+  // The comparison's own echo calls are direct by design, and saying "0 direct" while they are in
+  // the report's declared-direct list would be the page contradicting its own evidence.
+  const direct = declaredDirect === 0 ? "0 direct" : `${declaredDirect} direct on purpose, as the comparison's control`;
   const head =
     total === 0
-      ? "No requests have left this page."
-      : `${routed} of ${total} request${total === 1 ? "" : "s"} left through the mixnet, 0 direct.`;
+      ? `No paid requests have left this page through the mixnet${declaredDirect === 0 ? "." : `, and ${direct}.`}`
+      : `${routed} of ${total} request${total === 1 ? "" : "s"} left through the mixnet, ${direct}.`;
   if (refusals.length === 0) return head;
   const leaks = refusals.filter((refusal) => !refusal.deliberate).length;
   const tail =
@@ -363,6 +407,8 @@ export function buildPageReport(options: {
   tunnelSetupMs?: number;
   directEchoMs?: number;
   echoService?: string;
+  /** True when the comparison fetched Nym's exit set, which is a direct request of its own. */
+  exitSetFetched?: boolean;
   now?: () => Date;
 }): RoutingReport {
   // No `reason` key at all, which is what marks a connection as a bypass. Under
@@ -380,6 +426,16 @@ export function buildPageReport(options: {
     };
     if (options.directEchoMs !== undefined) entry.medianMs = options.directEchoMs;
     declaredDirect.push(entry);
+  }
+  if (options.exitSetFetched === true) {
+    // Checking whether the address the seller saw belongs to a Nym exit means asking Nym's own
+    // validator API, directly. It is listed because the report accounts for every direct request,
+    // not only the ones that are interesting.
+    declaredDirect.push({
+      destination: destinationOf(EXIT_SET_URL),
+      reason: "the exit set, read to check whether the address the seller saw is a known Nym exit",
+      calls: 1,
+    });
   }
   for (const host of new Set(options.refusals.filter((refusal) => refusal.deliberate).map((item) => item.host))) {
     declaredDirect.push({

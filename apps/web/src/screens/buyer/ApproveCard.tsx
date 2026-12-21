@@ -55,7 +55,21 @@ export function ApproveCard({
   const sessionKey: Address | undefined =
     mode === "generate" ? generated?.address : isAddress(pastedAddress) ? (pastedAddress as Address) : undefined;
 
-  const ready = chosen !== undefined && cap !== undefined && cap > 0n && !encrypt.isPending && !open.isPending;
+  // `open.data === undefined` is what stops a second press. `open.isPending` covers the wallet
+  // prompt only: it clears the moment the transaction is sent, and the receipt then takes a block or
+  // two. A press in that window would generate a second key and send a second `openSession`, which
+  // leaves the first session funded behind a key this card has already dropped from state, with no
+  // way to recover it short of revoking and waiting out the refund.
+  //
+  // A paused listing is refused on chain, so the button does not offer it.
+  const ready =
+    chosen !== undefined &&
+    chosen.active &&
+    cap !== undefined &&
+    cap > 0n &&
+    !encrypt.isPending &&
+    !open.isPending &&
+    open.data === undefined;
 
   // The session id comes from the receipt's own event, never from a count read afterwards: another
   // buyer opening a session between the two reads would hand this buyer the wrong id, and the id
@@ -156,6 +170,12 @@ export function ApproveCard({
             Not verified by NullFetch. Anyone can register a listing under any name. Check the owner address against the
             provider you mean to pay.
           </p>
+          {chosen.active ? null : (
+            <p className="notice err small">
+              This listing is paused by its owner. The vault refuses a new app on it, so there is nothing to approve.
+              Sessions that are already open keep working.
+            </p>
+          )}
         </div>
       )}
 
@@ -242,7 +262,13 @@ export function ApproveCard({
           );
         }}
       >
-        {encrypt.isPending ? "Encrypting the cap" : open.isPending ? "Check your wallet" : "Approve"}
+        {encrypt.isPending
+          ? "Encrypting the cap"
+          : open.isPending
+            ? "Check your wallet"
+            : open.data !== undefined
+              ? "Opening the session"
+              : "Approve"}
       </button>
 
       <p className="dim small">

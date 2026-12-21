@@ -75,11 +75,25 @@ export const MAX_UINT64 = 2n ** 64n - 1n;
  *
  * The signed `origin` field has to match byte for byte, so a trailing path or a query is a listing
  * whose buyers cannot sign a request the gate will accept.
+ *
+ * Each part is checked rather than comparing the typed string against `url.origin`. That comparison
+ * refused two endpoints that are perfectly valid, because `new URL` lowercases the host and drops a
+ * redundant `:443`: `https://API.example.com` and `https://api.example.com:443` both parse to an
+ * origin that does not equal what was typed. Both sides of the signature run the same URL through
+ * `canonicalizeTarget`, so the case a seller types never reaches the signed message.
  */
 export function isHttpsOrigin(endpoint: string): boolean {
   try {
     const url = new URL(endpoint);
-    return url.protocol === "https:" && url.origin === endpoint.replace(/\/$/, "");
+    if (url.protocol !== "https:") return false;
+    // A path, a query, a fragment or credentials would each make this more than an origin.
+    return (
+      (url.pathname === "/" || url.pathname === "") &&
+      url.search === "" &&
+      url.hash === "" &&
+      url.username === "" &&
+      url.password === ""
+    );
   } catch {
     return false;
   }

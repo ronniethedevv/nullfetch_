@@ -19,7 +19,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    document.title = route === "home" ? "NullFetch" : `${ROUTE_TITLES[route]} — NullFetch`;
+    document.title = route === "home" ? "NullFetch" : `${ROUTE_TITLES[route]} - NullFetch`;
   }, [route]);
 
   return (

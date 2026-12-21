@@ -58,7 +58,7 @@ export const ENCRYPTED_VALUES: readonly VisibilityRow[] = [
  * It bounds who the contract lets in. It cannot bound what someone who is let in then does.
  */
 export const TABLE_CAVEAT =
-  "This is what the contract grants. It is not a promise about where a number ends up: anyone who can read a value can pass that right on, or simply say the number out loud. There is no function, role or upgrade in NullFetch that can add a reader to any row above.";
+  "This is what the contract grants. It is not a promise about where a number ends up: anyone who can read a value can pass that right on, or simply say the number out loud. The rows name roles, not addresses, and one of those roles is filled by the API owner: they choose the settler key and can point it at a different address later, which grants that address the same two rows on their own sessions. The address it replaced keeps what it was already granted, because a grant cannot be taken back. What no function, role or upgrade in NullFetch can do is add NullFetch, the deployer, any admin, other buyers or other sellers to any row above.";
 
 /** Everything that is public on chain, whatever route the calls take. */
 export const PUBLIC_FACTS: readonly string[] = [
@@ -119,6 +119,16 @@ export const LIMITATIONS: readonly Limitation[] = [
     title: "Settlement timing narrows a guess",
     detail:
       "Each batch names which apps had usage. With a public price per call and a settlement triggered by amount, someone counting an app's settlements can bound its spending to within one batch. Padding every batch to a fixed size and schedule would fix this and costs more than this design has.",
+  },
+  {
+    title: "The API owner picks the settler key, and can change it",
+    detail:
+      "The settler reads your set-aside and your spending on apps that pay that API. The owner of the API sets that address when they list and can replace it afterwards, then re-grant it session by session. The address it replaced keeps the rights it already had: the contract has no way to take a grant back. Revoking the app is what ends the access that matters, because it stops any further spending.",
+  },
+  {
+    title: "The agent console's policy does not stop a WebSocket",
+    detail:
+      "The console's content security policy keeps the seller's host out of everything HTTP shaped: fetch, XHR, images, scripts, forms and frames. It has to allow wss: for the mixnet's own gateways, and wss: matches any host, so page code that opened a WebSocket straight to the seller would reach it. The leak guard does not see WebSocket either; it wraps fetch and XMLHttpRequest. Nothing in the console opens one, but the policy is not what stops it.",
   },
   {
     title: "Revoking takes a few seconds",

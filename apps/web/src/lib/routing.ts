@@ -160,7 +160,11 @@ export function createRoutingStore(options: RoutingStoreOptions): RoutingStore {
       refused = [];
       reason = undefined;
       setupMs = undefined;
-      tunnel = makeTunnel();
+      // One tunnel per page, kept even while the switch is off. Nym's `disconnectMixTunnel` leaves
+      // its wasm unusable until the page reloads, so building a new one per switch-on would work
+      // once and fail every time after. Reusing it also makes a second switch-on instant, because
+      // the setup promise inside it has already resolved.
+      tunnel ??= makeTunnel();
       routed = createNymFetch(tunnel, {
         onFlow: (flow) => {
           times.push(flow.ms);
@@ -185,8 +189,6 @@ export function createRoutingStore(options: RoutingStoreOptions): RoutingStore {
     disable() {
       guard?.release();
       guard = undefined;
-      const closing = tunnel;
-      tunnel = undefined;
       routed = undefined;
       times = [];
       refused = [];
@@ -194,9 +196,11 @@ export function createRoutingStore(options: RoutingStoreOptions): RoutingStore {
       setupMs = undefined;
       state = "off";
       publish();
-      // Disconnecting is best effort: the switch is already off and reads are already direct, so
-      // a driver that refuses to shut down must not leave the UI stuck.
-      void closing?.disconnect().catch(() => undefined);
+      // The tunnel is deliberately left up. Nothing goes through it while the switch is off, since
+      // `fetch` returns a direct request on `off` and `routed` is gone. Disconnecting instead would
+      // be a one-way door: `@nymproject/mix-tunnel` 0.3.7 says of `disconnectMixTunnel` that "after
+      // this, the WASM is unusable until page reload", so one off would cost the page its ability
+      // to route at all.
     },
 
     refresh() {
@@ -250,7 +254,9 @@ function reasonOf(error: unknown): string {
     return "This endpoint cannot be routed. Nym's exit policy accepts HTTPS on port 443, and this is not that.";
   }
   if (isNymError(error, "tunnel_closed")) {
-    return "The tunnel was closed. Turn private routing off and on again to build a new one.";
+    // Nothing in the app disconnects, for the reason given in `disable`, so this is reachable only
+    // if something else shut the driver down. Switching off and on cannot undo it.
+    return "The tunnel has been shut down. Nym's client cannot be started again in a page that has closed it, so reload the page to route again.";
   }
   return "The tunnel did not come up. Building one picks an entry gateway and a route through the mixnet, and any step of that can fail or run out of time. Nothing was sent.";
 }

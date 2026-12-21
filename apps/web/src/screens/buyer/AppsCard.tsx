@@ -87,7 +87,7 @@ export function AppsCard({
                   <dt>Set aside</dt>
                   <dd>
                     {reveal.unlocked ? (
-                      <EncryptedAmount value={setAside} decimals={TOKEN_DECIMALS} unreadable />
+                      <EncryptedAmount value={setAside} decimals={TOKEN_DECIMALS} unreadable loading={reveal.loading} />
                     ) : (
                       <HiddenValue />
                     )}
@@ -97,7 +97,7 @@ export function AppsCard({
                   <dt>Spent</dt>
                   <dd>
                     {reveal.unlocked ? (
-                      <EncryptedAmount value={spent} decimals={TOKEN_DECIMALS} unreadable />
+                      <EncryptedAmount value={spent} decimals={TOKEN_DECIMALS} unreadable loading={reveal.loading} />
                     ) : (
                       <HiddenValue />
                     )}
@@ -107,7 +107,7 @@ export function AppsCard({
                   <dt>Left</dt>
                   <dd>
                     {reveal.unlocked ? (
-                      <EncryptedAmount value={left} decimals={TOKEN_DECIMALS} unreadable />
+                      <EncryptedAmount value={left} decimals={TOKEN_DECIMALS} unreadable loading={reveal.loading} />
                     ) : (
                       <HiddenValue />
                     )}

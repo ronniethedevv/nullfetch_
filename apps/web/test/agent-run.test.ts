@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { GATE_ERROR_CODES } from "@nullfetch/client";
 import type { RoutedFlow } from "../../../packages/nym/src/fetch.ts";
 import {
   buildPageReport,
@@ -98,6 +99,22 @@ describe("the gate's refusals in words", () => {
   it("keeps the status when the body is not a gate error at all", () => {
     expect(gateError(500, "<html>").code).toBeUndefined();
   });
+
+  // The map used to be keyed by `string` and carried two codes no gate sends, `stale_timestamp`
+  // and `nonce_seen`, while the real `stale_request` and `replay` fell through to "answered 401".
+  // Keyed by the gate's own union, a gap is now a build error; this covers the values.
+  it("has a sentence for every code the gate can answer with", () => {
+    for (const code of GATE_ERROR_CODES) {
+      const error = gateError(400, { error: code });
+      expect(error.code).toBe(code);
+      expect(error.message).not.toMatch(/^The seller answered/);
+    }
+  });
+
+  it("explains the two that used to fall through", () => {
+    expect(gateError(401, { error: "stale_request" }).message).toMatch(/clock/i);
+    expect(gateError(409, { error: "replay" }).message).toMatch(/already sent/i);
+  });
 });
 
 describe("transport failures", () => {
@@ -144,6 +161,18 @@ describe("the routing line", () => {
 
   it("starts from nothing", () => {
     expect(routingLine([], [])).toBe("No requests sent yet.");
+  });
+
+  // The comparison's echo leg goes out directly on purpose and is declared in the report. The line
+  // used to say "0 direct" while that was true, which read as a claim the report contradicted.
+  it("counts the direct calls the comparison made rather than claiming none", () => {
+    expect(routingLine([FLOW(900)], [], 2)).toBe(
+      "1 of 1 request left through the mixnet, 2 direct on purpose, as the comparison's control.",
+    );
+  });
+
+  it("says so even when nothing has been routed yet", () => {
+    expect(routingLine([], [], 1)).toMatch(/1 direct on purpose/);
   });
 });
 

@@ -55,19 +55,29 @@ export function ApisCard({
             value={revenue}
             decimals={TOKEN_DECIMALS}
             unreadable={reveal.unlocked && revenueHandle !== undefined}
+            loading={reveal.loading}
           />{" "}
           <span className="unit">cUSDC</span>
         </p>
         <p className="dim small">
           Only you can read this. The contract keeps one total per seller, not one per listing.
         </p>
-        {!reveal.unlocked ? (
-          <button type="button" onClick={reveal.unlock} disabled={reveal.busy || revenueHandle === undefined}>
-            {reveal.busy ? "Check your wallet" : "Show"}
-          </button>
-        ) : (
+        {/*
+          Withdrawing never waits on a permit. Reading the figure and taking the money out are
+          separate things: `withdrawRevenue` takes no argument and the contract checks nothing about
+          decryption, so a seller whose wallet cannot sign a permit, or whose relayer is down, can
+          still empty their balance. Hiding this button behind Show would have made a signature from
+          a third-party service a precondition for getting paid.
+        */}
+        <div className="buttons">
+          {!reveal.unlocked && (
+            <button type="button" onClick={reveal.unlock} disabled={reveal.busy || revenueHandle === undefined}>
+              {reveal.busy ? "Check your wallet" : "Show"}
+            </button>
+          )}
           <button
             type="button"
+            className={reveal.unlocked ? undefined : "ghost"}
             disabled={write.isPending}
             onClick={() =>
               write.writeContract(
@@ -78,7 +88,7 @@ export function ApisCard({
           >
             Withdraw revenue
           </button>
-        )}
+        </div>
       </div>
 
       {apis.length === 0 ? (

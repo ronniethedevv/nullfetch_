@@ -17,7 +17,12 @@ export function BalanceCard({ handle, reveal }: { handle: Hex | undefined; revea
     <section className="card">
       <h2>Your balance</h2>
       <p className="figure">
-        <EncryptedAmount value={value} decimals={TOKEN_DECIMALS} unreadable={reveal.unlocked && handle !== undefined} />{" "}
+        <EncryptedAmount
+          value={value}
+          decimals={TOKEN_DECIMALS}
+          unreadable={reveal.unlocked && handle !== undefined}
+          loading={reveal.loading}
+        />{" "}
         <span className="unit">cUSDC</span>
       </p>
       <p className="dim">Visible only to you.</p>

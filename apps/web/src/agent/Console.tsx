@@ -19,7 +19,7 @@ import {
   routingLine,
   sendTestCall,
 } from "./run.ts";
-import type { CallResult, Route, SourceComparison } from "./run.ts";
+import type { CallResult, DirectRefusal, Route, SourceComparison } from "./run.ts";
 
 /**
  * The agent console.
@@ -113,7 +113,9 @@ export function Console(): React.ReactElement {
 
   useEffect(() => {
     return () => {
-      void tunnelRef.current?.disconnect();
+      // The page is going away, so a driver that refuses to shut down cleanly has nothing left to
+      // break. Without the catch it would be an unhandled rejection on every unmount.
+      void tunnelRef.current?.disconnect().catch(() => undefined);
     };
   }, []);
 
@@ -127,11 +129,28 @@ export function Console(): React.ReactElement {
     });
   }, []);
 
-  const refusals = useMemo(
-    () => classifyRefusals(guardRef.current?.blocked() ?? [], deliberateRef.current),
-    // The guard is a ref, so this recomputes when something that could have changed it changes.
-    [flows, call, comparison, sellerHost],
-  );
+  /*
+   * What the guard refused, polled.
+   *
+   * This used to be a memo over the page's own events, which meant the report only ever saw
+   * refusals that this page's clicks had caused. The guard refuses every direct request to a routed
+   * host, whoever made it, and a refusal nobody asked for is the one that matters most: it is what
+   * marks a bypass and fails the report. The guard holds no listener, so it is read on a timer, the
+   * same two seconds the buyer app uses, and again right after anything this page sends.
+   *
+   * The length check keeps the array's identity stable, so a quiet poll causes no render.
+   */
+  const [refusals, setRefusals] = useState<readonly DirectRefusal[]>([]);
+  const readRefusals = useCallback((): void => {
+    const next = classifyRefusals(guardRef.current?.blocked() ?? [], deliberateRef.current);
+    setRefusals((previous) => (previous.length === next.length ? previous : next));
+  }, []);
+
+  useEffect(() => {
+    readRefusals();
+    const timer = setInterval(readRefusals, 2000);
+    return () => clearInterval(timer);
+  }, [readRefusals]);
 
   const onSend = useCallback(async (): Promise<void> => {
     if (vault === undefined || sellerHost === undefined) return;
@@ -148,8 +167,9 @@ export function Console(): React.ReactElement {
       setCall({ ok: false, ms: 0, message: error instanceof Error ? error.message : "The call could not be sent." });
     } finally {
       setCalling(false);
+      readRefusals();
     }
-  }, [vault, sellerHost, route, session, sellerOrigin, routedFetch]);
+  }, [vault, sellerHost, route, session, sellerOrigin, routedFetch, readRefusals]);
 
   const onCompare = useCallback(async (): Promise<void> => {
     if (sellerHost === undefined) return;
@@ -170,11 +190,13 @@ export function Console(): React.ReactElement {
           routedSourceIsKnownNymExit: "unknown",
           note: error instanceof Error ? error.message : "The comparison could not be made.",
         },
+        directCalls: 0,
       });
     } finally {
       setComparing(false);
+      readRefusals();
     }
-  }, [sellerHost, sellerOrigin, routedFetch]);
+  }, [sellerHost, sellerOrigin, routedFetch, readRefusals]);
 
   const onReport = useCallback((): void => {
     const source = comparison?.check ?? {
@@ -190,11 +212,22 @@ export function Console(): React.ReactElement {
         ...(setupMs === undefined ? {} : { tunnelSetupMs: setupMs }),
         ...(comparison?.directMs === undefined ? {} : { directEchoMs: comparison.directMs }),
         ...(comparison?.check.service === undefined ? {} : { echoService: comparison.check.service }),
+        // `routedSource` is set only on the path that reached `isKnownNymExit`, so it is the one
+        // honest signal that the exit set was actually fetched.
+        ...(comparison?.check.routedSource === undefined ? {} : { exitSetFetched: true }),
       }),
     );
   }, [comparison, flows, refusals, setupMs]);
 
-  const canSend = session.trim().length > 0 && sellerHost !== undefined && vault !== undefined && !calling;
+  // In Nym mode the tunnel has to be up. The call fails closed without it, which is right, but a
+  // button that is pressable and always fails is not: "Compare the two" waits for the tunnel for the
+  // same reason. Direct stays pressable at any phase, because being refused is what it demonstrates.
+  const canSend =
+    session.trim().length > 0 &&
+    sellerHost !== undefined &&
+    vault !== undefined &&
+    !calling &&
+    (route === "direct" || phase === "ready");
 
   return (
     <>
@@ -217,8 +250,8 @@ export function Console(): React.ReactElement {
           </p>
           <p className="dim small">
             Nothing on this page is stored. The session string stays in this tab's memory and is gone when you close it.
-            The page's own security policy leaves the seller out, so the only way it can reach the seller is through the
-            mixnet.
+            The page's own security policy names no host for the seller, so a request to it is refused rather than sent,
+            and the only way this page reaches the seller is through the mixnet.
           </p>
         </div>
 
@@ -315,7 +348,7 @@ export function Console(): React.ReactElement {
 
         <div className="card">
           <h2>Routing</h2>
-          <p className="mono">{routingLine(flows, refusals)}</p>
+          <p className="mono">{routingLine(flows, refusals, comparison?.directCalls ?? 0)}</p>
           <dl className="figures">
             <div>
               <dt>Tunnel setup</dt>

@@ -68,6 +68,13 @@ describe("an https origin", () => {
     expect(isHttpsOrigin("https://api.example.com/v1")).toBe(false);
     expect(isHttpsOrigin("https://api.example.com?k=1")).toBe(false);
     expect(isHttpsOrigin("http://api.example.com")).toBe(false);
+    // Both of these are the same origin the gate will see, so refusing them refused a valid
+    // listing. `new URL` lowercases the host and drops a redundant `:443`.
+    expect(isHttpsOrigin("https://API.Example.com")).toBe(true);
+    expect(isHttpsOrigin("https://api.example.com:443")).toBe(true);
+    expect(isHttpsOrigin("https://api.example.com:8443")).toBe(true);
+    expect(isHttpsOrigin("https://user:pass@api.example.com")).toBe(false);
+    expect(isHttpsOrigin("https://api.example.com#top")).toBe(false);
   });
 });
 

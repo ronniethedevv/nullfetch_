@@ -60,9 +60,13 @@ export const SETUP_TIMEOUT_MS = 60_000;
 /**
  * One tunnel per process or page.
  *
- * The setup promise is memoized, because a second `setupMixTunnel` call rejects, and it is
- * cleared on failure, because a cached rejection would make every later attempt fail with the
- * first attempt's error and leave the process unable to recover from one bad gateway.
+ * The setup promise is memoized so that concurrent callers share one attempt and `setupMs` is
+ * measured once. The driver tolerates a second call on its own: `@nymproject/mix-tunnel` 0.3.7
+ * documents `setupMixTunnel` as "idempotent; safe to call from multiple feature packages", and
+ * holds its own module-level promise.
+ *
+ * It is cleared on failure, because a cached rejection would hand every later attempt the first
+ * attempt's error and leave the process unable to recover from one bad gateway.
  */
 export function createTunnel(options: TunnelOptions = {}): Tunnel {
   const now = options.now ?? (() => Date.now());
@@ -144,6 +148,14 @@ export function createTunnel(options: TunnelOptions = {}): Tunnel {
       const mix = await load();
       return mix.mixFetch(input, init);
     },
+    /**
+     * Shuts the driver down, for good.
+     *
+     * `@nymproject/mix-tunnel` 0.3.7 says of `disconnectMixTunnel`: "after this, the WASM is
+     * unusable until page reload". There is no reconnect. `state` stays `shutdown` so that every
+     * later `ready` fails with `tunnel_closed` rather than appearing to build a second tunnel. Call
+     * it when the process is ending, not to pause routing.
+     */
     async disconnect() {
       if (state === "shutdown") return;
       state = "shutting_down";

@@ -67,11 +67,13 @@ describe("the routing store", () => {
   let target: ReturnType<typeof fakeTarget>;
   let tunnel: ReturnType<typeof fakeTunnel>;
   let direct: ReturnType<typeof vi.fn>;
+  let built: ReturnType<typeof vi.fn>;
 
   function store() {
+    built = vi.fn(() => tunnel.tunnel);
     return createRoutingStore({
       rpcUrl: RPC,
-      createTunnel: () => tunnel.tunnel,
+      createTunnel: built as unknown as () => Tunnel,
       guardTarget: target,
       directFetch: direct as unknown as typeof globalThis.fetch,
     });
@@ -201,7 +203,27 @@ describe("the routing store", () => {
 
     await routing.fetch(RPC);
     expect(direct).toHaveBeenCalledTimes(1);
-    expect(tunnel.disconnect).toHaveBeenCalled();
+  });
+
+  // `disconnectMixTunnel` leaves Nym's wasm unusable until the page reloads, so a store that tore
+  // the tunnel down on every switch-off would route once per page and never again.
+  it("leaves the tunnel up when switched off, and reuses it when switched back on", async () => {
+    const routing = store();
+    routing.enable();
+    tunnel.succeed();
+    await routing.fetch(RPC);
+
+    routing.disable();
+    expect(tunnel.disconnect).not.toHaveBeenCalled();
+
+    routing.enable();
+    await Promise.resolve();
+    expect(built).toHaveBeenCalledTimes(1);
+    expect(routing.snapshot().state).toBe("ready");
+
+    await routing.fetch(RPC);
+    expect(tunnel.served).toHaveLength(2);
+    expect(direct).not.toHaveBeenCalled();
   });
 
   it("refuses to offer routing for an endpoint Nym's exit policy cannot carry", () => {

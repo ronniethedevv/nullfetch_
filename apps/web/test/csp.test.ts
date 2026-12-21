@@ -29,7 +29,10 @@ describe("the agent console's content security policy", () => {
     expect(hosts).toContain(NYM_API_ORIGIN);
   });
 
-  it("leaves the routed hosts out, so nothing on the page can reach the seller directly", () => {
+  // Named for what it checks. It used to be called "nothing on the page can reach the seller
+  // directly", which `wss:` on the line above makes false: a scheme source matches every host, so a
+  // WebSocket to the seller is not refused by this policy. The honest claim is about the hosts.
+  it("names no host beyond self, the nym-api and the echo services", () => {
     const hosts = connectHosts(agentCsp({ echoServices: [] }));
     expect(hosts).toEqual(["'self'", "wss:", NYM_API_ORIGIN]);
   });

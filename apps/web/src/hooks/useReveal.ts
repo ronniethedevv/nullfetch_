@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback } from "react";
 import { useDecryptValues, useGrantPermit, useHasPermit } from "@zama-fhe/react-sdk";
 import type { Address, Hex } from "viem";
 
@@ -19,6 +19,15 @@ export interface Reveal {
   unlocked: boolean;
   /** A signature is being asked for, or values are being decrypted. */
   busy: boolean;
+  /**
+   * Values are being decrypted right now.
+   *
+   * Separate from `busy` because a screen has to tell "we have not got it yet" apart from "the
+   * relayer gave nothing back for this handle". They look the same from the outside and mean
+   * opposite things, and showing the second while the first is true calls a buyer's own number
+   * unreadable for as long as the request takes.
+   */
+  loading: boolean;
   error: Error | null;
   /** Decrypted values by handle. A handle the buyer may not read is absent, never zero. */
   values: Readonly<Record<Hex, bigint>>;
@@ -27,8 +36,6 @@ export interface Reveal {
 }
 
 export function useReveal(vault: Address | undefined, handles: readonly Hex[]): Reveal {
-  const [wanted, setWanted] = useState(false);
-
   const contracts = vault === undefined ? [] : [vault];
   const permit = useHasPermit({ contractAddresses: contracts }, { enabled: vault !== undefined });
   const grant = useGrantPermit();
@@ -45,7 +52,6 @@ export function useReveal(vault: Address | undefined, handles: readonly Hex[]): 
 
   const unlock = useCallback(() => {
     if (vault === undefined) return;
-    setWanted(true);
     if (permit.data !== true) grant.mutate([vault]);
   }, [vault, permit.data, grant]);
 
@@ -56,9 +62,15 @@ export function useReveal(vault: Address | undefined, handles: readonly Hex[]): 
     }
   }
 
+  // `loading` deliberately does not depend on whether this page session pressed Show. A permit from
+  // an earlier visit is still valid, so the decrypt query can be in flight on first paint with
+  // nothing pressed at all, and that is exactly the case the old flag got wrong.
+  const loading = unlocked && decryption.isFetching;
+
   return {
     unlocked,
-    busy: grant.isPending || (wanted && unlocked && decryption.isFetching),
+    busy: grant.isPending || loading,
+    loading,
     error: grant.error ?? decryption.error ?? null,
     values,
     unlock,

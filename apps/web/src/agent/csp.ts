@@ -15,9 +15,18 @@
  *   that never mentions CSP.
  * - `connect-src` needs `wss:` broadly, because gateway hostnames come from the runtime topology
  *   and are not known when this policy is written, plus the nym-api host for the bootstrap.
- * - The routed hosts are deliberately absent. Nothing on this page may reach the seller directly,
- *   so the browser refuses it whatever the page's own code does. Traffic to the seller leaves
- *   over the gateway websocket, which `wss:` covers, so routing still works.
+ * - The routed hosts are deliberately absent, so the browser refuses every HTTP-shaped path to the
+ *   seller whatever the page's own code does: `fetch`, `XMLHttpRequest`, `EventSource`,
+ *   `sendBeacon`, an `<img src>`, a script, a form and a frame. Traffic to the seller leaves over
+ *   the gateway websocket, which `wss:` covers, so routing still works.
+ *
+ *   One hole stays open, and this is the place to say so plainly rather than in a claim the policy
+ *   cannot keep: `wss:` is a scheme source and matches every host, the seller's included. Page code
+ *   that opened `new WebSocket("wss://" + sellerHost)` would connect straight to the seller, which
+ *   hands them the caller's address, and the leak guard does not wrap `WebSocket` either. Listing
+ *   gateway hostnames instead is not available, because the topology picks them at runtime. What
+ *   holds the line is that nothing in this page opens a WebSocket, which is a property of the code
+ *   rather than of the policy. It is in the limitations on the privacy page as well.
  *
  * It has to be a response header. A server-set `default-src` or `script-src` overrides a `<meta>`
  * tag, and a `<meta>` tag cannot carry `frame-ancestors` at all.

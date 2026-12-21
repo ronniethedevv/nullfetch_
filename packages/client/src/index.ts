@@ -13,7 +13,7 @@ import {
   EMPTY_BODY_HASH,
 } from "./canonical.ts";
 import type { CanonicalTarget, HashableBody } from "./canonical.ts";
-import { NullFetchClientError, isGateErrorCode } from "./errors.ts";
+import { GATE_ERROR_CODES, NullFetchClientError, isGateErrorCode } from "./errors.ts";
 import type { ClientErrorCode, GateErrorCode } from "./errors.ts";
 import { parseSessionId, parseSessionString } from "./session.ts";
 import type { ParsedSession } from "./session.ts";
@@ -41,6 +41,7 @@ export {
   isLoopbackHost,
   EMPTY_BODY_HASH,
   NullFetchClientError,
+  GATE_ERROR_CODES,
   isGateErrorCode,
   parseSessionId,
   parseSessionString,
