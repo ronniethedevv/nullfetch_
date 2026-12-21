@@ -286,3 +286,195 @@ nav.tabs a[aria-current="page"] {
   background: var(--surface-3);
   border-radius: 2px;
 }
+
+/* ---- buyer dashboard ---------------------------------------------------- */
+
+.small {
+  font-size: 13px;
+}
+
+.notice.ok {
+  border-left-color: var(--accent);
+}
+
+/* The one figure a buyer looks for first, so it is the largest thing on the card. */
+.figure {
+  font-size: 28px;
+  margin: 4px 0 2px;
+}
+.figure .unit {
+  font-size: 15px;
+  color: var(--text-dim);
+}
+.amount {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Form controls. The browser's defaults are unreadable on this background, and a 44px target is
+   the UI spec's minimum, so inputs match the buttons rather than sitting smaller than them. */
+label {
+  display: block;
+  margin: 0 0 12px;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+input,
+select {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 4px;
+  padding: 0 12px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  font: inherit;
+  font-size: 16px; /* Anything smaller makes iOS Safari zoom the page on focus. */
+}
+input[aria-invalid="true"] {
+  border-color: var(--err);
+}
+fieldset {
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  margin: 0 0 16px;
+  padding: 12px;
+}
+legend {
+  color: var(--text-dim);
+  font-size: 13px;
+  padding: 0 4px;
+}
+label.radio {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin: 0;
+  color: var(--text);
+}
+label.radio input {
+  width: auto;
+  min-height: 0;
+  margin: 0;
+}
+
+.steps {
+  list-style: none;
+  counter-reset: step;
+  margin: 0 0 16px;
+  padding: 0;
+}
+.steps > li {
+  counter-increment: step;
+  border-top: 1px solid var(--line);
+  padding: 16px 0 4px;
+}
+.steps > li:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.steps > li h3::before {
+  content: counter(step) ". ";
+  color: var(--text-faint);
+}
+
+.app-rows {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+}
+.app-row {
+  border-top: 1px solid var(--line);
+  padding: 16px 0;
+}
+.app-row:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+/* Three figures across on a phone, because a set-aside only means anything next to what is left. */
+.figures {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 12px 0;
+}
+.figures dt {
+  color: var(--text-dim);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.figures dd {
+  margin: 2px 0 0;
+  font-variant-numeric: tabular-nums;
+}
+.status {
+  margin: 0 0 12px;
+  font-size: 14px;
+}
+
+.confirm {
+  border: 1px solid var(--warn);
+  border-radius: 2px;
+  padding: 12px;
+  margin: 8px 0;
+}
+.confirm p {
+  margin-top: 0;
+}
+button.danger {
+  border-color: var(--err);
+  color: var(--err);
+}
+button.ghost {
+  background: none;
+  border-color: var(--line-strong);
+  color: var(--text-dim);
+}
+
+/* The session string and the snippet. Both wrap: a horizontal scrollbar on a phone hides the end
+   of the one value a buyer has to copy in full. */
+.secret,
+.snippet {
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  padding: 12px;
+  margin: 0 0 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.secret {
+  border-left: 2px solid var(--warn);
+}
+.api-detail {
+  margin: 0 0 16px;
+}
+
+/* On a wide screen a full-width input and three figures spread across 960px stop reading as a
+   group: the eye has to travel too far to tie "left" back to "set aside". The content column
+   stays wide for prose, the controls do not. */
+@media (min-width: 720px) {
+  .figures {
+    max-width: 520px;
+  }
+  input,
+  select {
+    max-width: 320px;
+  }
+  .secret,
+  .snippet {
+    max-width: 640px;
+  }
+}

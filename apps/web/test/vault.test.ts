@@ -1,0 +1,121 @@
+import { describe, expect, it } from "vitest";
+import { expiryFromDays, isLinkableEndpoint, sessionEnd, sessionStatus, statusLabel } from "../src/lib/vault.ts";
+import type { Session } from "../src/lib/vault.ts";
+import { saturatingSub } from "../src/screens/buyer/AppsCard.tsx";
+
+const GRACE = 7_200n;
+const NOW = 1_800_000_000n;
+
+function session(overrides: Partial<Session> = {}): Session {
+  return {
+    buyer: "0x1111111111111111111111111111111111111111",
+    apiId: 1n,
+    sessionKey: "0x2222222222222222222222222222222222222222",
+    pricePerCall: 1_000n,
+    expiresAt: NOW + 3_600n,
+    revokedAt: 0n,
+    closed: false,
+    setAside: `0x${"ab".repeat(32)}`,
+    spent: `0x${"cd".repeat(32)}`,
+    ...overrides,
+  };
+}
+
+describe("a session's end", () => {
+  it("is the expiry when it was never revoked", () => {
+    expect(sessionEnd({ expiresAt: 100n, revokedAt: 0n })).toBe(100n);
+  });
+
+  it("is the revocation when that came first", () => {
+    expect(sessionEnd({ expiresAt: 100n, revokedAt: 40n })).toBe(40n);
+  });
+
+  it("stays at the expiry when the revocation is later, so a revoke cannot extend a session", () => {
+    expect(sessionEnd({ expiresAt: 100n, revokedAt: 140n })).toBe(100n);
+  });
+});
+
+describe("a session's status", () => {
+  it("is live before the expiry", () => {
+    expect(sessionStatus(session(), NOW, GRACE)).toEqual({ kind: "live", expiresAt: NOW + 3_600n });
+  });
+
+  it("settles for the whole grace after the expiry, not a moment less", () => {
+    const expired = session({ expiresAt: NOW - 1n });
+    expect(sessionStatus(expired, NOW, GRACE)).toEqual({
+      kind: "settling",
+      reason: "expired",
+      settlesAt: NOW - 1n + GRACE,
+    });
+    // One second before the window closes it is still the seller's.
+    expect(sessionStatus(expired, NOW - 2n + GRACE, GRACE).kind).toBe("settling");
+  });
+
+  it("becomes closeable the second the window passes", () => {
+    const expired = session({ expiresAt: NOW - 1n });
+    expect(sessionStatus(expired, NOW - 1n + GRACE, GRACE)).toEqual({ kind: "closeable" });
+  });
+
+  it("says revoked rather than expired when the buyer revoked it", () => {
+    const revoked = session({ revokedAt: NOW - 10n });
+    const status = sessionStatus(revoked, NOW, GRACE);
+    expect(status).toEqual({ kind: "settling", reason: "revoked", settlesAt: NOW - 10n + GRACE });
+  });
+
+  it("is closed once it has been closed, whatever the clock says", () => {
+    expect(sessionStatus(session({ closed: true }), NOW, GRACE)).toEqual({ kind: "closed" });
+    expect(sessionStatus(session({ closed: true, expiresAt: NOW + 10_000n }), NOW, GRACE)).toEqual({ kind: "closed" });
+  });
+});
+
+describe("the status label", () => {
+  it("names the deadline while a seller can still settle", () => {
+    const label = statusLabel({ kind: "settling", reason: "revoked", settlesAt: 42n }, (at) => `at ${at}`);
+    expect(label).toBe("Settling, the seller has until at 42");
+  });
+
+  it("never promises money back before the window has passed", () => {
+    const label = statusLabel({ kind: "settling", reason: "expired", settlesAt: 42n }, () => "later");
+    expect(label).not.toMatch(/balance/i);
+  });
+});
+
+describe("linking an endpoint", () => {
+  it("links plain https", () => {
+    expect(isLinkableEndpoint("https://seller.example/rpc")).toBe(true);
+  });
+
+  it("refuses everything that could run in the page", () => {
+    // Registration is permissionless, so these are strings an attacker chooses.
+    expect(isLinkableEndpoint("javascript:alert(1)")).toBe(false);
+    expect(isLinkableEndpoint("data:text/html,<script>alert(1)</script>")).toBe(false);
+    expect(isLinkableEndpoint("http://seller.example")).toBe(false);
+    expect(isLinkableEndpoint("not a url")).toBe(false);
+    expect(isLinkableEndpoint("")).toBe(false);
+  });
+});
+
+describe("an expiry in days", () => {
+  it("adds whole days", () => {
+    expect(expiryFromDays(7, 1_000n)).toBe(1_000n + 604_800n);
+  });
+
+  it("refuses anything that is not a positive whole number of days", () => {
+    expect(() => expiryFromDays(0, 1_000n)).toThrow(RangeError);
+    expect(() => expiryFromDays(-1, 1_000n)).toThrow(RangeError);
+    expect(() => expiryFromDays(1.5, 1_000n)).toThrow(RangeError);
+  });
+});
+
+describe("what is left on a session", () => {
+  it("is the set-aside less what was spent", () => {
+    expect(saturatingSub(5_000n, 1_250n)).toBe(3_750n);
+  });
+
+  it("floors at zero rather than going negative", () => {
+    // A settlement that landed between the two reads can put spent ahead for a moment. A negative
+    // here would read as the buyer owing money.
+    expect(saturatingSub(5_000n, 5_000n)).toBe(0n);
+    expect(saturatingSub(5_000n, 9_000n)).toBe(0n);
+  });
+});

@@ -1,0 +1,44 @@
+import { useWriteContract } from "wagmi";
+import { TxState } from "../../components/Tx.tsx";
+import { VAULT_ABI } from "../../lib/vault.ts";
+import type { Deployment } from "../../lib/deployment.ts";
+
+/**
+ * Taking the free balance back out.
+ *
+ * Withdrawing moves cUSDC, which is still encrypted, so the withdrawal itself reveals nothing.
+ * The note is about the step after: converting cUSDC back to USDC is a public amount, and anyone
+ * who sees both the conversion in and the conversion out learns the difference, which is what was
+ * spent in between. That is a real limitation of this design and the screen says so rather than
+ * leaving a buyer to find out from a block explorer.
+ */
+export function WithdrawCard({ deployment }: { deployment: Deployment }): React.ReactElement {
+  const write = useWriteContract();
+  return (
+    <section className="card">
+      <h2>Withdraw</h2>
+      <p className="dim">
+        Withdraws your whole free balance. Money set aside for an app is not part of it until that app is revoked or
+        expires and its settlement window has passed.
+      </p>
+      <button
+        type="button"
+        disabled={write.isPending}
+        onClick={() => write.writeContract({ address: deployment.vault, abi: VAULT_ABI, functionName: "withdraw" })}
+      >
+        Withdraw everything
+      </button>
+      <p className="notice">
+        Converting cUSDC back to USDC shows the amount publicly. Someone who watches both the conversion in and the
+        conversion out learns what you spent in between. Leaving the balance in cUSDC keeps it private.
+      </p>
+      <TxState
+        explorer={deployment.explorer}
+        hash={write.data}
+        pending={write.isPending}
+        error={write.error}
+        done="Withdrawn"
+      />
+    </section>
+  );
+}

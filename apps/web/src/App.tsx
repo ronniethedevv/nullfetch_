@@ -3,6 +3,7 @@ import { DeploymentNotice } from "./components/Deployment.tsx";
 import { NetworkNotice, WalletButton } from "./components/Wallet.tsx";
 import { ROUTE_TITLES, routeFromHash } from "./lib/route.ts";
 import type { Route } from "./lib/route.ts";
+import { BuyerScreen } from "./screens/Buyer.tsx";
 import { Home } from "./screens/Home.tsx";
 import { Placeholder } from "./screens/Placeholder.tsx";
 
@@ -47,12 +48,7 @@ export function App() {
         <NetworkNotice />
         {route === "buyer" || route === "seller" ? <DeploymentNotice /> : null}
         {route === "home" ? <Home /> : null}
-        {route === "buyer" ? (
-          <Placeholder
-            title="Your balance and apps"
-            what="Top up, reveal your balance, approve an app with its own budget, revoke it, and withdraw. Built next."
-          />
-        ) : null}
+        {route === "buyer" ? <BuyerScreen /> : null}
         {route === "seller" ? (
           <Placeholder
             title="Your APIs"

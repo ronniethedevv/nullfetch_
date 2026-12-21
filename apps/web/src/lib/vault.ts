@@ -1,0 +1,106 @@
+import type { Address, Hex } from "viem";
+// The ABI is generated from the Foundry build by `npm run abi:gate` and checked in CI by
+// `npm run abi:gate:check`. Importing the generated file rather than copying it keeps the app from
+// drifting away from the deployed contract, which is the failure a hand-copied ABI always ends in.
+import { VAULT_ABI } from "../../../../packages/gate/src/vault-abi.ts";
+
+export { VAULT_ABI };
+
+/** `getApi` returns this. Registration is permissionless, so none of it is trustworthy. */
+export interface Api {
+  owner: Address;
+  settler: Address;
+  pricePerCall: bigint;
+  active: boolean;
+  name: string;
+  endpoint: string;
+}
+
+/** `getSession` returns this. `setAside` and `spent` are handles, not numbers. */
+export interface Session {
+  buyer: Address;
+  apiId: bigint;
+  sessionKey: Address;
+  pricePerCall: bigint;
+  expiresAt: bigint;
+  revokedAt: bigint;
+  closed: boolean;
+  setAside: Hex;
+  spent: Hex;
+}
+
+/**
+ * What a buyer can do with a session right now.
+ *
+ * `live`            the app can still spend.
+ * `settling`        revoked or expired, and the seller still has until `settlesAt` to report usage.
+ * `closeable`       the window has passed; `closeSession` returns what is left to the balance.
+ * `closed`          already returned.
+ *
+ * The settling state exists because `closeSession` before the grace would take back money the
+ * seller has already earned but not yet settled. The UI shows the deadline rather than a disabled
+ * button with no explanation.
+ */
+export type SessionStatus =
+  | { kind: "live"; expiresAt: bigint }
+  | { kind: "settling"; reason: "revoked" | "expired"; settlesAt: bigint }
+  | { kind: "closeable" }
+  | { kind: "closed" };
+
+/**
+ * `end` is the earlier of expiry and revocation, matching `sessionEnd` in the contract: a revoke
+ * brings the deadline forward, it never pushes it back.
+ */
+export function sessionEnd(session: Pick<Session, "expiresAt" | "revokedAt">): bigint {
+  if (session.revokedAt === 0n) return session.expiresAt;
+  return session.revokedAt < session.expiresAt ? session.revokedAt : session.expiresAt;
+}
+
+export function sessionStatus(session: Session, nowSeconds: bigint, grace: bigint): SessionStatus {
+  if (session.closed) return { kind: "closed" };
+
+  const end = sessionEnd(session);
+  if (nowSeconds < end) return { kind: "live", expiresAt: session.expiresAt };
+
+  const settlesAt = end + grace;
+  if (nowSeconds < settlesAt) {
+    return { kind: "settling", reason: session.revokedAt === 0n ? "expired" : "revoked", settlesAt };
+  }
+  return { kind: "closeable" };
+}
+
+/** The label a row shows for its status. Plain words, because this is where a buyer's money is. */
+export function statusLabel(status: SessionStatus, when: (at: bigint) => string): string {
+  switch (status.kind) {
+    case "live":
+      return `Active, expires ${when(status.expiresAt)}`;
+    case "settling":
+      return `Settling, the seller has until ${when(status.settlesAt)}`;
+    case "closeable":
+      return "Ready to return to your balance";
+    case "closed":
+      return "Returned to your balance";
+  }
+}
+
+/**
+ * Whether an endpoint may be shown as a link.
+ *
+ * Anyone can register an API with any `name` and `endpoint`, so both are attacker-controlled
+ * strings. React escapes them when they are rendered as text, which covers the name. A link is
+ * different: `javascript:` and `data:` URLs run in the page, so only `https:` is ever linked.
+ * Everything else is shown as plain text.
+ */
+export function isLinkableEndpoint(endpoint: string): boolean {
+  try {
+    return new URL(endpoint).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+/** Seconds since the epoch for an expiry the buyer picked in days. */
+export function expiryFromDays(days: number, nowSeconds: bigint): bigint {
+  if (!Number.isInteger(days) || days <= 0) throw new RangeError("an expiry is a whole number of days");
+  return nowSeconds + BigInt(days) * 86_400n;
+}

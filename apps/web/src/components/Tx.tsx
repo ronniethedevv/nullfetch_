@@ -1,0 +1,62 @@
+import { explorerTx } from "../lib/format.ts";
+
+/**
+ * The result of a transaction.
+ *
+ * Every transaction in this app ends with a link to the explorer, which is the UI spec's rule and
+ * the only way a buyer can check for themselves that what the screen says happened did happen.
+ */
+export interface TxStateProps {
+  explorer: string;
+  // `| undefined` is explicit because the project builds with `exactOptionalPropertyTypes`: an
+  // optional property there is "absent", not "present and undefined", and every caller here passes
+  // a hash that is undefined until the wallet returns one.
+  hash?: string | undefined;
+  pending?: boolean | undefined;
+  error?: Error | null | undefined;
+  /** What the transaction was, in plain words, for the success line. */
+  done?: string | undefined;
+}
+
+export function TxState({ explorer, hash, pending, error, done }: TxStateProps): React.ReactElement | null {
+  if (error != null) {
+    return <p className="notice err">{plainError(error)}</p>;
+  }
+  if (pending === true) {
+    return <p className="dim">Waiting for your wallet, then for the transaction to be mined.</p>;
+  }
+  if (hash === undefined) return null;
+  return (
+    <p className="notice ok">
+      {done ?? "Done"}.{" "}
+      <a href={explorerTx(explorer, hash)} target="_blank" rel="noreferrer noopener">
+        View the transaction
+      </a>
+    </p>
+  );
+}
+
+/**
+ * A wallet or node error in words a person can act on.
+ *
+ * Never a stack trace, and never the raw revert blob: the spec asks for plain language and a next
+ * step. Anything unrecognised falls back to the first line of the message, which is short enough
+ * to read and still tells a developer where to look.
+ */
+export function plainError(error: Error): string {
+  const message = error.message;
+  if (/user rejected|denied transaction|rejected the request/i.test(message)) {
+    return "You turned the request down in your wallet. Nothing was sent.";
+  }
+  if (/insufficient funds/i.test(message)) {
+    return "That account does not have enough tBNB for gas. The BNB testnet faucet tops it up.";
+  }
+  if (/chain.*mismatch|wrong network|unsupported chain/i.test(message)) {
+    return "Your wallet is on the wrong network. Switch to BSC Testnet.";
+  }
+  if (/rate limit|429|too many requests/i.test(message)) {
+    return "The RPC endpoint is rate limiting. Wait a moment and try again.";
+  }
+  const [first = "Something went wrong."] = message.split("\n");
+  return first.length > 200 ? `${first.slice(0, 200)}…` : first;
+}

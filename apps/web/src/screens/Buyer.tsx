@@ -1,0 +1,64 @@
+import { useAccount } from "wagmi";
+import { useApis, useBuyerSessions, useConfidentialBalanceHandle, useGrace } from "../hooks/useVaultReads.ts";
+import { useReveal } from "../hooks/useReveal.ts";
+import { BalanceCard } from "./buyer/BalanceCard.tsx";
+import { TopUpCard } from "./buyer/TopUpCard.tsx";
+import { ApproveCard } from "./buyer/ApproveCard.tsx";
+import { AppsCard } from "./buyer/AppsCard.tsx";
+import { WithdrawCard } from "./buyer/WithdrawCard.tsx";
+import { readDeployment } from "../lib/deployment.ts";
+import { CHAIN } from "../config/wagmi.ts";
+import type { Hex } from "viem";
+
+/**
+ * The buyer dashboard.
+ *
+ * One permit covers every encrypted number on the screen, so the balance handle and each session's
+ * two handles are gathered here and revealed together: a buyer who presses Show on the balance
+ * should not be asked to sign again for a row underneath it.
+ */
+export function BuyerScreen(): React.ReactElement {
+  const { address, isConnected } = useAccount();
+  const state = readDeployment(CHAIN.id);
+  const deployment = state.status === "ready" ? state.deployment : undefined;
+
+  const grace = useGrace(deployment?.vault);
+  const balanceHandle = useConfidentialBalanceHandle(deployment?.vault, address);
+  const { apis } = useApis(deployment?.vault);
+  const { sessions, refetch } = useBuyerSessions(deployment?.vault, address);
+
+  const handles: Hex[] = [];
+  if (balanceHandle !== undefined) handles.push(balanceHandle);
+  for (const session of sessions) handles.push(session.setAside, session.spent);
+  const reveal = useReveal(deployment?.vault, handles);
+
+  // The red notice above the tabs already explains an undeployed chain, so this adds nothing.
+  if (state.status !== "ready" || deployment === undefined) return <></>;
+
+  if (!isConnected || address === undefined) {
+    return (
+      <section className="card">
+        <h2>Your balance and apps</h2>
+        <p>Connect a wallet on BSC Testnet to see your balance, approve an app, or withdraw.</p>
+        <p className="dim small">Connecting reads nothing private. Your numbers stay hidden until you ask for them.</p>
+      </section>
+    );
+  }
+
+  return (
+    <>
+      <BalanceCard handle={balanceHandle} reveal={reveal} />
+      <AppsCard
+        deployment={deployment}
+        sessions={sessions}
+        apis={apis}
+        grace={grace}
+        reveal={reveal}
+        onChanged={refetch}
+      />
+      <ApproveCard deployment={deployment} account={address} apis={apis} onOpened={refetch} />
+      <TopUpCard deployment={deployment} account={address} />
+      <WithdrawCard deployment={deployment} />
+    </>
+  );
+}

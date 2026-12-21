@@ -1,0 +1,142 @@
+import { useState } from "react";
+import { useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useShield, useConfidentialTransferAndCall } from "@zama-fhe/react-sdk";
+import type { Address } from "viem";
+import { TxState } from "../../components/Tx.tsx";
+import { parseAmount } from "../../lib/format.ts";
+import { FAUCET_AMOUNT, TOKEN_DECIMALS } from "../../lib/token.ts";
+import type { Deployment } from "../../lib/deployment.ts";
+
+/** USDCMock's `mint` is public and takes no role, which is what makes a one-tap faucet possible. */
+const USDC_ABI = [
+  {
+    type: "function",
+    name: "mint",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "to", type: "address" },
+      { name: "amount", type: "uint256" },
+    ],
+    outputs: [],
+  },
+] as const;
+
+/**
+ * Topping up, in the three steps it actually takes.
+ *
+ * They are separate because each one is a transaction and each one means something different to a
+ * buyer's privacy. Minting and converting are public ERC-20 movements. The deposit is the step
+ * after which nothing about the amount is public again, and the note under the card says so
+ * rather than leaving a buyer to assume the whole flow was private.
+ */
+export function TopUpCard({ deployment, account }: { deployment: Deployment; account: Address }): React.ReactElement {
+  const [wrapInput, setWrapInput] = useState("10");
+  const [depositInput, setDepositInput] = useState("5");
+
+  const mint = useWriteContract();
+  const mintReceipt = useWaitForTransactionReceipt({ hash: mint.data });
+  const shield = useShield({ address: deployment.token });
+  const deposit = useConfidentialTransferAndCall({ address: deployment.token });
+
+  const wrapAmount = parseAmount(wrapInput, TOKEN_DECIMALS);
+  const depositAmount = parseAmount(depositInput, TOKEN_DECIMALS);
+
+  return (
+    <section className="card">
+      <h2>Top up</h2>
+
+      <ol className="steps">
+        <li>
+          <h3>Get test USDC</h3>
+          <p className="dim small">The demo token mints on request. There is no faucet queue.</p>
+          <button
+            type="button"
+            disabled={mint.isPending || mintReceipt.isLoading || deployment.underlying === undefined}
+            onClick={() => {
+              if (deployment.underlying === undefined) return;
+              mint.writeContract({
+                address: deployment.underlying,
+                abi: USDC_ABI,
+                functionName: "mint",
+                args: [account, FAUCET_AMOUNT],
+              });
+            }}
+          >
+            Mint 100 test USDC
+          </button>
+          <TxState
+            explorer={deployment.explorer}
+            hash={mint.data}
+            pending={mint.isPending || mintReceipt.isLoading}
+            error={mint.error}
+            done="100 test USDC minted"
+          />
+        </li>
+
+        <li>
+          <h3>Convert to cUSDC</h3>
+          <label>
+            Amount
+            <input
+              inputMode="decimal"
+              value={wrapInput}
+              onChange={(event) => setWrapInput(event.target.value)}
+              aria-invalid={wrapAmount === undefined}
+            />
+          </label>
+          <button
+            type="button"
+            disabled={wrapAmount === undefined || wrapAmount === 0n || shield.isPending}
+            onClick={() => {
+              if (wrapAmount === undefined) return;
+              shield.mutate({ amount: wrapAmount });
+            }}
+          >
+            Convert
+          </button>
+          <TxState
+            explorer={deployment.explorer}
+            hash={shield.data?.txHash}
+            pending={shield.isPending}
+            error={shield.error}
+            done="Converted to cUSDC"
+          />
+        </li>
+
+        <li>
+          <h3>Deposit into NullFetch</h3>
+          <label>
+            Amount
+            <input
+              inputMode="decimal"
+              value={depositInput}
+              onChange={(event) => setDepositInput(event.target.value)}
+              aria-invalid={depositAmount === undefined}
+            />
+          </label>
+          <button
+            type="button"
+            disabled={depositAmount === undefined || depositAmount === 0n || deposit.isPending}
+            onClick={() => {
+              if (depositAmount === undefined) return;
+              // The vault credits the buyer from its ERC-7984 receiver hook, so the deposit is one
+              // transfer with no separate approval and no operator grant.
+              deposit.mutate({ to: deployment.vault, amount: depositAmount, data: "0x" });
+            }}
+          >
+            Deposit
+          </button>
+          <TxState
+            explorer={deployment.explorer}
+            hash={deposit.data?.txHash}
+            pending={deposit.isPending}
+            error={deposit.error}
+            done="Deposited"
+          />
+        </li>
+      </ol>
+
+      <p className="notice">The amount you convert is public. Deposits and everything after are encrypted.</p>
+    </section>
+  );
+}

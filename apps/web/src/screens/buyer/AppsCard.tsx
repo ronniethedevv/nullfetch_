@@ -1,0 +1,197 @@
+import { useState } from "react";
+import { useWriteContract } from "wagmi";
+import type { Address } from "viem";
+import { EncryptedAmount, HiddenValue } from "../../components/Value.tsx";
+import { TxState } from "../../components/Tx.tsx";
+import { formatTimestamp, shortAddress, timeUntil } from "../../lib/format.ts";
+import { TOKEN_DECIMALS } from "../../lib/token.ts";
+import { VAULT_ABI, sessionStatus, statusLabel } from "../../lib/vault.ts";
+import { readLabels } from "../../lib/labels.ts";
+import type { ApiWithId, SessionWithId } from "../../hooks/useVaultReads.ts";
+import type { Reveal } from "../../hooks/useReveal.ts";
+import type { Deployment } from "../../lib/deployment.ts";
+
+/**
+ * One row per app the buyer has approved.
+ *
+ * Set aside, spent and left are all encrypted and stay hidden until the buyer reveals them, under
+ * the same permit as the balance. "Left" is computed from the two revealed numbers rather than
+ * read from the chain, because the contract stores no such value; it saturates at zero so a
+ * settlement that has landed but not yet been re-read can never show a negative.
+ */
+export function AppsCard({
+  deployment,
+  sessions,
+  apis,
+  grace,
+  reveal,
+  onChanged,
+}: {
+  deployment: Deployment;
+  sessions: SessionWithId[];
+  apis: ApiWithId[];
+  grace: bigint | undefined;
+  reveal: Reveal;
+  onChanged: () => void;
+}): React.ReactElement {
+  const labels = readLabels();
+  const write = useWriteContract();
+  const [confirming, setConfirming] = useState<bigint | null>(null);
+  const now = BigInt(Math.floor(Date.now() / 1000));
+
+  if (sessions.length === 0) {
+    return (
+      <section className="card">
+        <h2>Your apps</h2>
+        <p className="dim">No apps yet. Approve one below and it appears here.</p>
+      </section>
+    );
+  }
+
+  return (
+    <section className="card">
+      <h2>Your apps</h2>
+      <ul className="app-rows">
+        {sessions.map((session) => {
+          const api = apis.find((entry) => entry.apiId === session.apiId);
+          // Without GRACE the settling window is unknown, so the row says live or closed and
+          // offers no button rather than guessing a deadline.
+          const status = grace === undefined ? undefined : sessionStatus(session, now, grace);
+          const setAside = reveal.values[session.setAside];
+          const spent = reveal.values[session.spent];
+          const left = setAside !== undefined && spent !== undefined ? saturatingSub(setAside, spent) : undefined;
+
+          return (
+            <li key={session.sessionId.toString(10)} className="app-row">
+              <div className="row-head">
+                <strong>{labels[session.sessionId.toString(10)] ?? `Session ${session.sessionId.toString(10)}`}</strong>
+                <span className="dim small">{api?.name ?? `API ${session.apiId.toString(10)}`}</span>
+              </div>
+
+              <p className="dim small">
+                Key {shortAddress(session.sessionKey)}.{" "}
+                {/* Past tense once the time has passed: "Expires" beside a date three hours ago
+                    reads as a session that is still running. */}
+                {session.expiresAt > now ? "Expires" : "Expired"} {formatTimestamp(session.expiresAt)}.
+              </p>
+
+              <dl className="figures">
+                <div>
+                  <dt>Set aside</dt>
+                  <dd>
+                    {reveal.unlocked ? (
+                      <EncryptedAmount value={setAside} decimals={TOKEN_DECIMALS} unreadable />
+                    ) : (
+                      <HiddenValue />
+                    )}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Spent</dt>
+                  <dd>
+                    {reveal.unlocked ? (
+                      <EncryptedAmount value={spent} decimals={TOKEN_DECIMALS} unreadable />
+                    ) : (
+                      <HiddenValue />
+                    )}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Left</dt>
+                  <dd>
+                    {reveal.unlocked ? (
+                      <EncryptedAmount value={left} decimals={TOKEN_DECIMALS} unreadable />
+                    ) : (
+                      <HiddenValue />
+                    )}
+                  </dd>
+                </div>
+              </dl>
+
+              <p className="status">
+                {status === undefined
+                  ? session.closed
+                    ? "Returned to your balance"
+                    : "Active"
+                  : statusLabel(status, (at) => `${formatTimestamp(at)} (${timeUntil(new Date(Number(at) * 1000))})`)}
+              </p>
+
+              {status?.kind === "live" &&
+                (confirming === session.sessionId ? (
+                  <div className="confirm">
+                    <p className="small">
+                      Revoking stops the app immediately. What is left comes back to your balance once the seller&apos;s
+                      settlement window has passed.
+                    </p>
+                    <button
+                      type="button"
+                      className="danger"
+                      onClick={() => {
+                        setConfirming(null);
+                        write.writeContract(
+                          {
+                            address: deployment.vault,
+                            abi: VAULT_ABI,
+                            functionName: "revokeSession",
+                            args: [session.sessionId],
+                          },
+                          { onSuccess: onChanged },
+                        );
+                      }}
+                    >
+                      Revoke it
+                    </button>
+                    <button type="button" className="ghost" onClick={() => setConfirming(null)}>
+                      Keep it
+                    </button>
+                  </div>
+                ) : (
+                  <button type="button" className="ghost" onClick={() => setConfirming(session.sessionId)}>
+                    Revoke
+                  </button>
+                ))}
+
+              {status?.kind === "closeable" && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    write.writeContract(
+                      {
+                        address: deployment.vault,
+                        abi: VAULT_ABI,
+                        functionName: "closeSession",
+                        args: [session.sessionId],
+                      },
+                      { onSuccess: onChanged },
+                    )
+                  }
+                >
+                  Return to balance
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+
+      <TxState
+        explorer={deployment.explorer}
+        hash={write.data}
+        pending={write.isPending}
+        error={write.error}
+        done="Done"
+      />
+    </section>
+  );
+}
+
+/**
+ * `setAside - spent`, floored at zero.
+ *
+ * The chain's own arithmetic saturates for the same reason: an encrypted subtraction that went
+ * below zero would wrap to an enormous number, and here a negative would read as a buyer owing
+ * money they do not owe.
+ */
+export function saturatingSub(setAside: bigint, spent: bigint): bigint {
+  return spent >= setAside ? 0n : setAside - spent;
+}
