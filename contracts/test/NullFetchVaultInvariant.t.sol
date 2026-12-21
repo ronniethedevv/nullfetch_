@@ -36,6 +36,7 @@ contract VaultHandler is Test {
     uint256 public payouts;
     uint256 public opened;
     uint256 public charged;
+    uint256 public closed;
     uint256 public skipped;
     uint256 public openedWithBudget;
     uint256 public settleAttempts;
@@ -89,7 +90,11 @@ contract VaultHandler is Test {
     function openSession(uint256 who, uint256 api, uint256 key, uint64 cap, uint64 duration) external {
         address buyer = _buyer(who);
         cap = uint64(bound(cap, 1, 5_000_000));
-        duration = uint64(bound(duration, vault.MIN_DURATION(), 7 days));
+        // Just above the floor, not up to 30 days. `passTime` steps 90 minutes at most, so a run of
+        // 64 calls moves the clock a few hours; with longer sessions `end + GRACE` was never
+        // reached and nothing was ever closed, which left `invariant_closedSessionsHoldNothing`
+        // vacuous in 5 runs out of 6 and the refund path in `closeSession` barely fuzzed.
+        duration = uint64(bound(duration, vault.MIN_DURATION(), vault.MIN_DURATION() + 1 hours));
         address sessionKey = address(uint160(0xA11CE000 + (key % 8)));
 
         // Fund the buyer first when their balance will not cover the cap. A session opened against an
@@ -168,7 +173,27 @@ contract VaultHandler is Test {
     function closeSession(uint256 session) external {
         if (vault.sessionCount() == 0) return;
         uint256 sessionId = bound(session, 1, vault.sessionCount());
-        try vault.closeSession(sessionId) {} catch {}
+        try vault.closeSession(sessionId) {
+            closed++;
+        } catch {}
+    }
+
+    /// Waits out the chosen session's own window and closes it. Without this the refund path was
+    /// reached about once a run: `passTime` steps 90 minutes, a session lives at least two hours and
+    /// the grace is another two, so a sequence had to spend most of its calls on the clock to close
+    /// anything. The jump is bounded by that session's window, a few hours, so it does not push the
+    /// other sessions out of settling range the way an unbounded warp did.
+    function closeAfterTheWindow(uint256 session) external {
+        if (vault.sessionCount() == 0) return;
+        uint256 sessionId = bound(session, 1, vault.sessionCount());
+        if (vault.getSession(sessionId).closed) return;
+
+        uint256 openUntil = uint256(vault.sessionEnd(sessionId)) + vault.GRACE();
+        if (block.timestamp <= openUntil) vm.warp(openUntil + 1);
+
+        try vault.closeSession(sessionId) {
+            closed++;
+        } catch {}
     }
 
     function withdraw(uint256 who) external {
@@ -349,6 +374,12 @@ contract NullFetchVaultInvariantTest is TestFhevm {
         handler.passTime(90 minutes);
         handler.closeSession(1);
         assertTrue(vault.getSession(1).closed, "closed");
+        assertEq(handler.closed(), 1, "and the handler counted it");
+
+        handler.openSession(0, 0, 1, 1_000_000, 7 days);
+        handler.closeAfterTheWindow(2);
+        assertTrue(vault.getSession(2).closed, "closed out of its own window");
+        assertEq(handler.closed(), 2, "both closes counted");
 
         handler.withdraw(0);
         handler.withdrawRevenue(0);

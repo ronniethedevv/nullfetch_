@@ -20,12 +20,19 @@ cleartext stack that `@fhevm/forge` deploys. Figures are for one transaction eac
 | Operation | HCU | Depth | Share of the binding cap |
 | --- | --- | --- | --- |
 | `deposit` through the ERC-7984 receiver hook | 1,551,128 | 738,000 | 15% of depth |
-| `openSession` | 600,032 | 600,000 | 12% of depth |
+| `openSession` | 819,032 | 600,000 | 12% of depth |
 | `settle`, batch of 12 | 15,631,000 | 2,515,000 | 78% of the transaction cap |
 | `withdraw` | 967,032 | 588,000 | 12% of depth |
 
 The deposit figure covers the token's own transfer as well as the vault's credit, because one
 `confidentialTransferAndCall` does both.
+
+`openSession` rose from 600,032 by one `min`, 219,000 HCU. A session's `spent` counter starts at
+`FHE.min(setAside, FHE.asEuint64(0))` rather than `FHE.asEuint64(0)`, because a trivially encrypted
+zero is one handle shared by every contract on the chain, and anyone already on that handle's
+allow list can read an unsettled session's spending as zero. The `min` derives a zero of this
+session's own. It adds nothing to the depth, because it sits beside the set-aside rather than on
+the longest chain.
 
 ## Batch size
 

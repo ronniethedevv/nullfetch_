@@ -116,6 +116,16 @@ contract NullFetchVaultForkTest is TestFhevm {
 
     // --------------------------------------------------------------- the vault
 
+    /// The reentrancy guard keeps its flag in transient storage, so the vault only works on a chain
+    /// with EIP-1153. `withdraw` runs the guard before it reverts on an empty row, so the revert
+    /// reason being this contract's own error, rather than an invalid opcode, is the proof.
+    function test_transientStorageWorksOnChain() public onChain {
+        NullFetchVault vault = new NullFetchVault(IERC7984(CUSDC));
+
+        vm.expectRevert(abi.encodeWithSelector(NullFetchVault.NothingToWithdraw.selector, address(this)));
+        vault.withdraw();
+    }
+
     /// @dev Registration touches no encrypted value, so it is the one write that means the same
     ///      thing on a real fork as it does on the cleartext stack.
     function test_theVaultDeploysAndRegistersAnApiOnChain() public onChain {

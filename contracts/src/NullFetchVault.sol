@@ -6,13 +6,24 @@ import {ZamaBscConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
 import {IERC7984Receiver} from "@openzeppelin/confidential-contracts/interfaces/IERC7984Receiver.sol";
 import {FHESafeMath} from "@openzeppelin/confidential-contracts/utils/FHESafeMath.sol";
+import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 
 /// @title  NullFetchVault
 /// @notice Confidential prepaid access for APIs and agents. Buyers hold one encrypted balance in a
 ///         confidential stablecoin, approve each app with its own capped set-aside, and sellers settle
 ///         metered usage on chain in encrypted batches that the contract clamps to the set-aside.
 /// @dev    One contract. No proxy, no upgrades, and no owner powers over funds or decryption rights.
-contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
+///
+///         Every state-changing entry point is `nonReentrant`. The confidential token is the only
+///         address this contract calls out to, and it is a third-party wrapper that may override
+///         `_update`, so it is treated as untrusted. Two of its re-entries were real: paying out a
+///         row grants the token a transient ACL right on that exact handle, which the deposit hook
+///         would then accept back and credit to anyone the token named; and `closeSession` is
+///         permissionless, so a refund written mid-payout was overwritten when the payout returned.
+///         The guard uses transient storage (EIP-1153), which the fork smoke test checks is live on
+///         chain 97. The rule is every entry point, not the ones that looked reachable, because
+///         which ones those are changes with every edit.
+contract NullFetchVault is ZamaBscConfig, ReentrancyGuardTransient, IERC7984Receiver {
     // ---------------------------------------------------------------------
     // Types
     // ---------------------------------------------------------------------
@@ -172,6 +183,9 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
     error StillSettleable(uint256 sessionId, uint64 until);
     error NothingToWithdraw(address account);
 
+    /// @notice An encrypted input arrived with no proof. See `_reserve` for why that is refused.
+    error MissingInputProof();
+
     // ---------------------------------------------------------------------
     // Constructor
     // ---------------------------------------------------------------------
@@ -195,6 +209,7 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
     /// @return apiId The new API's identifier, starting at 1.
     function registerApi(string calldata name_, string calldata endpoint_, uint64 pricePerCall, address settler)
         external
+        nonReentrant
         returns (uint256 apiId)
     {
         if (settler == address(0)) revert ZeroAddress();
@@ -220,7 +235,7 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
     ///         Rotating the settler does not move decryption rights on handles already granted, because
     ///         ACL grants cannot be taken back. Call {refreshAcl} per session to grant the new settler.
     ///         `active == false` stops new sessions and must never block settlement, close or withdrawal.
-    function updateApi(uint256 apiId, address settler, uint64 pricePerCall, bool active) external {
+    function updateApi(uint256 apiId, address settler, uint64 pricePerCall, bool active) external nonReentrant {
         Api storage api = _requireApi(apiId);
         if (api.owner != msg.sender) revert NotApiOwner(apiId, msg.sender);
         if (settler == address(0)) revert ZeroAddress();
@@ -240,7 +255,7 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
     ///         and ACL grants cannot be taken back. Grants go only to that API's settler, never to the
     ///         caller, so this function can never widen decryption rights beyond the table in
     ///         docs/02_architecture.md.
-    function refreshAcl(uint256 sessionId) external {
+    function refreshAcl(uint256 sessionId) external nonReentrant {
         Session storage session = _requireSession(sessionId);
         if (session.closed) revert SessionAlreadyClosed(sessionId);
 
@@ -282,6 +297,7 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
     ///         `FHE.allow(transferred, to)` for this vault.
     function onConfidentialTransferReceived(address, address from, euint64 amount, bytes calldata)
         external
+        nonReentrant
         returns (ebool)
     {
         if (msg.sender != address(token)) revert NotToken(msg.sender);
@@ -301,7 +317,7 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
     ///         the requested amount: an ERC-7984 transfer the sender cannot pay moves an encrypted zero
     ///         instead of reverting, so crediting the request would be crediting money that never arrived.
     ///         The token needs a transient grant on the amount, because it runs the arithmetic itself.
-    function deposit(externalEuint64 encryptedAmount, bytes calldata inputProof) external {
+    function deposit(externalEuint64 encryptedAmount, bytes calldata inputProof) external nonReentrant {
         euint64 amount = FHE.fromExternal(encryptedAmount, inputProof);
         FHE.allowTransient(amount, address(token));
         euint64 transferred = token.confidentialTransferFrom(msg.sender, address(this), amount);
@@ -335,7 +351,7 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
         externalEuint64 encryptedCap,
         bytes calldata inputProof,
         uint64 expiresAt
-    ) external returns (uint256 sessionId) {
+    ) external nonReentrant returns (uint256 sessionId) {
         Api storage api = _requireApi(apiId);
         if (!api.active) revert ApiInactive(apiId);
         if (sessionKey == address(0)) revert ZeroAddress();
@@ -378,7 +394,7 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
     ///         expiry and the revocation, so a later one could only ever move `end` forward and hand
     ///         the seller more time to settle. Revoking does not refund: the seller still has GRACE
     ///         to settle what the session already used, and `closeSession` returns the rest after it.
-    function revokeSession(uint256 sessionId) external {
+    function revokeSession(uint256 sessionId) external nonReentrant {
         Session storage session = _requireSession(sessionId);
         if (session.buyer != msg.sender) revert NotBuyer(sessionId, msg.sender);
         if (session.closed) revert SessionAlreadyClosed(sessionId);
@@ -400,7 +416,7 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
     ///
     ///         Idempotent by the `closed` flag, because a second close would refund twice and mint
     ///         balance out of nothing.
-    function closeSession(uint256 sessionId) external {
+    function closeSession(uint256 sessionId) external nonReentrant {
         Session storage session = _requireSession(sessionId);
         if (session.closed) revert SessionAlreadyClosed(sessionId);
 
@@ -450,21 +466,30 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
         uint256[] calldata sessionIds,
         externalEuint64[] calldata cumulative,
         bytes calldata inputProof
-    ) external returns (uint256 batchId) {
+    ) external nonReentrant returns (uint256 batchId) {
         Api storage api = _requireApi(apiId);
         if (msg.sender != api.settler) revert NotSettler(apiId, msg.sender);
 
         if (sessionIds.length == 0) revert EmptyBatch();
         if (sessionIds.length != cumulative.length) revert LengthMismatch(sessionIds.length, cumulative.length);
         if (sessionIds.length > MAX_BATCH) revert BatchTooLarge(sessionIds.length);
+        // See `_reserve`: an empty proof turns `fromExternal` into a bare handle check that a
+        // transient grant passes, so a settler could charge a session with a handle it was lent
+        // rather than a metered total it encrypted.
+        if (inputProof.length == 0) revert MissingInputProof();
 
         euint64 revenue = _revenueOf[api.owner];
         // Tracks whether this owner's revenue chain has a handle of its own yet. Plaintext metadata,
         // not an encrypted value.
         bool hasRevenue = FHE.isInitialized(revenue);
-        bool credited;
+        // Which positions of the batch were charged, so the event can name those ids and not whatever
+        // the caller passed. Registration is permissionless, so without this anyone could emit a
+        // `Settled` naming another seller's sessions for the price of the gas: every one of them
+        // would be skipped here, and the event would still have published their ids. One array and no
+        // counter, because `settle` has no stack left for a second local.
+        bool[] memory charged = new bool[](sessionIds.length);
 
-        uint256 previousId;
+        uint256 previousId = 0;
         for (uint256 i = 0; i < sessionIds.length; i++) {
             if (sessionIds[i] <= previousId) revert BatchNotSorted(i, sessionIds[i]);
             previousId = sessionIds[i];
@@ -485,19 +510,19 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
             // a handle no other accumulator derives, and every later credit descends from it.
             revenue = hasRevenue ? FHE.add(revenue, charge) : FHE.add(charge, uint64(0));
             hasRevenue = true;
-            credited = true;
+            charged[i] = true;
         }
 
         // Nothing eligible means nothing to write. Storing a trivially encrypted zero over an unset
         // revenue would hand this owner's row the globally shared zero handle for no gain.
-        if (credited) {
+        if (_any(charged)) {
             revenue = FHE.allowThis(revenue);
             revenue = FHE.allow(revenue, api.owner);
             _revenueOf[api.owner] = revenue;
         }
 
         batchId = ++_batchCount[apiId];
-        emit Settled(apiId, batchId, sessionIds);
+        emit Settled(apiId, batchId, _chargedIds(sessionIds, charged));
     }
 
     // ---------------------------------------------------------------------
@@ -509,13 +534,13 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
     ///         so nothing this contract exposes can stand between a buyer and their own balance. The
     ///         set-aside of an open session is not in the free balance: `closeSession` returns it, and
     ///         anyone may call that once the window is over.
-    function withdraw() external {
+    function withdraw() external nonReentrant {
         _withdrawFrom(_balanceOf);
     }
 
     /// @notice Sends an API owner their revenue as cUSDC.
     /// @dev    I7, on the same terms as `withdraw`.
-    function withdrawRevenue() external {
+    function withdrawRevenue() external nonReentrant {
         _withdrawFrom(_revenueOf);
     }
 
@@ -629,7 +654,11 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
         returns (euint64 setAside, euint64 spent)
     {
         // fromExternal checks that the proof binds this contract and this caller, which is what makes
-        // an encrypted input safe to use without an isSenderAllowed check.
+        // an encrypted input safe to use without an isSenderAllowed check. That holds only for a
+        // non-empty proof: with an empty one it falls through to an ACL check that a transient grant
+        // satisfies, and hands back `bytes32(0)` as the shared trivial zero with no check at all. So
+        // an empty proof is refused here rather than treated as an encrypted input.
+        if (inputProof.length == 0) revert MissingInputProof();
         euint64 cap = FHE.fromExternal(encryptedCap, inputProof);
 
         euint64 balance = _balanceOf[buyer];
@@ -641,10 +670,16 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
         // because a bare FHE.sub on an encrypted pair wraps and is a review failure here.
         euint64 remaining = FHESafeMath.saturatingSub(balance, setAside);
 
-        // `spent` starts at the globally shared trivially-encrypted zero. That is safe only because
-        // every session starts at zero and that is public, so the handle carries no secret and the
-        // grants on it decide nothing. A balance may never be derived this way, see `_credit`.
-        spent = FHE.asEuint64(0);
+        // `spent` starts at a zero of this session's own. The obvious `FHE.asEuint64(0)` is the one
+        // handle every trivially-encrypted zero on the chain shares, so every session's `spent` was
+        // that handle and every buyer and settler in the deployment was granted on it: the "who can
+        // decrypt" table was false for every session that had not been settled yet, and the handle
+        // itself told a watcher whether a session had ever been charged. The value here is still
+        // zero, but `min` roots the handle in this session's own `setAside`, which no other session
+        // and no other contract can reproduce. Not the scalar `FHE.add(x, uint64(0))` that the
+        // revenue chain uses: a batch that settles one session against an unset revenue row would
+        // derive that same handle and bring back the leak the revenue fix closed.
+        spent = FHE.min(setAside, FHE.asEuint64(0));
 
         remaining = FHE.allowThis(remaining);
         remaining = FHE.allow(remaining, buyer);
@@ -667,11 +702,13 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
     ///      destroy the difference in exactly the case where the holder most needs it, and an
     ///      ERC-7984 transfer the sender cannot cover moves an encrypted zero rather than reverting.
     ///
-    ///      The row is cleared before the transfer and written back after. `confidentialTransfer`
-    ///      runs no receiver hook, but cUSDC is a wrapper that may override `_update`, so this does
-    ///      not depend on that: a call back into either withdrawal finds an unset row and reverts,
-    ///      and the outer frame then writes the correct remainder. A user-defined value type takes no
-    ///      `delete`, so the row is unset by wrapping a zero word, which is what an unset handle is.
+    ///      The row is cleared before the transfer and written back after, so a call back into
+    ///      either withdrawal would find an unset row. That is not what makes this safe: the
+    ///      `nonReentrant` guard on every entry point is, because the row being unset here says
+    ///      nothing about `closeSession`, which credits a refund the frame below then overwrote,
+    ///      or about the deposit hook, which held a transient grant on this very handle. A
+    ///      user-defined value type takes no `delete`, so the row is unset by wrapping a zero
+    ///      word, which is what an unset handle is.
     function _withdrawFrom(mapping(address account => euint64) storage ledger) private {
         euint64 held = ledger[msg.sender];
         if (!FHE.isInitialized(held)) revert NothingToWithdraw(msg.sender);
@@ -688,6 +725,37 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
         ledger[msg.sender] = remaining;
 
         emit Withdrawn(msg.sender);
+    }
+
+    /// @dev Whether any position was charged.
+    function _any(bool[] memory flags) private pure returns (bool) {
+        for (uint256 i = 0; i < flags.length; i++) {
+            if (flags[i]) return true;
+        }
+        return false;
+    }
+
+    /// @dev The ids of `sessionIds` whose position is flagged. Two passes, because Solidity cannot
+    ///      shorten a memory array without assembly and this contract uses none. At `MAX_BATCH` of 12
+    ///      that is cheaper than an event nobody can trust.
+    function _chargedIds(uint256[] calldata sessionIds, bool[] memory charged)
+        private
+        pure
+        returns (uint256[] memory ids)
+    {
+        uint256 count;
+        for (uint256 i = 0; i < sessionIds.length; i++) {
+            if (charged[i]) count++;
+        }
+
+        ids = new uint256[](count);
+        uint256 next;
+        for (uint256 i = 0; i < sessionIds.length; i++) {
+            if (charged[i]) {
+                ids[next] = sessionIds[i];
+                next++;
+            }
+        }
     }
 
     /// @dev Charges one session and returns what was taken, so the caller can fold it into revenue.

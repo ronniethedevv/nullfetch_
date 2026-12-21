@@ -223,6 +223,17 @@ contract NullFetchVaultSettleTest is TestFhevm {
         handles;
     }
 
+    /// The same hole as `openSession`: with no proof a settler could charge a session using a handle
+    /// it was merely lent, such as the session's own set-aside, instead of a total it encrypted.
+    function test_settleRejectsAnEmptyInputProof() public {
+        externalEuint64[] memory handles = new externalEuint64[](1);
+        handles[0] = externalEuint64.wrap(euint64.unwrap(vault.getSession(sessionId).setAside));
+
+        vm.prank(settler);
+        vm.expectRevert(NullFetchVault.MissingInputProof.selector);
+        vault.settle(apiId, _one(sessionId), handles, "");
+    }
+
     function test_settleRejectsMismatchedLengths() public {
         uint64[] memory two = new uint64[](2);
         two[0] = 1_000;
@@ -394,6 +405,45 @@ contract NullFetchVaultSettleTest is TestFhevm {
     }
 
     // --------------------------------------------------------- bookkeeping
+
+    /// The event names what was charged, not what the caller passed. Registration is permissionless,
+    /// so otherwise anyone could publish another seller's session ids for the price of the gas: every
+    /// id would be skipped as not of their API, and the event would carry them all the same.
+    function test_aStrangerCannotNameAnotherSellersSessionsInAnEvent() public {
+        address stranger = makeAddr("stranger");
+        vm.prank(stranger);
+        uint256 theirApi = vault.registerApi("Theirs", "https://theirs.invalid", 1_000, stranger);
+
+        (externalEuint64[] memory handles, bytes memory proof) = _totals(stranger, _amounts(1_000));
+
+        vm.expectEmit(true, true, true, true, address(vault));
+        emit Settled(theirApi, 1, new uint256[](0));
+        vm.prank(stranger);
+        vault.settle(theirApi, _one(sessionId), handles, proof);
+
+        assertEq(plaintextOf(vault.getSession(sessionId).spent), 0, "and nothing was charged");
+    }
+
+    /// A batch that mixes one chargeable session with one id that names nothing: the event names the
+    /// first and not the second, so a reader can tell which ids were actually charged.
+    function test_theSettledEventNamesOnlyTheSessionsItCharged() public {
+        uint256[] memory both = new uint256[](2);
+        both[0] = sessionId;
+        both[1] = sessionId + 1_000; // no such session
+
+        uint64[] memory totals = new uint64[](2);
+        totals[0] = 1_000;
+        totals[1] = 1_000;
+        (externalEuint64[] memory handles, bytes memory proof) = _totals(settler, totals);
+
+        uint256[] memory expected = new uint256[](1);
+        expected[0] = sessionId;
+
+        vm.expectEmit(true, true, true, true, address(vault));
+        emit Settled(apiId, 1, expected);
+        vm.prank(settler);
+        vault.settle(apiId, both, handles, proof);
+    }
 
     function test_settleEmitsTheBatchAndCountsIt() public {
         (externalEuint64[] memory handles, bytes memory proof) = _oneTotal(5_000);

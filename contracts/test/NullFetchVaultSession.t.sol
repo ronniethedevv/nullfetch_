@@ -220,6 +220,23 @@ contract NullFetchVaultSessionTest is TestFhevm {
         vault.openSession(apiId, address(0), cap, proof, _defaultExpiry());
     }
 
+    /// `FHE.fromExternal(h, "")` does not verify a proof: it falls through to an ACL check that a
+    /// transient grant satisfies, and returns the globally shared zero for `bytes32(0)` with no check
+    /// at all. A buyer could set aside their whole balance by passing its own handle, and two buyers
+    /// passing a zero word would share a set-aside and a balance row.
+    function test_openSessionRejectsAnEmptyInputProof() public {
+        _deposit(buyer, 50_000_000);
+        bytes32 balanceHandle = euint64.unwrap(vault.confidentialBalanceOf(buyer));
+
+        vm.prank(buyer);
+        vm.expectRevert(NullFetchVault.MissingInputProof.selector);
+        vault.openSession(apiId, appKey, externalEuint64.wrap(balanceHandle), "", _defaultExpiry());
+
+        vm.prank(buyer);
+        vm.expectRevert(NullFetchVault.MissingInputProof.selector);
+        vault.openSession(apiId, appKey, externalEuint64.wrap(bytes32(0)), "", _defaultExpiry());
+    }
+
     function test_openSessionRejectsAnExpiryBelowMinDuration() public {
         uint64 tooSoon = uint64(block.timestamp) + vault.MIN_DURATION() - 1;
         (externalEuint64 cap, bytes memory proof) = encryptUint64(1, address(vault), buyer);
