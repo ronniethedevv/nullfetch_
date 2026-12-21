@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ECHO_SERVICES, checkSourceAddress, truncate } from "../src/source-check.ts";
+import { ECHO_SERVICES, checkSourceAddress, isKnownNymExit, readEchoAddress, truncate } from "../src/source-check.ts";
 
 function text(value: string, status = 200): Response {
   return new Response(value, { status, headers: { "content-type": "text/plain" } });
@@ -108,5 +108,29 @@ describe("truncation", () => {
     expect(truncate("2001:db8:1234::1")).toBe("2001:db8::/32");
     expect(truncate(undefined)).toBe(undefined);
     expect(truncate("nonsense")).toBe(undefined);
+  });
+});
+
+describe("the pieces the browser console reuses", () => {
+  it("reads one echo service and bounds what it will accept", async () => {
+    const page = "<!doctype html><title>not an address</title>".repeat(4);
+    expect(await readEchoAddress((async () => text("203.0.113.9")) as typeof globalThis.fetch, "https://echo")).toBe(
+      "203.0.113.9",
+    );
+    expect(await readEchoAddress((async () => text(page)) as typeof globalThis.fetch, "https://echo")).toBeUndefined();
+    expect(
+      await readEchoAddress((async () => text("", 500)) as typeof globalThis.fetch, "https://echo"),
+    ).toBeUndefined();
+  });
+
+  it("looks an address up in Nym's exit set on its own", async () => {
+    const fetchFn = (async () => json(EXIT_SET)) as typeof globalThis.fetch;
+    expect(await isKnownNymExit(fetchFn, "198.51.100.7")).toBe(true);
+    expect(await isKnownNymExit(fetchFn, "192.0.2.1")).toBe(false);
+  });
+
+  it("answers unknown when the set could not be read, never false", async () => {
+    const fetchFn = (async () => json({}, 503)) as typeof globalThis.fetch;
+    expect(await isKnownNymExit(fetchFn, "198.51.100.7")).toBe("unknown");
   });
 });

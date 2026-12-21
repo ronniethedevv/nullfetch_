@@ -90,6 +90,14 @@ export function buildRoutingReport(options: BuildReportOptions): RoutingReport {
   if (options.tunnelSetupMs !== undefined) latency.tunnelSetupMs = options.tunnelSetupMs;
   const routedMedian = medianOf(options.routed.map((flow) => flow.ms));
   if (routedMedian !== undefined) latency.routedMedianMs = routedMedian;
+  // The declared direct flows are what a run has to compare routed latency against: there is no
+  // other direct traffic to measure, because a direct call to a routed host is the one thing this
+  // package exists to prevent. With more than one declared flow this is a median of medians, which
+  // is why the per-flow figures stay in `flows`.
+  const directMedian = medianOf(
+    (options.declaredDirect ?? []).flatMap((flow) => (flow.medianMs === undefined ? [] : [flow.medianMs])),
+  );
+  if (directMedian !== undefined) latency.directMedianMs = directMedian;
 
   // A report passes only when every check passed. The source check is the positive half and the
   // bypass check the negative one, and neither alone is the claim.
@@ -135,6 +143,9 @@ export function formatRoutingReport(report: RoutingReport): string {
   }
   if (report.latency.routedMedianMs !== undefined) {
     lines.push(`Routed median ${report.latency.routedMedianMs}ms`);
+  }
+  if (report.latency.directMedianMs !== undefined) {
+    lines.push(`Direct median ${report.latency.directMedianMs}ms`);
   }
   return lines.join("\n");
 }

@@ -141,6 +141,36 @@ describe("the report", () => {
     expect(serialized).toContain("203.0.0.0/16");
   });
 
+  it("summarizes direct latency from the declared flows, which is all there is to compare against", () => {
+    const report = buildRoutingReport({
+      routed: [
+        { destination: "gate.example.com:443", route: "nym", ms: 800, ok: true },
+        { destination: "gate.example.com:443", route: "nym", ms: 1_200, ok: true },
+      ],
+      declaredDirect: [
+        { destination: "api.ipify.org:443", reason: "the direct leg of the source check", calls: 1, medianMs: 120 },
+      ],
+      sourceAddress: PASSING_SOURCE,
+      bypass: PASSING_BYPASS,
+      now: NOW,
+    });
+
+    expect(report.latency.routedMedianMs).toBe(1_000);
+    expect(report.latency.directMedianMs).toBe(120);
+  });
+
+  it("leaves direct latency out when no declared flow was timed", () => {
+    const report = buildRoutingReport({
+      routed: [{ destination: "gate.example.com:443", route: "nym", ms: 900, ok: true }],
+      declaredDirect: [{ destination: "api.ipify.org:443", reason: "the direct leg of the source check", calls: 1 }],
+      sourceAddress: PASSING_SOURCE,
+      bypass: PASSING_BYPASS,
+      now: NOW,
+    });
+
+    expect(report.latency.directMedianMs).toBeUndefined();
+  });
+
   it("prints a table a reader can scan", () => {
     const text = formatRoutingReport(
       buildRoutingReport({

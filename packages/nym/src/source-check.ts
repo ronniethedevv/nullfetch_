@@ -57,7 +57,7 @@ export async function checkSourceAddress(options: SourceCheckOptions): Promise<S
     const check: SourceCheck = {
       service,
       routedSourceDiffersFromDirect: directAddress !== routedAddress,
-      routedSourceIsKnownNymExit: await isKnownExit(direct, routedAddress, options.exitSetUrl ?? EXIT_SET_URL),
+      routedSourceIsKnownNymExit: await isKnownNymExit(direct, routedAddress, options.exitSetUrl ?? EXIT_SET_URL),
     };
     const directShort = truncate(directAddress);
     const routedShort = truncate(routedAddress);
@@ -71,6 +71,18 @@ export async function checkSourceAddress(options: SourceCheckOptions): Promise<S
     routedSourceIsKnownNymExit: "unknown",
     note: "No echo service answered on both paths, so the source address could not be compared.",
   };
+}
+
+/**
+ * One echo service, asked once.
+ *
+ * Exported for the browser console, whose comparison is a direct echo against the seller's own
+ * `/nf/whoami` answer rather than the same echo service on both paths. Reusing this keeps the
+ * answer bounded in the same way in both places: an echo service that answers with a page of HTML
+ * instead of an address would otherwise end up rendered as "your address".
+ */
+export async function readEchoAddress(fetchFn: typeof globalThis.fetch, service: string): Promise<string | undefined> {
+  return echo(fetchFn, service);
 }
 
 async function echo(fetchFn: typeof globalThis.fetch, service: string): Promise<string | undefined> {
@@ -90,10 +102,10 @@ async function echo(fetchFn: typeof globalThis.fetch, service: string): Promise<
  * The endpoint is marked unstable, and the set changes, so a failure is `unknown`. Reporting
  * `false` because a URL moved would turn a working tunnel into a failed check.
  */
-async function isKnownExit(
+export async function isKnownNymExit(
   fetchFn: typeof globalThis.fetch,
   address: string,
-  url: string,
+  url: string = EXIT_SET_URL,
 ): Promise<boolean | "unknown"> {
   try {
     const response = await fetchFn(url, { headers: { accept: "application/json" } });

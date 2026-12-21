@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Agent console — NullFetch</title>
+    <meta
+      name="description"
+      content="Send a signed, paid API call with a session key and no wallet, through the Nym mixnet, and see what address the seller saw."
+    />
+    <link rel="icon" href="data:," />
+    <!--
+      The Content Security Policy for this page is set by the host as a response header, not here.
+      A server-set default-src or script-src overrides a meta tag, and frame-ancestors cannot be
+      carried by a meta tag at all. The policy itself is in src/agent/csp.ts, which the dev server,
+      the preview server and vercel.json all read, so the one that gets tested is the one that ships.
+    -->
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/agent/main.tsx"></script>
+  </body>
+</html>

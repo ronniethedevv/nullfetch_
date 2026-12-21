@@ -1,0 +1,501 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CopyButton } from "../components/Value.tsx";
+import { readDeployment } from "../lib/deployment.ts";
+// Imported file by file rather than through `@nullfetch/nym`: its index re-exports the Node bypass
+// detector, which pulls `node:diagnostics_channel` into the bundle.
+import { createNymFetch } from "../../../../packages/nym/src/fetch.ts";
+import { installLeakGuard } from "../../../../packages/nym/src/guard.ts";
+import { SETUP_TIMEOUT_MS, createTunnel } from "../../../../packages/nym/src/tunnel.ts";
+import type { LeakGuard } from "../../../../packages/nym/src/guard.ts";
+import type { RoutedFlow } from "../../../../packages/nym/src/fetch.ts";
+import type { RoutingReport } from "../../../../packages/nym/src/report.ts";
+import type { Tunnel } from "../../../../packages/nym/src/tunnel.ts";
+import {
+  buildPageReport,
+  classifyRefusals,
+  compareSourceAddress,
+  comparisonSentence,
+  reportVerdict,
+  routingLine,
+  sendTestCall,
+} from "./run.ts";
+import type { CallResult, Route, SourceComparison } from "./run.ts";
+
+/**
+ * The agent console.
+ *
+ * It is a separate page from the dashboards, and not only for the Content Security Policy. It
+ * holds no wallet and no FHE SDK: nothing here needs a signature from a person, because the whole
+ * point is that an agent calls with a session key and no wallet at all. Keeping the providers out
+ * also keeps the policy small, since a wallet connector would need its own origins in
+ * `connect-src`.
+ */
+
+/** BSC testnet. Written here rather than imported from the wagmi config, which would pull wagmi in. */
+const CHAIN_ID = 97;
+
+type TunnelPhase = "idle" | "connecting" | "ready" | "failed";
+
+export function Console(): React.ReactElement {
+  const deployment = readDeployment(CHAIN_ID);
+  const vault = deployment.status === "ready" ? deployment.deployment.vault : undefined;
+
+  const [sellerOrigin, setSellerOrigin] = useState<string>(
+    (import.meta.env.VITE_DEMO_SELLER_ORIGIN as string | undefined) ?? "",
+  );
+  const [session, setSession] = useState("");
+  const [route, setRoute] = useState<Route>("nym");
+
+  const [phase, setPhase] = useState<TunnelPhase>("idle");
+  const [tunnelError, setTunnelError] = useState<string | undefined>(undefined);
+  const [setupMs, setSetupMs] = useState<number | undefined>(undefined);
+  const [remainingMs, setRemainingMs] = useState<number>(SETUP_TIMEOUT_MS);
+
+  const [flows, setFlows] = useState<RoutedFlow[]>([]);
+  const [call, setCall] = useState<CallResult | undefined>(undefined);
+  const [calling, setCalling] = useState(false);
+  const [comparison, setComparison] = useState<SourceComparison | undefined>(undefined);
+  const [comparing, setComparing] = useState(false);
+  const [report, setReport] = useState<RoutingReport | undefined>(undefined);
+
+  const tunnelRef = useRef<Tunnel | undefined>(undefined);
+  const guardRef = useRef<LeakGuard | undefined>(undefined);
+  // Hosts this page was told to try directly, counted per host. The guard records refusals but not
+  // who asked for them, and a refusal nobody asked for is the one that fails the report.
+  const deliberateRef = useRef<Map<string, number>>(new Map());
+
+  const sellerHost = useMemo(() => hostOf(sellerOrigin), [sellerOrigin]);
+
+  /**
+   * The leak guard, reinstalled whenever the seller changes.
+   *
+   * It wraps the page's own `fetch`, so the routed path must not go through it: routed calls use
+   * the tunnel's fetch directly, which the guard never sees.
+   */
+  useEffect(() => {
+    guardRef.current?.release();
+    guardRef.current = undefined;
+    deliberateRef.current = new Map();
+    if (sellerHost === undefined) return;
+    guardRef.current = installLeakGuard(window, { routedHosts: [sellerHost] });
+    return () => {
+      guardRef.current?.release();
+      guardRef.current = undefined;
+    };
+  }, [sellerHost]);
+
+  useEffect(() => {
+    if (phase !== "connecting") return;
+    const started = Date.now();
+    const timer = setInterval(() => {
+      setRemainingMs(Math.max(0, SETUP_TIMEOUT_MS - (Date.now() - started)));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [phase]);
+
+  const connect = useCallback(async (): Promise<void> => {
+    setPhase("connecting");
+    setTunnelError(undefined);
+    setRemainingMs(SETUP_TIMEOUT_MS);
+    // A fresh tunnel each attempt. The old one memoized its own setup, and a retry has to be a
+    // real attempt rather than the first failure handed back again.
+    const tunnel = createTunnel();
+    tunnelRef.current = tunnel;
+    try {
+      await tunnel.ready();
+      setPhase("ready");
+      setSetupMs(tunnel.setupMs());
+    } catch (error) {
+      setPhase("failed");
+      setTunnelError(error instanceof Error ? error.message : "The tunnel did not come up.");
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      void tunnelRef.current?.disconnect();
+    };
+  }, []);
+
+  const routedFetch = useCallback((): typeof globalThis.fetch => {
+    const tunnel = tunnelRef.current;
+    if (tunnel === undefined) {
+      throw new Error("The tunnel has not been started, so nothing was sent.");
+    }
+    return createNymFetch(tunnel, {
+      onFlow: (flow) => setFlows((previous) => [...previous, flow]),
+    });
+  }, []);
+
+  const refusals = useMemo(
+    () => classifyRefusals(guardRef.current?.blocked() ?? [], deliberateRef.current),
+    // The guard is a ref, so this recomputes when something that could have changed it changes.
+    [flows, call, comparison, sellerHost],
+  );
+
+  const onSend = useCallback(async (): Promise<void> => {
+    if (vault === undefined || sellerHost === undefined) return;
+    setCalling(true);
+    setCall(undefined);
+    try {
+      if (route === "direct") {
+        const seen = deliberateRef.current.get(sellerHost) ?? 0;
+        deliberateRef.current.set(sellerHost, seen + 1);
+      }
+      const fetchImpl = route === "nym" ? routedFetch() : window.fetch.bind(window);
+      setCall(await sendTestCall({ session, origin: sellerOrigin, chainId: CHAIN_ID, vault, route, fetchImpl }));
+    } catch (error) {
+      setCall({ ok: false, ms: 0, message: error instanceof Error ? error.message : "The call could not be sent." });
+    } finally {
+      setCalling(false);
+    }
+  }, [vault, sellerHost, route, session, sellerOrigin, routedFetch]);
+
+  const onCompare = useCallback(async (): Promise<void> => {
+    if (sellerHost === undefined) return;
+    setComparing(true);
+    setComparison(undefined);
+    try {
+      setComparison(
+        await compareSourceAddress({
+          directFetch: window.fetch.bind(window),
+          routedFetch: routedFetch(),
+          sellerOrigin,
+        }),
+      );
+    } catch (error) {
+      setComparison({
+        check: {
+          routedSourceDiffersFromDirect: false,
+          routedSourceIsKnownNymExit: "unknown",
+          note: error instanceof Error ? error.message : "The comparison could not be made.",
+        },
+      });
+    } finally {
+      setComparing(false);
+    }
+  }, [sellerHost, sellerOrigin, routedFetch]);
+
+  const onReport = useCallback((): void => {
+    const source = comparison?.check ?? {
+      routedSourceDiffersFromDirect: false,
+      routedSourceIsKnownNymExit: "unknown" as const,
+      note: "The source address was not compared in this page session.",
+    };
+    setReport(
+      buildPageReport({
+        flows,
+        refusals,
+        source,
+        ...(setupMs === undefined ? {} : { tunnelSetupMs: setupMs }),
+        ...(comparison?.directMs === undefined ? {} : { directEchoMs: comparison.directMs }),
+        ...(comparison?.check.service === undefined ? {} : { echoService: comparison.check.service }),
+      }),
+    );
+  }, [comparison, flows, refusals, setupMs]);
+
+  const canSend = session.trim().length > 0 && sellerHost !== undefined && vault !== undefined && !calling;
+
+  return (
+    <>
+      <header className="top">
+        <div className="wrap">
+          <a className="brand" href="/">
+            null<span>fetch</span>
+          </a>
+          <a className="btn" href="/">
+            Back to the app
+          </a>
+        </div>
+      </header>
+      <main className="wrap">
+        <div className="card">
+          <h1>Agent console</h1>
+          <p>
+            An agent calls a paid API with a session key and no wallet. This page does the same thing in front of you:
+            it signs one request, sends it through the Nym mixnet, and then asks the seller what address it saw.
+          </p>
+          <p className="dim small">
+            Nothing on this page is stored. The session string stays in this tab&rsquo;s memory and is gone when you
+            close it. The page&rsquo;s own security policy leaves the seller out, so the only way it can reach the
+            seller is through the mixnet.
+          </p>
+        </div>
+
+        <TunnelCard
+          phase={phase}
+          error={tunnelError}
+          setupMs={setupMs}
+          remainingMs={remainingMs}
+          onConnect={() => void connect()}
+        />
+
+        <div className="card">
+          <h2>The call</h2>
+          <label>
+            Seller origin
+            <input
+              type="url"
+              inputMode="url"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="https://demo.example"
+              value={sellerOrigin}
+              onChange={(event) => setSellerOrigin(event.target.value)}
+            />
+          </label>
+          <p className="dim small">
+            The origin only, with no path. A routed call has to be https on port 443: that is what Nym&rsquo;s exit
+            policy accepts, and plain http would be readable at the exit gateway.
+          </p>
+
+          <label>
+            Session string
+            <input
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="12:0x…"
+              value={session}
+              onChange={(event) => setSession(event.target.value)}
+            />
+          </label>
+          <p className="dim small">
+            The one-time string the buyer dashboard shows when it opens an app. Anyone holding it can spend up to that
+            app&rsquo;s cap.
+          </p>
+
+          <fieldset>
+            <legend>Route</legend>
+            <label className="radio">
+              <input type="radio" name="route" checked={route === "nym"} onChange={() => setRoute("nym")} /> Nym
+            </label>
+            <label className="radio">
+              <input type="radio" name="route" checked={route === "direct"} onChange={() => setRoute("direct")} />{" "}
+              Direct
+            </label>
+          </fieldset>
+          <p className="dim small">
+            Direct is here for the comparison, and it does not work: this page refuses to open a direct connection to
+            the seller, and the browser refuses it as well. Try it and read what comes back.
+          </p>
+
+          <div className="row">
+            <button type="button" className="primary" disabled={!canSend} onClick={() => void onSend()}>
+              {calling ? "Sending" : "Send a test call"}
+            </button>
+          </div>
+          {vault === undefined ? (
+            <p className="notice err">
+              This build has no vault address for chain {CHAIN_ID}, so nothing can be signed.
+            </p>
+          ) : null}
+          <CallCard result={call} pending={calling} />
+        </div>
+
+        <div className="card">
+          <h2>Where the seller thinks you are</h2>
+          <p className="dim small">
+            Your own address comes from an echo service, asked directly. The seller&rsquo;s view comes from its own
+            /nf/whoami, asked through the same route as the calls, so the second address is what the seller says it saw
+            rather than a guess about what it can see.
+          </p>
+          <div className="row">
+            <button
+              type="button"
+              disabled={comparing || phase !== "ready" || sellerHost === undefined}
+              onClick={() => void onCompare()}
+            >
+              {comparing ? "Asking" : "Compare the two"}
+            </button>
+          </div>
+          {phase !== "ready" ? <p className="dim small">The tunnel has to be up first.</p> : null}
+          <ComparisonCard comparison={comparison} />
+        </div>
+
+        <div className="card">
+          <h2>Routing</h2>
+          <p className="mono">{routingLine(flows, refusals)}</p>
+          <dl className="figures">
+            <div>
+              <dt>Tunnel setup</dt>
+              <dd>{msOf(setupMs)}</dd>
+            </div>
+            <div>
+              <dt>Routed median</dt>
+              <dd>{msOf(medianOf(flows.map((flow) => flow.ms)))}</dd>
+            </div>
+            <div>
+              <dt>Direct echo</dt>
+              <dd>{msOf(comparison?.directMs)}</dd>
+            </div>
+          </dl>
+          <div className="row">
+            <button type="button" onClick={onReport}>
+              Build the routing report
+            </button>
+            {report === undefined ? null : <CopyButton text={JSON.stringify(report, null, 2)} label="Copy as JSON" />}
+          </div>
+          {report === undefined ? null : <ReportCard report={report} />}
+        </div>
+      </main>
+    </>
+  );
+}
+
+function TunnelCard(props: {
+  phase: TunnelPhase;
+  error: string | undefined;
+  setupMs: number | undefined;
+  remainingMs: number;
+  onConnect: () => void;
+}): React.ReactElement {
+  const { phase, error, setupMs, remainingMs, onConnect } = props;
+  return (
+    <div className="card">
+      <div className="spread">
+        <h2>Mixnet</h2>
+        <span className={`pill ${phase === "ready" ? "ok" : phase === "failed" ? "err" : "warn"}`}>
+          {phase === "idle" ? "not connected" : phase}
+        </span>
+      </div>
+      {phase === "idle" ? (
+        <>
+          <p>
+            Connecting downloads Nym&rsquo;s client as WebAssembly, around 28 MB, and then builds a route through the
+            mixnet. The first connection takes several seconds.
+          </p>
+          <div className="row">
+            <button type="button" className="primary" onClick={onConnect}>
+              Connect to the mixnet
+            </button>
+          </div>
+        </>
+      ) : null}
+      {phase === "connecting" ? (
+        <p className="dim">
+          Connecting. The first connection takes several seconds. Giving up in {Math.ceil(remainingMs / 1000)}s.
+        </p>
+      ) : null}
+      {phase === "ready" ? (
+        <p className="notice ok">
+          The tunnel is up{setupMs === undefined ? "" : `, after ${(setupMs / 1000).toFixed(1)}s`}. Routed calls leave
+          through it, and nothing falls back to a direct connection.
+        </p>
+      ) : null}
+      {phase === "failed" ? (
+        <>
+          <p className="notice err">{error ?? "The tunnel did not come up."} Nothing was sent.</p>
+          <div className="row">
+            <button type="button" onClick={onConnect}>
+              Try again
+            </button>
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function CallCard({
+  result,
+  pending,
+}: {
+  result: CallResult | undefined;
+  pending: boolean;
+}): React.ReactElement | null {
+  if (pending) return <p className="dim">Signing and sending. A first routed request can take several seconds.</p>;
+  if (result === undefined) return null;
+  if (result.ok) {
+    return (
+      <p className="notice ok">
+        The seller served it in {result.ms} ms
+        {result.blockNumber === undefined ? "" : ` and answered with block ${result.blockNumber.toString(10)}`}.
+      </p>
+    );
+  }
+  return (
+    <p className="notice err">
+      {result.message ?? "The call failed."}
+      {result.code === undefined ? "" : ` (${result.code})`}
+    </p>
+  );
+}
+
+function ComparisonCard({ comparison }: { comparison: SourceComparison | undefined }): React.ReactElement | null {
+  if (comparison === undefined) return null;
+  return (
+    <>
+      <div className="readouts">
+        <Readout label="Your address" value={comparison.yourAddress} />
+        <Readout label="What the seller saw" value={comparison.sellerSaw} />
+      </div>
+      <p className={comparison.check.routedSourceDiffersFromDirect ? "notice ok" : "notice warn"}>
+        {comparisonSentence(comparison.check)}
+      </p>
+      <p className="dim small">
+        The report keeps only the comparison and a truncated form of each address, because it is meant to be shared.
+      </p>
+    </>
+  );
+}
+
+function ReportCard({ report }: { report: RoutingReport }): React.ReactElement {
+  return (
+    <>
+      <p className={report.pass ? "notice ok" : "notice err"}>{reportVerdict(report)}</p>
+      <div className="app-rows">
+        {report.flows.map((flow) => (
+          <div className="app-row" key={`${flow.route}:${flow.destination}`}>
+            <div className="row-head">
+              <span className="mono">{flow.destination}</span>
+              <span className={`pill ${flow.route === "nym" ? "ok" : "warn"}`}>{flow.route}</span>
+            </div>
+            <p className="dim small">
+              {flow.calls} call{flow.calls === 1 ? "" : "s"}
+              {flow.medianMs === undefined ? "" : `, ${flow.medianMs} ms median`}
+              {flow.reason === undefined ? "" : `. ${flow.reason}`}
+            </p>
+          </div>
+        ))}
+      </div>
+      <p className="dim small">
+        Direct connections: {report.bypass.counts.app} in the app, {report.bypass.counts.setup} during setup.
+      </p>
+      <pre className="snippet">{JSON.stringify(report, null, 2)}</pre>
+    </>
+  );
+}
+
+/** One address, long enough to need its own line and to wrap rather than overflow on a phone. */
+function Readout({ label, value }: { label: string; value: string | undefined }): React.ReactElement {
+  return (
+    <div className="readout">
+      <span className="label">{label}</span>
+      <span className="value">{value ?? "not known"}</span>
+    </div>
+  );
+}
+
+function hostOf(origin: string): string | undefined {
+  try {
+    const host = new URL(origin).hostname.toLowerCase();
+    return host.length === 0 ? undefined : host;
+  } catch {
+    return undefined;
+  }
+}
+
+function msOf(value: number | undefined): string {
+  return value === undefined ? "—" : `${value} ms`;
+}
+
+function medianOf(values: readonly number[]): number | undefined {
+  if (values.length === 0) return undefined;
+  const sorted = [...values].sort((left, right) => left - right);
+  const middle = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 1) return sorted[middle];
+  const low = sorted[middle - 1];
+  const high = sorted[middle];
+  return low === undefined || high === undefined ? undefined : Math.round((low + high) / 2);
+}

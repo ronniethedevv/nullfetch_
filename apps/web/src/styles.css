@@ -139,6 +139,15 @@ button.primary,
   color: var(--acc);
 }
 
+/* `button:disabled` and `button.primary` have the same specificity, so without this the accent
+   wins by coming later in the sheet and a disabled primary button reads as the thing to press. */
+button.primary:disabled,
+button.primary:disabled:hover {
+  background: transparent;
+  border-color: var(--line-strong);
+  color: var(--text-faint);
+}
+
 button.quiet {
   background: transparent;
 }
@@ -495,5 +504,35 @@ button.ghost {
 @media (max-width: 419px) {
   .figures {
     grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+/* The agent console. Two addresses side by side on a wide screen and stacked on a phone: an IPv6
+   address is 39 characters, so it needs its own line and has to wrap rather than push the card
+   sideways. */
+.readouts {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+}
+.readout {
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  padding: 10px 12px;
+}
+.readout .label {
+  display: block;
+}
+.readout .value {
+  display: block;
+  margin-top: 4px;
+  font-family: var(--mono);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 720px) {
+  .readouts {
+    grid-template-columns: 1fr 1fr;
+    max-width: 640px;
   }
 }
