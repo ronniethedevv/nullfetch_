@@ -1,0 +1,48 @@
+import { writeFile } from "node:fs/promises";
+import { formatRoutingReport } from "@nullfetch/nym";
+import { runAgent } from "./agent.js";
+import { USAGE, UsageError, parseOptions, readSessionFromStdin } from "./options.js";
+
+/**
+ * The agent, as a command.
+ *
+ * It exits non-zero on a bypass, on a failure, and when no call was served, so a smoke run in CI
+ * fails loudly rather than producing a green tick and a report nobody reads.
+ */
+async function main(): Promise<number> {
+  // Stdin first, so `cat session.txt | agent` works without the string ever being an argument or
+  // sitting in the environment of other processes.
+  const piped = await readSessionFromStdin(process.stdin);
+  const env = piped === undefined ? process.env : { ...process.env, NULLFETCH_SESSION: piped };
+
+  let options;
+  try {
+    options = parseOptions(process.argv.slice(2), env);
+  } catch (error) {
+    if (error instanceof UsageError) {
+      process.stderr.write(`${error.message}\n\n${USAGE}\n`);
+      return 2;
+    }
+    throw error;
+  }
+
+  const result = await runAgent({ options });
+
+  if (result.report !== undefined) {
+    process.stdout.write(`\n${formatRoutingReport(result.report)}\n`);
+    if (options.report !== undefined) {
+      await writeFile(options.report, `${JSON.stringify(result.report, null, 2)}\n`, "utf8");
+      process.stdout.write(`\nreport written to ${options.report}\n`);
+    }
+    if (!result.report.bypass.pass) {
+      process.stderr.write("\na direct connection was made to something undeclared: this run failed\n");
+    }
+  }
+
+  return result.ok ? 0 : 1;
+}
+
+process.exitCode = await main().catch((error: unknown) => {
+  process.stderr.write(`${error instanceof Error ? error.message : "the agent failed"}\n`);
+  return 1;
+});

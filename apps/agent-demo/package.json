@@ -6,7 +6,16 @@
   "main": "./src/index.ts",
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run",
+    "start": "node --experimental-strip-types src/cli.ts"
   },
-  "description": "CLI agent that spends through a session, over Nym by default."
+  "description": "CLI agent that spends through a session, over Nym by default.",
+  "dependencies": {
+    "@nullfetch/client": "*",
+    "@nullfetch/nym": "*",
+    "viem": "2.58.14"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1"
+  }
 }

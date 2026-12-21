@@ -1,0 +1,189 @@
+import { createNullFetchClient, isGateErrorCode } from "@nullfetch/client";
+import type { GateErrorCode } from "@nullfetch/client";
+import {
+  buildRoutingReport,
+  checkSourceAddress,
+  createBypassDetector,
+  createNymFetch,
+  createTunnel,
+} from "@nullfetch/nym";
+import type { BypassDetector, MixDriver, RoutedFlow, RoutingReport, SourceCheck } from "@nullfetch/nym";
+import type { AgentOptions } from "./options.js";
+
+/** Why the run ended. */
+export type StopReason =
+  { kind: "finished" } | { kind: "gate_refused"; code: GateErrorCode } | { kind: "error"; message: string };
+
+export interface AgentResult {
+  callsServed: number;
+  callsAttempted: number;
+  stopped: StopReason;
+  flows: RoutedFlow[];
+  report?: RoutingReport;
+  /** True when the run may be reported as a success: it served calls and leaked nothing. */
+  ok: boolean;
+}
+
+export interface RunOptions {
+  options: AgentOptions;
+  /** Injected in tests, so the suite never opens a tunnel or touches a network. */
+  driver?: MixDriver;
+  directFetch?: typeof globalThis.fetch;
+  detector?: BypassDetector;
+  /** Skips the echo-service comparison, which a unit test has no network for. */
+  sourceCheck?: () => Promise<SourceCheck>;
+  log?: (line: string) => void;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+/**
+ * One agent run.
+ *
+ * The agent calls the seller until its allowance runs out, the buyer revokes the session, or it
+ * has made the number of calls it was asked for. A gate refusal is the expected ending, not a
+ * failure: `allowance_exhausted` is what a prepaid session looks like when it is spent.
+ *
+ * A paid call is never retried. Aborting does not cancel a request already inside the tunnel, so
+ * the gate may have served and metered one the agent never saw an answer to; repeating it would
+ * pay twice for one answer.
+ */
+export async function runAgent(run: RunOptions): Promise<AgentResult> {
+  const { options } = run;
+  const log = run.log ?? ((line: string) => process.stdout.write(`${line}\n`));
+  const sleep = run.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const direct = run.directFetch ?? globalThis.fetch;
+
+  const flows: RoutedFlow[] = [];
+  const routed = options.route === "nym";
+
+  // The detector starts before the tunnel, because tunnel setup is itself part of what it has to
+  // see: those direct connections are expected, and separating them from the app's own is the
+  // whole point of the phase.
+  const detector = routed ? (run.detector ?? createBypassDetector({ declaredDirect: declaredDirect() })) : undefined;
+
+  const tunnel = routed ? createTunnel(run.driver === undefined ? {} : { driver: run.driver }) : undefined;
+
+  try {
+    if (tunnel !== undefined) {
+      log("setting up the mixnet tunnel");
+      await tunnel.ready();
+      log(`tunnel ready in ${tunnel.setupMs() ?? 0}ms`);
+    }
+    detector?.enterAppPhase();
+
+    const fetchFn = tunnel === undefined ? direct : createNymFetch(tunnel, { onFlow: (flow) => flows.push(flow) });
+
+    const client = createNullFetchClient({
+      session: options.session,
+      chainId: options.chainId,
+      vault: options.vault,
+      fetch: fetchFn,
+      routed,
+    });
+
+    log(`session ${client.sessionId} calling ${options.gate}${options.path} over ${options.route}`);
+
+    let served = 0;
+    let attempted = 0;
+    let stopped: StopReason = { kind: "finished" };
+
+    for (let index = 0; index < options.calls; index += 1) {
+      attempted += 1;
+      const body = JSON.stringify({ jsonrpc: "2.0", id: index + 1, method: "eth_blockNumber", params: [] });
+      let response: Response;
+      try {
+        response = await client.fetch(`${options.gate}${options.path}`, { method: "POST", body });
+      } catch (error) {
+        stopped = { kind: "error", message: error instanceof Error ? error.message : "the call failed" };
+        log(`call ${attempted} failed: ${stopped.kind === "error" ? stopped.message : ""}`);
+        break;
+      }
+
+      if (response.ok) {
+        served += 1;
+        log(`call ${attempted}: ${await describe(response)}`);
+      } else {
+        const code = await refusalCode(response);
+        if (code !== undefined) {
+          stopped = { kind: "gate_refused", code };
+          log(`call ${attempted}: the gate refused with ${code}`);
+        } else {
+          stopped = { kind: "error", message: `the seller answered ${response.status}` };
+          log(`call ${attempted}: the seller answered ${response.status}`);
+        }
+        break;
+      }
+
+      if (index + 1 < options.calls && options.delayMs > 0) await sleep(options.delayMs);
+    }
+
+    log(`${served} call(s) served of ${attempted} attempted`);
+
+    const result: AgentResult = {
+      callsServed: served,
+      callsAttempted: attempted,
+      stopped,
+      flows,
+      ok: served > 0 && stopped.kind !== "error",
+    };
+
+    if (routed && detector !== undefined && tunnel !== undefined) {
+      const source =
+        run.sourceCheck !== undefined
+          ? await run.sourceCheck()
+          : await checkSourceAddress({ routedFetch: createNymFetch(tunnel), directFetch: direct });
+
+      const setupMs = tunnel.setupMs();
+      result.report = buildRoutingReport({
+        routed: flows,
+        declaredDirect: declaredDirect().map((flow) => ({ destination: `${flow.host}:443`, reason: flow.reason })),
+        sourceAddress: source,
+        bypass: detector.check(),
+        ...(setupMs === undefined ? {} : { tunnelSetupMs: setupMs }),
+      });
+      // A bypass fails the run whatever else happened: Node cannot stop one in-process, so
+      // failing afterwards is the only enforcement there is.
+      result.ok = result.ok && result.report.pass;
+    }
+
+    return result;
+  } finally {
+    detector?.stop();
+    if (tunnel !== undefined) await tunnel.disconnect().catch(() => undefined);
+  }
+}
+
+/**
+ * The direct connections this run makes on purpose.
+ *
+ * The Zama relayer is the one that matters: `@zama-fhe/sdk` 3.9.2 exposes headers, query, retries
+ * and timeouts for relayer requests but no fetch hook, so encrypted inputs and user decryption go
+ * out directly. It is declared here rather than silently allowed, and it is in the report.
+ */
+function declaredDirect(): Array<{ host: string; reason: string }> {
+  return [
+    {
+      host: "relayer.testnet.zama.cloud",
+      reason: "the Zama SDK 3.9.2 exposes no fetch hook, so relayer calls cannot be routed",
+    },
+  ];
+}
+
+async function describe(response: Response): Promise<string> {
+  try {
+    const payload = (await response.clone().json()) as { result?: unknown };
+    return `${response.status} result ${String(payload.result ?? "")}`;
+  } catch {
+    return String(response.status);
+  }
+}
+
+/** The gate's refusal code, when the body carries one. */
+async function refusalCode(response: Response): Promise<GateErrorCode | undefined> {
+  try {
+    const payload = (await response.clone().json()) as { error?: unknown };
+    return isGateErrorCode(payload.error) ? payload.error : undefined;
+  } catch {
+    return undefined;
+  }
+}
