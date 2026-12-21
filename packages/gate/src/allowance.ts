@@ -51,17 +51,36 @@ export class AllowanceLedger {
   }
 
   /**
-   * What is left to spend, by the gate's own books.
+   * What is left to spend: the set-aside less the greater of what the chain has charged and what
+   * this gate has metered.
    *
-   * `spent` comes from the chain and `unsettled` from this process. They do not overlap: `reported`
-   * is only moved into place after a settlement lands, and it is reconciled against the decrypted
-   * `spent` before any retry.
+   * The two books have to be compared rather than added. `spent` comes from the chain and lags:
+   * `markSettled` runs when a batch is *broadcast*, not when it mines, so from that moment until
+   * the transaction lands, a later poll sees the `Settled` event and the relayer returns a fresh
+   * `spent`, the gate's `reported` is ahead of the chain's `spent` by a whole batch. The earlier
+   * form of this, `spent + unsettled`, ignored `reported` entirely, so in that window it handed the
+   * session its whole allowance back: a caller that hit 402, waited for the public `Settled` event
+   * and called again got a second set-aside's worth of calls, and the contract's clamp meant the
+   * seller was paid for neither. The buyer is never overcharged by it (I2 holds on chain), but the
+   * seller serves up to twice what was paid for, which is the exact failure the reserve-before-
+   * dispatch rule exists to prevent.
+   *
+   * The maximum is taken over `spent` and `reported` only, and `unsettled` is then added on top.
+   * Comparing against `reported + unsettled` instead looks more accurate and is wrong: on a fresh
+   * process `reported` starts at zero while the chain may already have charged a previous run's
+   * usage, so this process's own `unsettled` has to be added to the chain's figure rather than
+   * compared with it. A gate test for exactly that case catches the mistake.
+   *
+   * Where a settlement landed without the gate learning the outcome, `spent` is ahead of `reported`
+   * and this over-counts that batch until `reconcile` runs. That direction refuses calls the buyer
+   * could afford for a few seconds, which is the safe way to be wrong here.
    */
   public remaining(session: SessionRecord): bigint {
     const setAside = session.setAside ?? 0n;
     const spent = session.spent ?? 0n;
-    const unsettled = this.usageOf(session.sessionId).unsettled;
-    const used = spent + unsettled;
+    const usage = this.usageOf(session.sessionId);
+    const settled = spent > usage.reported ? spent : usage.reported;
+    const used = settled + usage.unsettled;
     return used >= setAside ? 0n : setAside - used;
   }
 

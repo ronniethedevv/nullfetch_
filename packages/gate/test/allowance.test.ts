@@ -30,6 +30,37 @@ describe("remaining", () => {
     expect(ledger.remaining(session)).toBe(0n);
     expect(ledger.reserve(session)).toBeNull();
   });
+
+  // The window between a batch going out and the chain confirming it. `markSettled` runs on
+  // broadcast, so `reported` is a whole batch ahead of the decrypted `spent` until a later poll
+  // sees the `Settled` event. Counting only `spent + unsettled` here gave the session its entire
+  // allowance back, and the contract's clamp meant the seller served those calls for nothing.
+  it("counts a settlement that has been sent but not yet confirmed on chain", () => {
+    const ledger = new AllowanceLedger();
+    const session = makeSession({ setAside: 5_000n, spent: 0n, pricePerCall: 1_000n });
+
+    // Five calls served and metered, then the batch goes out.
+    for (let call = 0; call < 5; call += 1) expect(ledger.reserve(session)).not.toBeNull();
+    expect(ledger.remaining(session)).toBe(0n);
+    ledger.markSettled(session.sessionId, ledger.cumulative(session.sessionId));
+
+    // `spent` is still the pre-settlement value, because the transaction has not mined.
+    expect(ledger.remaining(session)).toBe(0n);
+    expect(ledger.callsLeft(session)).toBe(0n);
+    expect(ledger.reserve(session)).toBeNull();
+  });
+
+  // A fresh process meets a session the chain has already charged: `reported` starts at zero, so
+  // this process's own metering has to be added to the chain's figure, not compared with it.
+  it("adds this process's metering on top of what the chain already charged", () => {
+    const ledger = new AllowanceLedger();
+    const session = makeSession({ setAside: 10_000n, spent: 9_000n, pricePerCall: 1_000n });
+
+    expect(ledger.remaining(session)).toBe(1_000n);
+    expect(ledger.reserve(session)).not.toBeNull();
+    expect(ledger.remaining(session)).toBe(0n);
+    expect(ledger.reserve(session)).toBeNull();
+  });
 });
 
 describe("reservations", () => {
