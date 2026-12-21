@@ -6,6 +6,8 @@ import { TopUpCard } from "./buyer/TopUpCard.tsx";
 import { ApproveCard } from "./buyer/ApproveCard.tsx";
 import { AppsCard } from "./buyer/AppsCard.tsx";
 import { WithdrawCard } from "./buyer/WithdrawCard.tsx";
+import { RoutingCard } from "./buyer/RoutingCard.tsx";
+import { ReadNotice } from "../components/ReadNotice.tsx";
 import { readDeployment } from "../lib/deployment.ts";
 import { CHAIN } from "../config/wagmi.ts";
 import type { Hex } from "viem";
@@ -24,8 +26,10 @@ export function BuyerScreen(): React.ReactElement {
 
   const grace = useGrace(deployment?.vault);
   const balanceHandle = useConfidentialBalanceHandle(deployment?.vault, address);
-  const { apis } = useApis(deployment?.vault);
-  const { sessions, refetch } = useBuyerSessions(deployment?.vault, address);
+  const { apis, error: apisError } = useApis(deployment?.vault);
+  const { sessions, refetch, error: sessionsError } = useBuyerSessions(deployment?.vault, address);
+  // One flag for the screen: which of the two reads failed changes nothing a buyer can act on.
+  const readFailed = apisError !== null || sessionsError !== null;
 
   const handles: Hex[] = [];
   if (balanceHandle !== undefined) handles.push(balanceHandle);
@@ -47,6 +51,7 @@ export function BuyerScreen(): React.ReactElement {
 
   return (
     <>
+      <ReadNotice failed={readFailed} />
       <BalanceCard handle={balanceHandle} reveal={reveal} />
       <AppsCard
         deployment={deployment}
@@ -55,10 +60,12 @@ export function BuyerScreen(): React.ReactElement {
         grace={grace}
         reveal={reveal}
         onChanged={refetch}
+        readFailed={readFailed}
       />
-      <ApproveCard deployment={deployment} account={address} apis={apis} onOpened={refetch} />
+      <ApproveCard deployment={deployment} account={address} apis={apis} onOpened={refetch} readFailed={readFailed} />
       <TopUpCard deployment={deployment} account={address} />
       <WithdrawCard deployment={deployment} />
+      <RoutingCard />
     </>
   );
 }

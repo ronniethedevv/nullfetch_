@@ -81,8 +81,9 @@ export function Privacy() {
       <div className="card">
         <h2>The network</h2>
         <p>
-          Agents and the <a href="/agent.html">agent console</a> send their calls through the Nym mixnet. That is a
-          separate layer from the encryption above, and it covers a different thing.
+          Agents and the <a href="/agent.html">agent console</a> send their calls through the Nym mixnet, and the buyer
+          app can send its chain reads the same way with the private routing switch. That is a separate layer from the
+          encryption above, and it covers a different thing.
         </p>
         {NETWORK.map((part) => (
           <section key={part.title} className="part">

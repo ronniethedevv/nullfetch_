@@ -26,6 +26,7 @@ export function AppsCard({
   grace,
   reveal,
   onChanged,
+  readFailed,
 }: {
   deployment: Deployment;
   sessions: SessionWithId[];
@@ -33,6 +34,8 @@ export function AppsCard({
   grace: bigint | undefined;
   reveal: Reveal;
   onChanged: () => void;
+  /** The read failed, so an empty list means nothing. */
+  readFailed: boolean;
 }): React.ReactElement {
   const labels = readLabels();
   const write = useWriteContract();
@@ -43,7 +46,11 @@ export function AppsCard({
     return (
       <section className="card">
         <h2>Your apps</h2>
-        <p className="dim">No apps yet. Approve one below and it appears here.</p>
+        <p className="dim">
+          {readFailed
+            ? "Your apps could not be read just now, so this list is unknown rather than empty."
+            : "No apps yet. Approve one below and it appears here."}
+        </p>
       </section>
     );
   }

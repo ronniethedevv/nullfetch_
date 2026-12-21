@@ -28,11 +28,14 @@ export function ApproveCard({
   account,
   apis,
   onOpened,
+  readFailed,
 }: {
   deployment: Deployment;
   account: Address;
   apis: ApiWithId[];
   onOpened: () => void;
+  /** The read failed, so an empty picker means nothing. */
+  readFailed: boolean;
 }): React.ReactElement {
   const [apiId, setApiId] = useState<string>("");
   const [label, setLabel] = useState("");
@@ -128,6 +131,14 @@ export function ApproveCard({
           ))}
         </select>
       </label>
+
+      {apis.length === 0 ? (
+        <p className="dim small">
+          {readFailed
+            ? "The list of APIs could not be read just now, so the picker is empty for want of an answer rather than for want of listings."
+            : "No APIs are registered on this deployment yet."}
+        </p>
+      ) : null}
 
       {chosen !== undefined && (
         <div className="api-detail">

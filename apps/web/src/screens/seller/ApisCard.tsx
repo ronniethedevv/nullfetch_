@@ -28,6 +28,7 @@ export function ApisCard({
   revenueHandle,
   reveal,
   onChanged,
+  readFailed,
 }: {
   deployment: Deployment;
   apis: ApiWithId[];
@@ -36,6 +37,8 @@ export function ApisCard({
   revenueHandle: Hex | undefined;
   reveal: Reveal;
   onChanged: () => void;
+  /** The read failed, so an empty list means nothing. */
+  readFailed: boolean;
 }): React.ReactElement {
   const write = useWriteContract();
   const now = BigInt(Math.floor(Date.now() / 1000));
@@ -79,7 +82,11 @@ export function ApisCard({
       </div>
 
       {apis.length === 0 ? (
-        <p className="dim">No listings yet. Register one below and it appears here.</p>
+        <p className="dim">
+          {readFailed
+            ? "Your listings could not be read just now, so this list is unknown rather than empty."
+            : "No listings yet. Register one below and it appears here."}
+        </p>
       ) : (
         <ul className="app-rows">
           {apis.map((api) => {

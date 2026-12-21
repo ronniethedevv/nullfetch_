@@ -396,10 +396,15 @@ nav.tabs a[aria-current="page"] {
 }
 
 /* A plain notice is an aside and stays dim. One that carries a state is the thing the reader came
-   for, so it gets full-strength text: dim grey on a tint reads as something already dealt with. */
+   for, so it gets full-strength text: dim grey on a tint reads as something already dealt with.
+   The paragraph rule has to be named too, or `p` wins on the element and the colour set here only
+   ever reaches a notice whose text is bare. */
 .notice.ok,
 .notice.warn,
-.notice.err {
+.notice.err,
+.notice.ok > p,
+.notice.warn > p,
+.notice.err > p {
   color: var(--text);
 }
 
@@ -830,4 +835,40 @@ button.ghost {
   .vis tbody td {
     margin-top: var(--s1);
   }
+}
+
+/* The private routing switch. A real checkbox with `role="switch"`, not a div shaped like one: the
+   browser's own control keeps the keyboard, the screen reader and the platform's focus ring, and
+   the shape is worth less than any of those. It follows `label.radio`, which has the same job. */
+label.switch {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  min-height: 44px;
+  margin: var(--s4) 0 var(--s2);
+  color: var(--text);
+  font-size: inherit;
+  cursor: pointer;
+}
+label.switch input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--acc);
+}
+label.switch:has(input:disabled) {
+  color: var(--text-faint);
+  cursor: not-allowed;
+}
+
+/* A notice that offers a way out puts the button under its text rather than beside it, so the
+   sentence explaining the failure is read before the button that acts on it. */
+.notice button {
+  margin-top: var(--s2);
+}
+.notice p:last-of-type {
+  margin-bottom: 0;
 }

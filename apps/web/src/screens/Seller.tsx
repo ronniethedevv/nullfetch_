@@ -8,6 +8,7 @@ import {
   useMaxTextBytes,
 } from "../hooks/useVaultReads.ts";
 import { useReveal } from "../hooks/useReveal.ts";
+import { ReadNotice } from "../components/ReadNotice.tsx";
 import { ApisCard } from "./seller/ApisCard.tsx";
 import { RegisterCard } from "./seller/RegisterCard.tsx";
 import { GateCard } from "./seller/GateCard.tsx";
@@ -35,8 +36,9 @@ export function SellerScreen(): React.ReactElement {
   const grace = useGrace(deployment?.vault);
   const maxTextBytes = useMaxTextBytes(deployment?.vault);
   const revenueHandle = useConfidentialRevenueHandle(deployment?.vault, address);
-  const { apis, refetch: refetchApis } = useApis(deployment?.vault);
-  const { sessions, refetch: refetchSessions } = useAllSessions(deployment?.vault);
+  const { apis, refetch: refetchApis, error: apisError } = useApis(deployment?.vault);
+  const { sessions, refetch: refetchSessions, error: sessionsError } = useAllSessions(deployment?.vault);
+  const readFailed = apisError !== null || sessionsError !== null;
 
   const handles: Hex[] = revenueHandle === undefined ? [] : [revenueHandle];
   const reveal = useReveal(deployment?.vault, handles);
@@ -62,6 +64,7 @@ export function SellerScreen(): React.ReactElement {
 
   return (
     <>
+      <ReadNotice failed={readFailed} />
       <ApisCard
         deployment={deployment}
         apis={mine}
@@ -70,6 +73,7 @@ export function SellerScreen(): React.ReactElement {
         revenueHandle={revenueHandle}
         reveal={reveal}
         onChanged={refetch}
+        readFailed={readFailed}
       />
       <RegisterCard
         deployment={deployment}
