@@ -8,6 +8,15 @@ solc_version = "0.8.27"
 evm_version = "cancun"
 allow_paths = ["../node_modules"]
 
+# A confidential call costs far more than an ordinary one, so the default 256 x 500 would take hours.
+# 64 x 64 is about four thousand actions per invariant, which is enough to shake out accounting bugs
+# in a few minutes. Reverts are expected: a handler action that the contract correctly refuses, such
+# as a key already in use, is part of the exploration.
+[invariant]
+runs = 64
+depth = 64
+fail_on_revert = false
+
 [fmt]
 line_length = 120
 

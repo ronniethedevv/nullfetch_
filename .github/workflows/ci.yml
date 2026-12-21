@@ -23,7 +23,11 @@ jobs:
       # Through scripts/forge.mjs, which forwards Foundry's exit code. The
       # @foundry-rs/forge npm shim does not, so a failing build or test reports success.
       - run: npm run build:contracts
+      # Includes the invariant suite. The BSC testnet fork smoke test skips itself unless the
+      # secret is set, so CI stays deterministic until an RPC provider URL is configured.
       - run: npm run test:contracts
+        env:
+          BNB_SMART_CHAIN_TESTNET_RPC_URL: ${{ secrets.BNB_SMART_CHAIN_TESTNET_RPC_URL }}
       # The scanners are gates, so they are tested before they are trusted.
       - run: npm run test:scanners
       - run: npm run scan:abi
