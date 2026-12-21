@@ -1,0 +1,288 @@
+/*
+ * NullFetch v1's look, carried over so the product reads as one brand: one accent, flat hairline
+ * borders, no glow, no gradients, corners of 0 to 2px. Mono for numbers, addresses, keys and
+ * code; sans for prose.
+ */
+:root {
+  --bg: #0a0a0b;
+  --surface-1: #0f0f11;
+  --surface-2: #141417;
+  --surface-3: #1a1a1e;
+  --line: #1f1f24;
+  --line-strong: #2c2c33;
+  --text: #e8e8ec;
+  --text-dim: #8a8a93;
+  --text-faint: #4a4a52;
+  --acc: #b8ff5c;
+  --acc-dim: #6d9c2f;
+  --acc-faint: rgba(184, 255, 92, 0.08);
+  --acc-pale: rgba(184, 255, 92, 0.18);
+  --ok: #b8ff5c;
+  --warn: #ffc857;
+  --err: #ff5a5f;
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --sans: "Inter", system-ui, sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.55 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Mobile first: everything has to work at 360px. Judges mostly use a desktop, so the content
+   stops at 960px rather than stretching across a wide screen. */
+.wrap {
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 0 16px 48px;
+}
+
+h1,
+h2,
+h3 {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin: 0 0 8px;
+}
+
+h1 {
+  font-size: 20px;
+}
+
+h2 {
+  font-size: 16px;
+}
+
+h3 {
+  font-size: 14px;
+}
+
+p {
+  margin: 0 0 12px;
+  color: var(--text-dim);
+}
+
+a {
+  color: var(--acc);
+  text-decoration: none;
+  border-bottom: 1px solid var(--acc-pale);
+}
+
+a.btn,
+a.brand {
+  border-bottom: 0;
+}
+
+a:hover {
+  border-bottom-color: var(--acc);
+}
+
+code,
+.mono,
+.num,
+.addr {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* v1's focus ring: a 1px lime outline, always visible. A keyboard user has to be able to see
+   where they are, and on a phone a tap target is never under 44px. */
+:focus-visible {
+  outline: 1px solid var(--acc);
+  outline-offset: 2px;
+}
+
+button,
+.btn {
+  /* inline-flex, so a link styled as a button centres its label the way a real button does. */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: 500 14px/1 var(--sans);
+  cursor: pointer;
+}
+
+button:hover:not(:disabled),
+.btn:hover {
+  border-color: var(--acc-dim);
+}
+
+button:disabled {
+  color: var(--text-faint);
+  cursor: not-allowed;
+}
+
+button.primary,
+.btn.primary {
+  background: var(--acc-faint);
+  border-color: var(--acc-dim);
+  color: var(--acc);
+}
+
+button.quiet {
+  background: transparent;
+}
+
+.card {
+  background: var(--surface-1);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  padding: 16px;
+  margin: 0 0 16px;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.spread {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.label {
+  color: var(--text-dim);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.dim {
+  color: var(--text-dim);
+}
+
+.faint {
+  color: var(--text-faint);
+}
+
+/* An encrypted value shows as a dimmed placeholder until it is revealed. Never a fake number. */
+.hidden-value {
+  font-family: var(--mono);
+  color: var(--text-faint);
+  letter-spacing: 0.1em;
+}
+
+.pill {
+  display: inline-block;
+  padding: 2px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.pill.ok {
+  color: var(--ok);
+  border-color: var(--acc-dim);
+}
+
+.pill.warn {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+
+.pill.err {
+  color: var(--err);
+  border-color: var(--err);
+}
+
+.notice {
+  border: 1px solid var(--line-strong);
+  border-left-width: 2px;
+  border-radius: 2px;
+  padding: 12px;
+  margin: 0 0 16px;
+  color: var(--text-dim);
+}
+
+.notice.warn {
+  border-left-color: var(--warn);
+}
+
+.notice.err {
+  border-left-color: var(--err);
+}
+
+header.top {
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-1);
+}
+
+header.top .wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+.brand {
+  font: 600 15px/1 var(--mono);
+  letter-spacing: -0.02em;
+}
+
+.brand span {
+  color: var(--acc);
+}
+
+/* Wraps rather than scrolls: a tab row cut off at the right edge of a 360px screen reads as a
+   broken page, and the last tab is the one that explains what is private. */
+nav.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 4px;
+  border-bottom: 1px solid var(--line);
+  margin: 0 0 20px;
+}
+
+nav.tabs a {
+  padding: 12px 12px 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--text-dim);
+  white-space: nowrap;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+
+nav.tabs a[aria-current="page"] {
+  color: var(--text);
+  border-bottom-color: var(--acc);
+}
+
+/* A quiet skeleton line, never a spinner over the whole screen. */
+.skeleton {
+  height: 12px;
+  width: 120px;
+  background: var(--surface-3);
+  border-radius: 2px;
+}

@@ -5,7 +5,25 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
   },
-  "description": "Buyer and seller dashboards, agent console, who can see what."
+  "description": "Buyer and seller dashboards, agent console, who can see what.",
+  "dependencies": {
+    "@tanstack/react-query": "5.108.9",
+    "@zama-fhe/react-sdk": "3.9.2",
+    "@zama-fhe/sdk": "3.9.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "viem": "2.58.14",
+    "wagmi": "3.7.12"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "vite": "8.4.4"
+  }
 }
