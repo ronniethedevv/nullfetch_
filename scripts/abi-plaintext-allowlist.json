@@ -1,3 +1,36 @@
 {
-  "_comment": "I5 allowlist. Each key is an integer in the public ABI that a human has approved, with the reason. Keys look like Contract.function:name.input[0]. Anything not listed here fails the build, and a key that no longer matches anything also fails, so this file cannot rot. Per docs/02_architecture.md the per-call price is the only public money value."
+  "_comment": "I5 allowlist. Each key is an integer in the public ABI that a human has approved, with the reason. Keys look like src/File.sol:Contract.function:name.input[0]. Anything not listed here fails the build, and a key that no longer matches anything also fails, so this file cannot rot. Per docs/02_architecture.md the per-call price is the only public money value; everything else below is an identifier, a duration, a timestamp or a count.",
+
+  "_pricePerCall": "The one public money value, by design. It has to be public: buyers compare prices before opening a session, and the gate answers 402 by comparing the remaining allowance against it.",
+  "src/NullFetchVault.sol:NullFetchVault.function:registerApi.input[2]": "pricePerCall, the one public money value",
+  "src/NullFetchVault.sol:NullFetchVault.function:updateApi.input[2]": "pricePerCall, the one public money value",
+  "src/NullFetchVault.sol:NullFetchVault.function:getApi.output[0].output[2]": "pricePerCall inside the Api struct, the one public money value",
+  "src/NullFetchVault.sol:NullFetchVault.event:ApiRegistered.input[3]": "pricePerCall, the one public money value",
+  "src/NullFetchVault.sol:NullFetchVault.event:ApiUpdated.input[2]": "pricePerCall, the one public money value",
+
+  "_identifiers": "API and session IDs are public: docs/01_project_overview.md lists which buyer opened a session with which API as public, and the gate resolves a signed request by session ID.",
+  "src/NullFetchVault.sol:NullFetchVault.function:registerApi.output[0]": "apiId, a public identifier",
+  "src/NullFetchVault.sol:NullFetchVault.function:updateApi.input[0]": "apiId, a public identifier",
+  "src/NullFetchVault.sol:NullFetchVault.function:getApi.input[0]": "apiId, a public identifier",
+  "src/NullFetchVault.sol:NullFetchVault.function:liveSessionOfKey.input[1]": "apiId, a public identifier",
+  "src/NullFetchVault.sol:NullFetchVault.function:liveSessionCount.input[1]": "apiId, a public identifier",
+  "src/NullFetchVault.sol:NullFetchVault.function:refreshAcl.input[0]": "sessionId, a public identifier",
+  "src/NullFetchVault.sol:NullFetchVault.function:liveSessionOfKey.output[0]": "sessionId, a public identifier",
+  "src/NullFetchVault.sol:NullFetchVault.event:ApiRegistered.input[0]": "apiId, a public identifier",
+  "src/NullFetchVault.sol:NullFetchVault.event:ApiUpdated.input[0]": "apiId, a public identifier",
+
+  "_counters": "Counts of public objects. They reveal how many APIs and sessions exist, never an amount.",
+  "src/NullFetchVault.sol:NullFetchVault.function:apiCount.output[0]": "number of registered APIs",
+  "src/NullFetchVault.sol:NullFetchVault.function:sessionCount.output[0]": "number of opened sessions",
+  "src/NullFetchVault.sol:NullFetchVault.function:liveSessionCount.output[0]": "number of a buyer's open sessions on one API",
+
+  "_constants": "Protocol constants. Public so clients can show the right deadlines and limits.",
+  "src/NullFetchVault.sol:NullFetchVault.function:GRACE.output[0]": "settlement window after a session ends, in seconds",
+  "src/NullFetchVault.sol:NullFetchVault.function:MIN_DURATION.output[0]": "shortest session, in seconds",
+  "src/NullFetchVault.sol:NullFetchVault.function:MAX_DURATION.output[0]": "longest session, in seconds",
+  "src/NullFetchVault.sol:NullFetchVault.function:MAX_LIVE_SESSIONS.output[0]": "open sessions one buyer may hold per API",
+  "src/NullFetchVault.sol:NullFetchVault.function:MAX_TEXT_BYTES.output[0]": "longest name and endpoint a registration may carry",
+
+  "_inherited": "From ZamaBscConfig.",
+  "src/NullFetchVault.sol:NullFetchVault.function:confidentialProtocolId.output[0]": "Zama protocol ID, 10001 on BSC testnet"
 }
