@@ -517,6 +517,14 @@ label.radio input {
   border-top: 0;
   padding-top: 0;
 }
+/* A listing's name and endpoint are whatever the registrant typed, registration is permissionless,
+   and the contract allows 256 bytes with no space in them. Without this, one such listing pushes a
+   360px dashboard out to 2761px wide, which is a layout anyone can break for any buyer who has
+   approved an app against it. Measured at 360, not assumed. */
+.row-head,
+.api-detail {
+  overflow-wrap: anywhere;
+}
 .row-head {
   display: flex;
   flex-wrap: wrap;
