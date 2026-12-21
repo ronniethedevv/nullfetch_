@@ -134,6 +134,7 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
     event Settled(uint256 indexed apiId, uint256 indexed batchId, uint256[] sessionIds);
     event SessionRevoked(uint256 indexed sessionId);
     event SessionClosed(uint256 indexed sessionId);
+    event Withdrawn(address indexed account);
     event SessionOpened(
         uint256 indexed sessionId,
         address indexed buyer,
@@ -169,6 +170,7 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
     error NotBuyer(uint256 sessionId, address caller);
     error AlreadyRevoked(uint256 sessionId);
     error StillSettleable(uint256 sessionId, uint64 until);
+    error NothingToWithdraw(address account);
 
     // ---------------------------------------------------------------------
     // Constructor
@@ -499,6 +501,25 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
     }
 
     // ---------------------------------------------------------------------
+    // Withdrawals
+    // ---------------------------------------------------------------------
+
+    /// @notice Sends a buyer their free balance as cUSDC.
+    /// @dev    I7. Takes no arguments, reads no role, and never looks at `active` or at any session,
+    ///         so nothing this contract exposes can stand between a buyer and their own balance. The
+    ///         set-aside of an open session is not in the free balance: `closeSession` returns it, and
+    ///         anyone may call that once the window is over.
+    function withdraw() external {
+        _withdrawFrom(_balanceOf);
+    }
+
+    /// @notice Sends an API owner their revenue as cUSDC.
+    /// @dev    I7, on the same terms as `withdraw`.
+    function withdrawRevenue() external {
+        _withdrawFrom(_revenueOf);
+    }
+
+    // ---------------------------------------------------------------------
     // Views
     // ---------------------------------------------------------------------
 
@@ -636,6 +657,37 @@ contract NullFetchVault is ZamaBscConfig, IERC7984Receiver {
         spent = FHE.allowThis(spent);
         spent = FHE.allow(spent, buyer);
         spent = FHE.allow(spent, settler);
+    }
+
+    /// @dev Pays out everything one ledger holds for the caller. Shared by both withdrawals, so a
+    ///      buyer and a seller are paid on identical terms.
+    ///
+    ///      Subtracts what the token says it moved, not the whole figure. Under I1 the two are equal,
+    ///      so this costs one subtraction; if the vault were ever short, zeroing the row would
+    ///      destroy the difference in exactly the case where the holder most needs it, and an
+    ///      ERC-7984 transfer the sender cannot cover moves an encrypted zero rather than reverting.
+    ///
+    ///      The row is cleared before the transfer and written back after. `confidentialTransfer`
+    ///      runs no receiver hook, but cUSDC is a wrapper that may override `_update`, so this does
+    ///      not depend on that: a call back into either withdrawal finds an unset row and reverts,
+    ///      and the outer frame then writes the correct remainder. A user-defined value type takes no
+    ///      `delete`, so the row is unset by wrapping a zero word, which is what an unset handle is.
+    function _withdrawFrom(mapping(address account => euint64) storage ledger) private {
+        euint64 held = ledger[msg.sender];
+        if (!FHE.isInitialized(held)) revert NothingToWithdraw(msg.sender);
+
+        ledger[msg.sender] = euint64.wrap(bytes32(0));
+
+        // The token needs permission on the handle for the length of its own call, and no longer.
+        FHE.allowTransient(held, address(token));
+        euint64 sent = token.confidentialTransfer(msg.sender, held);
+
+        euint64 remaining = FHESafeMath.saturatingSub(held, sent);
+        remaining = FHE.allowThis(remaining);
+        remaining = FHE.allow(remaining, msg.sender);
+        ledger[msg.sender] = remaining;
+
+        emit Withdrawn(msg.sender);
     }
 
     /// @dev Charges one session and returns what was taken, so the caller can fold it into revenue.

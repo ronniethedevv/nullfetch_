@@ -22,6 +22,7 @@ cleartext stack that `@fhevm/forge` deploys. Figures are for one transaction eac
 | `deposit` through the ERC-7984 receiver hook | 1,551,128 | 738,000 | 15% of depth |
 | `openSession` | 600,032 | 600,000 | 12% of depth |
 | `settle`, batch of 12 | 15,631,000 | 2,515,000 | 78% of the transaction cap |
+| `withdraw` | 967,032 | 588,000 | 12% of depth |
 
 The deposit figure covers the token's own transfer as well as the vault's credit, because one
 `confidentialTransferAndCall` does both.
