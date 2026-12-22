@@ -207,6 +207,10 @@ instantly.
 Zama's access control list and the token's own blocklists sit outside this code and can both stop a
 transfer. That is in the threat model, not in a claim that withdrawals cannot be blocked at all.
 
+This runs on testnet. [docs/mainnet.md](docs/mainnet.md) is what stands between here and BSC mainnet:
+what carries over unchanged, what does not, what an audit should attack first, and why there is
+nothing on BSC mainnet for the vault to hold yet.
+
 ## What it costs
 
 A paid request touches no chain at all: the gate verifies a signature and meters locally. The chain
