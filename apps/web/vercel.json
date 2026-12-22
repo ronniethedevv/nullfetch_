@@ -36,7 +36,7 @@
       ]
     },
     {
-      "source": "/(.*)",
+      "source": "/((?!agent$|agent\\.html$).*)",
       "headers": [
         {
           "key": "content-security-policy",

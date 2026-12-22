@@ -1,7 +1,17 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { pathToRegexp } from "path-to-regexp";
 import { AGENT_PATHS, DEFAULT_ECHO_ORIGINS, NYM_API_ORIGIN, agentCsp, connectHosts } from "../src/agent/csp.ts";
 import { DEFAULT_RPC_URL, SDK_HOSTS, dashboardCsp } from "../src/config/csp.ts";
+
+interface VercelConfig {
+  headers: { source: string; headers: { key: string; value: string }[] }[];
+}
+
+/** The config as Vercel receives it. Read from disk, never rebuilt, or it would prove nothing. */
+function readVercelConfig(): VercelConfig {
+  return JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8")) as VercelConfig;
+}
 
 describe("the agent console's content security policy", () => {
   it("names every directive that does not fall back to connect-src", () => {
@@ -66,17 +76,18 @@ describe("the policy the host actually serves", () => {
   // The header is the only place the policy can live: a server-set default-src overrides a meta
   // tag. That means the string is duplicated in vercel.json, so this test is what keeps the copy
   // that ships equal to the copy the dev server and the tests exercise.
-  const config = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8")) as {
-    headers: { source: string; headers: { key: string; value: string }[] }[];
-  };
+  const config = readVercelConfig();
 
-  // The console's own paths, plus the catch-all that covers the dashboard. Vercel applies the
-  // most specific match, so the console's entries still win on their own paths.
+  // The console's own paths. The catch-all that covers the dashboard is written to exclude them,
+  // rather than relying on Vercel preferring the more specific of two matching rules: see the
+  // overlap test below for why that distinction is not academic.
   const consoleEntries = config.headers.filter((entry) => AGENT_PATHS.includes(entry.source));
 
   it("covers every path the console is served at, and everything else as well", () => {
     expect(consoleEntries.map((entry) => entry.source).sort()).toEqual([...AGENT_PATHS].sort());
-    expect(config.headers.map((entry) => entry.source)).toContain("/(.*)");
+    // A catch-all for everything else must exist. It is no longer the bare `/(.*)`, because that
+    // matched the console's paths too, so this asks what it covers rather than how it is spelled.
+    expect(config.headers.some((entry) => pathToRegexp(entry.source).test("/"))).toBe(true);
   });
 
   it("carries exactly the policy this module builds", () => {
@@ -142,14 +153,57 @@ describe("the dashboard's content security policy", () => {
   });
 
   it("is the policy vercel.json actually serves on every path but the console's", () => {
-    const config = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8")) as {
-      headers: { source: string; headers: { key: string; value: string }[] }[];
-    };
-    const entry = config.headers.find((h) => h.source === "/(.*)");
+    const config = readVercelConfig();
+    const entry = config.headers.find((h) => h.source.startsWith("/((?!agent"));
     expect(entry).toBeDefined();
     const served = entry?.headers.find((h) => h.key === "content-security-policy")?.value;
     expect(served).toBe(policy);
     expect(entry?.headers.map((h) => h.key)).toContain("x-content-type-options");
     expect(entry?.headers.map((h) => h.key)).toContain("referrer-policy");
+  });
+
+  /**
+   * The rules must not overlap, which a reading of the file does not establish.
+   *
+   * The catch-all was `/(.*)`, which also matched `/agent` and `/agent.html`. Whichever way Vercel
+   * resolves two rules setting the same header, the console loses: if the later rule wins it gets
+   * the dashboard policy, which has no `wss:` and none of the Nym hosts, and if both headers are
+   * sent the browser takes the intersection, which is narrower still. Either way the mixnet
+   * connection is refused in production and nowhere else, since the dev server picks one policy per
+   * request and never both.
+   *
+   * So this matches real paths against the compiled sources with path-to-regexp, the library Vercel
+   * compiles `source` with, and asserts every path lands on exactly one rule.
+   */
+  it("gives every path exactly one policy, with no rule overlapping another", () => {
+    const config = readVercelConfig();
+    const compiled = config.headers.map((entry) => ({ source: entry.source, re: pathToRegexp(entry.source) }));
+
+    const cases: { path: string; expect: "agent" | "dashboard" }[] = [
+      { path: "/", expect: "dashboard" },
+      { path: "/index.html", expect: "dashboard" },
+      { path: "/assets/main-abc123.js", expect: "dashboard" },
+      { path: "/favicon.ico", expect: "dashboard" },
+      // Near misses: excluding a prefix rather than these two exact paths would catch these too.
+      { path: "/agents-guide", expect: "dashboard" },
+      { path: "/agent/other", expect: "dashboard" },
+      { path: "/agent", expect: "agent" },
+      { path: "/agent.html", expect: "agent" },
+    ];
+
+    for (const { path, expect: which } of cases) {
+      const matched = compiled.filter((entry) => entry.re.test(path));
+      expect(
+        matched.map((entry) => entry.source),
+        `${path} should match exactly one rule`,
+      ).toHaveLength(1);
+
+      const served = config.headers
+        .find((entry) => entry.source === matched[0]?.source)
+        ?.headers.find((header) => header.key === "content-security-policy")?.value;
+      expect(served, `${path} should get the ${which} policy`).toBe(
+        which === "agent" ? agentCsp({ dev: false }) : policy,
+      );
+    }
   });
 });
