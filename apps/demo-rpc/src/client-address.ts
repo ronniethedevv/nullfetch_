@@ -35,10 +35,16 @@ export function readClientAddress(
   socketAddress: string | undefined,
   options: ClientAddressOptions,
 ): string | undefined {
-  if (options.trustedHeader !== undefined) {
+  // Only behind a proxy, and only the rightmost value. Taking the leftmost let the caller write
+  // the header themselves and dictate the answer, and this answer is half of the browser Routing
+  // Report: a caller who could set it could make an unrouted run report as routed, which is the
+  // one claim in this project that has to be trustworthy. A host that sets this header sets one
+  // value, so more than one means someone else wrote the others.
+  if (options.trustedHeader !== undefined && options.trustedHops > 0) {
     const direct = headers.get(options.trustedHeader);
-    const first = direct?.split(",")[0]?.trim();
-    if (first !== undefined && first.length > 0) return normalize(first);
+    const entries = direct?.split(",").map((entry) => entry.trim()) ?? [];
+    const last = entries.at(-1);
+    if (entries.length === 1 && last !== undefined && last.length > 0) return normalize(last);
   }
 
   if (options.trustedHops <= 0) return socketAddress === undefined ? undefined : normalize(socketAddress);

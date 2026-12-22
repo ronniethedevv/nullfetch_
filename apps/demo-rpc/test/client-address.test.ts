@@ -67,6 +67,30 @@ describe("reading the caller's address", () => {
     expect(found).toBe("198.51.100.7");
   });
 
+  // The caller controls their own headers, so a header they can write is a header they can use to
+  // dictate the answer. This answer is half of the browser Routing Report, and a caller who could
+  // set it could make a run that was never routed report as routed.
+  it("ignores the host's header when no proxy is configured, because then the caller wrote it", () => {
+    const found = readClientAddress(headers({ "cf-connecting-ip": "1.2.3.4" }), "203.0.113.9", {
+      trustedHops: 0,
+      trustedHeader: "cf-connecting-ip",
+    });
+
+    expect(found).toBe("203.0.113.9");
+  });
+
+  // A host that sets this header sets one value. More than one means the caller wrote the rest, and
+  // reading either end of that list is reading something the caller chose.
+  it("refuses the host's header when it carries more than one value", () => {
+    const found = readClientAddress(
+      headers({ "cf-connecting-ip": "1.2.3.4, 198.51.100.7", "x-forwarded-for": "198.51.100.7" }),
+      "10.0.0.1",
+      { trustedHops: 1, trustedHeader: "cf-connecting-ip" },
+    );
+
+    expect(found).toBe("198.51.100.7");
+  });
+
   it("reduces IPv4-mapped and bracketed forms to one spelling", () => {
     expect(readClientAddress(headers({}), "::ffff:203.0.113.9", { trustedHops: 0 })).toBe("203.0.113.9");
     expect(readClientAddress(headers({ "x-forwarded-for": "[2001:db8::1]" }), undefined, { trustedHops: 1 })).toBe(
