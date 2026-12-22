@@ -66,7 +66,7 @@ export function createChainSettler(options: ChainSettlerOptions): BatchSender {
         { timeout },
       );
 
-      return options.walletClient.writeContract({
+      const hash = await options.walletClient.writeContract({
         address: options.vault,
         abi: VAULT_ABI,
         functionName: "settle",
@@ -74,6 +74,21 @@ export function createChainSettler(options: ChainSettlerOptions): BatchSender {
         account,
         chain: options.walletClient.chain ?? null,
       });
+
+      // Wait for the receipt before reporting success. `writeContract` resolves on broadcast, and
+      // the caller marks the batch settled the moment this returns, which means a transaction that
+      // reverted, was dropped or was replaced used to retire the usage anyway: `unsettled` went to
+      // zero, no later batch ever picked those sessions up again, and the buyer's refund at close
+      // handed back money the seller had earned.
+      //
+      // Throwing instead leaves the usage unsettled, so the next batch carries it. Resending is
+      // safe because a settlement is a cumulative total rather than a delta: if the first attempt
+      // lands after all, the second charges the difference, which is zero.
+      const receipt = await options.publicClient.waitForTransactionReceipt({ hash });
+      if (receipt.status !== "success") {
+        throw new GateStartupError(`Settlement ${hash} reverted on chain. The usage stays unsettled.`);
+      }
+      return hash;
     },
   };
 }

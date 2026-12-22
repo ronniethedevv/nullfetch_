@@ -124,10 +124,10 @@ describe("the chain settler", () => {
 });
 
 describe("the poll loop", () => {
-  function fakeGate(refresh: () => Promise<void>): Gate {
+  function fakeGate(refresh: () => Promise<void>, persist: () => Promise<void> = async () => {}): Gate {
     return {
       refresh,
-      persist: async () => {},
+      persist,
       handle: async () => {
         throw new Error("not used");
       },
@@ -151,6 +151,25 @@ describe("the poll loop", () => {
     stop();
 
     expect(errors.length).toBe(1);
+  });
+
+  // The two used to share one try, so an RPC outage stopped the state file being written for the
+  // whole outage rather than just the refresh. A restart during one then lost every call served
+  // since the last good poll, which is usage the seller can never bill for again.
+  it("still writes the state file when the refresh fails, because the two fail for different reasons", async () => {
+    let persists = 0;
+    const gate = fakeGate(
+      async () => {
+        throw new Error("rpc hiccup");
+      },
+      async () => {
+        persists += 1;
+      },
+    );
+
+    const stop = startPolling(gate, { intervalMs: 1, persist: true, onError: () => {} });
+    await vi.waitFor(() => expect(persists).toBeGreaterThanOrEqual(2), { timeout: 1_000 });
+    stop();
   });
 
   it("stops when told to", async () => {

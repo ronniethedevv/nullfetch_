@@ -26,6 +26,13 @@ export function startPolling(gate: Gate, options: PollOptions = {}): () => void 
   const tick = async (): Promise<void> => {
     try {
       await gate.refresh();
+    } catch (error) {
+      options.onError?.(error);
+    }
+    // Its own try, because the two fail for different reasons and only one of them is the chain's.
+    // Sharing one meant an RPC outage stopped the state file being written for the whole outage,
+    // so a restart during one lost every call served since the last good poll.
+    try {
       if (options.persist === true) await gate.persist();
     } catch (error) {
       options.onError?.(error);

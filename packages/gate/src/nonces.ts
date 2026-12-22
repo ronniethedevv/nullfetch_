@@ -47,6 +47,12 @@ export class NonceSet {
    */
   public isInsideBootGuard(ts: number, nowSeconds: number): boolean {
     if (nowSeconds >= this.#startedAt + BOOT_GUARD_SECONDS) return false;
+    // `<`, so a request stamped in the very second of the restart is served. That second is
+    // genuinely ambiguous: with whole-second stamps the gate cannot tell a request signed just
+    // before the restart from one signed just after, and it has to pick which way to be wrong.
+    // `<=` would close a one-second replay window that opens only after a crash which left no
+    // state file, at the price of refusing every legitimate request in the gate's first second of
+    // life, on every restart. The narrow risk is written down in docs/threat-model.md instead.
     return ts < this.#startedAt;
   }
 

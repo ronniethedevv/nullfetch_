@@ -191,18 +191,25 @@ export function createSettlementLoop(options: SettlementOptions): SettlementLoop
   async function runOnce(): Promise<SettlementBatch | null> {
     if (running) return null;
     running = true;
+    // Visible to the catch below, which needs the batch to reconcile it and cannot reach a
+    // variable scoped to the try.
+    let sent: SettlementBatch | undefined;
     try {
-      const nowSeconds = BigInt(now());
-      const batch = selectBatch({
-        gate: options.gate,
-        apiId: options.apiId,
-        graceSeconds: options.graceSeconds,
-        nowSeconds,
-        maxBatch: await maxBatch(),
-      });
-      if (batch === null) return null;
-
       try {
+        // Inside the catch below, not outside it. `maxBatch` is a live contract read on the first
+        // settlement of a process, so a public RPC having a bad minute threw straight through
+        // `runOnce` and out of `tick`, which took the process down with it and killed the loop.
+        const limit = await maxBatch();
+        const batch = selectBatch({
+          gate: options.gate,
+          apiId: options.apiId,
+          graceSeconds: options.graceSeconds,
+          nowSeconds: BigInt(now()),
+          maxBatch: limit,
+        });
+        if (batch === null) return null;
+        sent = batch;
+
         const hash = await options.sender.send(batch);
         for (const [index, sessionId] of batch.sessionIds.entries()) {
           const cumulative = batch.cumulative[index];
@@ -223,7 +230,9 @@ export function createSettlementLoop(options: SettlementOptions): SettlementLoop
         options.onError?.(error);
         // The same cumulative totals go out again next time. If the first attempt landed after
         // all, reconcile moves `reported` up to the chain's `spent` and the resend charges zero.
-        await reconcile(batch);
+        // `sent` is undefined when the failure came before a batch was built, and there is then
+        // nothing to reconcile.
+        if (sent !== undefined) await reconcile(sent);
         return null;
       }
     } finally {
@@ -287,7 +296,14 @@ export function createSettlementLoop(options: SettlementOptions): SettlementLoop
         });
       if (forced) {
         nextIntervalAt = Date.now() + intervalMs;
-        await runOnce();
+        try {
+          await runOnce();
+        } catch (error) {
+          // `runOnce` handles its own failures, so reaching here means something unforeseen. The
+          // loop still has to come back: a settlement window that closes while the process is up
+          // but the loop is dead is revenue nobody can recover.
+          options.onError?.(error);
+        }
       }
     }
 
