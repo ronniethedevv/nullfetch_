@@ -1,8 +1,10 @@
-import { useWriteContract } from "wagmi";
+import { useEffect } from "react";
+import { useWaitForTransactionReceipt, useWriteContract } from "wagmi";
 import { EncryptedAmount, HiddenValue } from "../../components/Value.tsx";
 import { TxState } from "../../components/Tx.tsx";
 import { formatAmount, shortAddress } from "../../lib/format.ts";
 import { TOKEN_DECIMALS } from "../../lib/token.ts";
+import { CHAIN } from "../../config/rpc.ts";
 import { VAULT_ABI, sessionStatus } from "../../lib/vault.ts";
 import { isLinkableEndpoint } from "../../lib/vault.ts";
 import type { ApiWithId, SessionWithId } from "../../hooks/useVaultReads.ts";
@@ -41,6 +43,16 @@ export function ApisCard({
   readFailed: boolean;
 }): React.ReactElement {
   const write = useWriteContract();
+  // The wallet returns a hash on broadcast, so neither the success line nor the refetch may hang
+  // off the send. A refetch at that moment re-reads pre-transaction state, which left "Done" next
+  // to a row that still said the session was live.
+  const receipt = useWaitForTransactionReceipt({ hash: write.data });
+  const settled = receipt.data?.status === "success" ? write.data : undefined;
+  useEffect(() => {
+    if (settled !== undefined) {
+      onChanged();
+    }
+  }, [settled, onChanged]);
   const now = BigInt(Math.floor(Date.now() / 1000));
   const revenue = revenueHandle === undefined ? undefined : reveal.values[revenueHandle];
 
@@ -78,12 +90,14 @@ export function ApisCard({
           <button
             type="button"
             className={reveal.unlocked ? undefined : "ghost"}
-            disabled={write.isPending}
+            disabled={write.isPending || receipt.isLoading}
             onClick={() =>
-              write.writeContract(
-                { address: deployment.vault, abi: VAULT_ABI, functionName: "withdrawRevenue" },
-                { onSuccess: onChanged },
-              )
+              write.writeContract({
+                address: deployment.vault,
+                abi: VAULT_ABI,
+                functionName: "withdrawRevenue",
+                chainId: CHAIN.id,
+              })
             }
           >
             Withdraw revenue
@@ -142,17 +156,15 @@ export function ApisCard({
                 <button
                   type="button"
                   className="ghost"
-                  disabled={write.isPending}
+                  disabled={write.isPending || receipt.isLoading}
                   onClick={() =>
-                    write.writeContract(
-                      {
-                        address: deployment.vault,
-                        abi: VAULT_ABI,
-                        functionName: "updateApi",
-                        args: [api.apiId, api.settler, api.pricePerCall, !api.active],
-                      },
-                      { onSuccess: onChanged },
-                    )
+                    write.writeContract({
+                      address: deployment.vault,
+                      abi: VAULT_ABI,
+                      functionName: "updateApi",
+                      args: [api.apiId, api.settler, api.pricePerCall, !api.active],
+                      chainId: CHAIN.id,
+                    })
                   }
                 >
                   {api.active ? "Pause new sessions" : "Accept new sessions"}
@@ -172,8 +184,9 @@ export function ApisCard({
       <TxState
         explorer={deployment.explorer}
         hash={write.data}
-        pending={write.isPending}
-        error={write.error}
+        pending={write.isPending || receipt.isLoading}
+        error={write.error ?? receipt.error}
+        mined={receipt.data?.status}
         done="Done"
       />
     </section>

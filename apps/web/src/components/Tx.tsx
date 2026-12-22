@@ -16,9 +16,17 @@ export interface TxStateProps {
   error?: Error | null | undefined;
   /** What the transaction was, in plain words, for the success line. */
   done?: string | undefined;
+  /**
+   * Whether the chain has confirmed it.
+   *
+   * A wallet returns a hash on broadcast, not on mine, so a hash alone is not success. Until a
+   * receipt says otherwise this component says the transaction was sent, which is all that is
+   * known. `"reverted"` is shown as a failure: the transaction exists on chain and did nothing.
+   */
+  mined?: "success" | "reverted" | undefined;
 }
 
-export function TxState({ explorer, hash, pending, error, done }: TxStateProps): React.ReactElement | null {
+export function TxState({ explorer, hash, pending, error, done, mined }: TxStateProps): React.ReactElement | null {
   if (error != null) {
     return <p className="notice err">{plainError(error)}</p>;
   }
@@ -26,12 +34,20 @@ export function TxState({ explorer, hash, pending, error, done }: TxStateProps):
     return <p className="dim">Waiting for your wallet, then for the transaction to be mined.</p>;
   }
   if (hash === undefined) return null;
+  const link = (
+    <a href={explorerTx(explorer, hash)} target="_blank" rel="noreferrer noopener">
+      View the transaction
+    </a>
+  );
+  if (mined === "reverted") {
+    return <p className="notice err">The transaction was mined but reverted, so nothing changed. {link}</p>;
+  }
+  if (mined === undefined) {
+    return <p className="dim">Sent, waiting for it to be mined. {link}</p>;
+  }
   return (
     <p className="notice ok">
-      {done ?? "Done"}.{" "}
-      <a href={explorerTx(explorer, hash)} target="_blank" rel="noreferrer noopener">
-        View the transaction
-      </a>
+      {done ?? "Done"}. {link}
     </p>
   );
 }

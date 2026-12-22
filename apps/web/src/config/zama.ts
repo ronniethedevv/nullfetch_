@@ -27,4 +27,14 @@ export const zamaConfig = createZamaConfig({
   wagmiConfig,
   relayers: { [FHE_CHAIN.id]: web() },
   permitTTL: PERMIT_TTL_DAYS,
+  // The key pair's own default is 30 days, nine times longer than the permit it serves. The key
+  // alone cannot decrypt once the permit expires, so this is tidying rather than a hole, but a
+  // decryption key sitting in IndexedDB for 29 days past the window the UI promises is free to
+  // avoid.
+  transportKeyPairTTL: PERMIT_TTL_DAYS * 24 * 60 * 60,
+  // Stated rather than inherited. The SDK's default is to wipe the previous account's key pair,
+  // permits and decrypt cache when the wallet account changes, and that default is the whole
+  // reason no value decrypted for one account is ever shown for another. A default that load
+  // bearing should not be left implicit where an SDK bump could flip it.
+  clearCredentialsOnWalletChange: true,
 });

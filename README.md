@@ -102,7 +102,7 @@ npm run test:contracts
 ```
 
 `npm test` prints one `Tests` line per workspace, which on this commit read 63, 136, 67, 24, 38 and
-156, for 484 in all. `npm run test:contracts` ends with:
+169, for 497 in all. `npm run test:contracts` ends with:
 
 ```text
 Ran 15 test suites: 144 tests passed, 0 failed, 7 skipped (151 total tests)
@@ -112,7 +112,7 @@ The seven that skip are the fork tests. They print the reason and run only when
 `BNB_SMART_CHAIN_TESTNET_RPC_URL` is set; with it set the line reads 151 passed and 0 skipped, but
 that run reaches chain 97 and is no longer the no-network path. Elapsed times will not match.
 
-484 TypeScript tests and 151 contract tests. What they do not cover: on the path above, nothing
+497 TypeScript tests and 151 contract tests. What they do not cover: on the path above, nothing
 touches a live network, a wallet, or the Zama relayer. The chain side is covered by the transactions
 above and in [docs/gas-and-fhe-costs.md](docs/gas-and-fhe-costs.md).
 

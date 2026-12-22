@@ -1,5 +1,6 @@
-import { useWriteContract } from "wagmi";
+import { useWaitForTransactionReceipt, useWriteContract } from "wagmi";
 import { TxState } from "../../components/Tx.tsx";
+import { CHAIN } from "../../config/rpc.ts";
 import { VAULT_ABI } from "../../lib/vault.ts";
 import type { Deployment } from "../../lib/deployment.ts";
 
@@ -14,6 +15,9 @@ import type { Deployment } from "../../lib/deployment.ts";
  */
 export function WithdrawCard({ deployment }: { deployment: Deployment }): React.ReactElement {
   const write = useWriteContract();
+  // The wallet returns a hash on broadcast. Until the receipt lands this card must not say the
+  // money moved, and a revert has to read as a failure rather than as success.
+  const receipt = useWaitForTransactionReceipt({ hash: write.data });
   return (
     <section className="card">
       <h2>Withdraw</h2>
@@ -23,8 +27,15 @@ export function WithdrawCard({ deployment }: { deployment: Deployment }): React.
       </p>
       <button
         type="button"
-        disabled={write.isPending}
-        onClick={() => write.writeContract({ address: deployment.vault, abi: VAULT_ABI, functionName: "withdraw" })}
+        disabled={write.isPending || receipt.isLoading}
+        onClick={() =>
+          write.writeContract({
+            address: deployment.vault,
+            abi: VAULT_ABI,
+            functionName: "withdraw",
+            chainId: CHAIN.id,
+          })
+        }
       >
         Withdraw everything
       </button>
@@ -35,8 +46,9 @@ export function WithdrawCard({ deployment }: { deployment: Deployment }): React.
       <TxState
         explorer={deployment.explorer}
         hash={write.data}
-        pending={write.isPending}
-        error={write.error}
+        pending={write.isPending || receipt.isLoading}
+        error={write.error ?? receipt.error}
+        mined={receipt.data?.status}
         done="Withdrawn"
       />
     </section>

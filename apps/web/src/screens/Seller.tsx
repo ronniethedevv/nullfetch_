@@ -75,7 +75,10 @@ export function SellerScreen(): React.ReactElement {
         onChanged={refetch}
         readFailed={readFailed}
       />
+      {/* `key` on the account: the settler field is seeded from the connected address once, so
+          without this a switch left the previous account proposed as settler. */}
       <RegisterCard
+        key={address}
         deployment={deployment}
         account={address}
         maxTextBytes={maxTextBytes === undefined ? FALLBACK_MAX_TEXT_BYTES : Number(maxTextBytes)}

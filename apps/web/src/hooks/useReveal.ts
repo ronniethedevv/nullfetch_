@@ -55,12 +55,7 @@ export function useReveal(vault: Address | undefined, handles: readonly Hex[]): 
     if (permit.data !== true) grant.mutate([vault]);
   }, [vault, permit.data, grant]);
 
-  const values: Record<Hex, bigint> = {};
-  if (unlocked && decryption.data !== undefined) {
-    for (const [handle, value] of Object.entries(decryption.data)) {
-      if (typeof value === "bigint") values[handle as Hex] = value;
-    }
-  }
+  const values = revealedValues(handles, unlocked ? decryption.data : undefined);
 
   // `loading` deliberately does not depend on whether this page session pressed Show. A permit from
   // an earlier visit is still valid, so the decrypt query can be in flight on first paint with
@@ -75,6 +70,30 @@ export function useReveal(vault: Address | undefined, handles: readonly Hex[]): 
     values,
     unlock,
   };
+}
+
+/**
+ * What each handle is worth, given what came back from the relayer.
+ *
+ * An all-zero handle is a row the vault has never written, which is a known zero and not something
+ * this account is refused. It is filtered out of the decrypt list, so the relayer says nothing
+ * about it, and without this a wallet with no balance pressed Show, signed the permit and was told
+ * "not readable by this account" about its own empty balance.
+ */
+export function revealedValues(
+  handles: readonly Hex[],
+  decrypted: Record<string, unknown> | undefined,
+): Record<Hex, bigint> {
+  const values: Record<Hex, bigint> = {};
+  for (const handle of handles) {
+    if (!isLiveHandle(handle)) values[handle] = 0n;
+  }
+  if (decrypted !== undefined) {
+    for (const [handle, value] of Object.entries(decrypted)) {
+      if (typeof value === "bigint") values[handle as Hex] = value;
+    }
+  }
+  return values;
 }
 
 /**

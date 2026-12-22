@@ -1,9 +1,10 @@
-import { useState } from "react";
-import { useWriteContract } from "wagmi";
+import { useState, useEffect } from "react";
+import { useWaitForTransactionReceipt, useWriteContract } from "wagmi";
 import type { Address } from "viem";
 import { TxState } from "../../components/Tx.tsx";
 import { parseAmount } from "../../lib/format.ts";
 import { TOKEN_DECIMALS } from "../../lib/token.ts";
+import { CHAIN } from "../../config/rpc.ts";
 import { VAULT_ABI } from "../../lib/vault.ts";
 import { checkListing, problemFor } from "../../lib/seller.ts";
 import type { Deployment } from "../../lib/deployment.ts";
@@ -34,6 +35,16 @@ export function RegisterCard({
   const [touched, setTouched] = useState(false);
 
   const write = useWriteContract();
+  // The wallet returns a hash on broadcast, so neither the success line nor the refetch may hang
+  // off the send. A refetch at that moment re-reads pre-transaction state, which left "Done" next
+  // to a row that still said the session was live.
+  const receipt = useWaitForTransactionReceipt({ hash: write.data });
+  const settled = receipt.data?.status === "success" ? write.data : undefined;
+  useEffect(() => {
+    if (settled !== undefined) {
+      onRegistered();
+    }
+  }, [settled, onRegistered]);
   const price = parseAmount(priceInput, TOKEN_DECIMALS);
   const problems = checkListing({ name, endpoint, price, settler }, maxTextBytes);
   const show = (field: "name" | "endpoint" | "price" | "settler"): string | undefined =>
@@ -77,19 +88,17 @@ export function RegisterCard({
 
       <button
         type="button"
-        disabled={write.isPending}
+        disabled={write.isPending || receipt.isLoading}
         onClick={() => {
           setTouched(true);
           if (problems.length > 0 || price === undefined) return;
-          write.writeContract(
-            {
-              address: deployment.vault,
-              abi: VAULT_ABI,
-              functionName: "registerApi",
-              args: [name.trim(), endpoint.trim(), price, settler.trim() as Address],
-            },
-            { onSuccess: onRegistered },
-          );
+          write.writeContract({
+            address: deployment.vault,
+            abi: VAULT_ABI,
+            functionName: "registerApi",
+            args: [name.trim(), endpoint.trim(), price, settler.trim() as Address],
+            chainId: CHAIN.id,
+          });
         }}
       >
         Register
@@ -103,8 +112,9 @@ export function RegisterCard({
       <TxState
         explorer={deployment.explorer}
         hash={write.data}
-        pending={write.isPending}
-        error={write.error}
+        pending={write.isPending || receipt.isLoading}
+        error={write.error ?? receipt.error}
+        mined={receipt.data?.status}
         done="API registered"
       />
     </section>

@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import type { Plugin, PreviewServer, ViteDevServer } from "vite";
 import { AGENT_PATHS, agentCsp } from "./src/agent/csp.ts";
+import { DEFAULT_RPC_URL, dashboardCsp } from "./src/config/csp.ts";
 
 /**
  * The app is a static site with two pages: the dashboards, and the agent console, which needs its
@@ -20,17 +21,22 @@ import { AGENT_PATHS, agentCsp } from "./src/agent/csp.ts";
  * development and breaks in production, which is the worst way to find out that `worker-src` was
  * missing.
  */
-function agentCspHeader(dev: boolean): Plugin {
+function cspHeaders(dev: boolean): Plugin {
   const policy = agentCsp({ dev });
+  const dashboard = dashboardCsp({ rpcUrl: process.env.VITE_RPC_URL ?? DEFAULT_RPC_URL, dev });
   const serve = (server: ViteDevServer | PreviewServer): void => {
     server.middlewares.use((request, response, next) => {
       const path = (request.url ?? "").split("?")[0] ?? "";
-      if (AGENT_PATHS.includes(path)) response.setHeader("content-security-policy", policy);
+      // The console's policy is the more specific one and wins on its own paths. Everything else is
+      // the dashboard, which holds the wallet and the SDK's stored credentials and so needs a
+      // policy of its own. Serving it here is what makes it something that gets exercised, rather
+      // than something only true in production.
+      response.setHeader("content-security-policy", AGENT_PATHS.includes(path) ? policy : dashboard);
       next();
     });
   };
   return {
-    name: "nullfetch-agent-csp",
+    name: "nullfetch-csp",
     configureServer: (server) => {
       serve(server);
     },
@@ -44,7 +50,7 @@ export default defineConfig(({ command, isPreview }) => ({
   // `command` is "serve" for `vite preview` as well as for the dev server, so preview would get
   // the dev relaxations and the one command meant to rehearse production would rehearse something
   // else. `isPreview` is the only thing that tells them apart.
-  plugins: [react(), agentCspHeader(command === "serve" && isPreview !== true)],
+  plugins: [react(), cspHeaders(command === "serve" && isPreview !== true)],
   server: {
     fs: { allow: ["../.."] },
   },

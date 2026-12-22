@@ -7,6 +7,7 @@ import { TxState } from "../../components/Tx.tsx";
 import { CopyButton } from "../../components/Value.tsx";
 import { parseAmount, shortAddress } from "../../lib/format.ts";
 import { TOKEN_DECIMALS } from "../../lib/token.ts";
+import { CHAIN } from "../../config/rpc.ts";
 import { VAULT_ABI, expiryFromDays, isLinkableEndpoint } from "../../lib/vault.ts";
 import { clientSnippet, generateSessionKey, sessionString } from "../../lib/session-key.ts";
 import { writeLabel } from "../../lib/labels.ts";
@@ -256,6 +257,7 @@ export function ApproveCard({
                     result.inputProof,
                     expiryFromDays(days, BigInt(Math.floor(Date.now() / 1000))),
                   ],
+                  chainId: CHAIN.id,
                 });
               },
             },

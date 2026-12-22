@@ -1,10 +1,11 @@
-import { useState } from "react";
-import { useWriteContract } from "wagmi";
+import { useState, useEffect } from "react";
+import { useWaitForTransactionReceipt, useWriteContract } from "wagmi";
 import type { Address } from "viem";
 import { EncryptedAmount, HiddenValue } from "../../components/Value.tsx";
 import { TxState } from "../../components/Tx.tsx";
 import { formatTimestamp, shortAddress, timeUntil } from "../../lib/format.ts";
 import { TOKEN_DECIMALS } from "../../lib/token.ts";
+import { CHAIN } from "../../config/rpc.ts";
 import { VAULT_ABI, sessionStatus, statusLabel } from "../../lib/vault.ts";
 import { readLabels } from "../../lib/labels.ts";
 import type { ApiWithId, SessionWithId } from "../../hooks/useVaultReads.ts";
@@ -39,6 +40,16 @@ export function AppsCard({
 }): React.ReactElement {
   const labels = readLabels();
   const write = useWriteContract();
+  // The wallet returns a hash on broadcast, so neither the success line nor the refetch may hang
+  // off the send. A refetch at that moment re-reads pre-transaction state, which left "Done" next
+  // to a row that still said the session was live.
+  const receipt = useWaitForTransactionReceipt({ hash: write.data });
+  const settled = receipt.data?.status === "success" ? write.data : undefined;
+  useEffect(() => {
+    if (settled !== undefined) {
+      onChanged();
+    }
+  }, [settled, onChanged]);
   const [confirming, setConfirming] = useState<bigint | null>(null);
   const now = BigInt(Math.floor(Date.now() / 1000));
 
@@ -135,15 +146,13 @@ export function AppsCard({
                       className="danger"
                       onClick={() => {
                         setConfirming(null);
-                        write.writeContract(
-                          {
-                            address: deployment.vault,
-                            abi: VAULT_ABI,
-                            functionName: "revokeSession",
-                            args: [session.sessionId],
-                          },
-                          { onSuccess: onChanged },
-                        );
+                        write.writeContract({
+                          address: deployment.vault,
+                          abi: VAULT_ABI,
+                          functionName: "revokeSession",
+                          args: [session.sessionId],
+                          chainId: CHAIN.id,
+                        });
                       }}
                     >
                       Revoke it
@@ -162,15 +171,13 @@ export function AppsCard({
                 <button
                   type="button"
                   onClick={() =>
-                    write.writeContract(
-                      {
-                        address: deployment.vault,
-                        abi: VAULT_ABI,
-                        functionName: "closeSession",
-                        args: [session.sessionId],
-                      },
-                      { onSuccess: onChanged },
-                    )
+                    write.writeContract({
+                      address: deployment.vault,
+                      abi: VAULT_ABI,
+                      functionName: "closeSession",
+                      args: [session.sessionId],
+                      chainId: CHAIN.id,
+                    })
                   }
                 >
                   Return to balance
@@ -184,8 +191,9 @@ export function AppsCard({
       <TxState
         explorer={deployment.explorer}
         hash={write.data}
-        pending={write.isPending}
-        error={write.error}
+        pending={write.isPending || receipt.isLoading}
+        error={write.error ?? receipt.error}
+        mined={receipt.data?.status}
         done="Done"
       />
     </section>

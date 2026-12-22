@@ -4,6 +4,7 @@ import { useShield, useConfidentialTransferAndCall } from "@zama-fhe/react-sdk";
 import type { Address } from "viem";
 import { TxState } from "../../components/Tx.tsx";
 import { parseAmount } from "../../lib/format.ts";
+import { CHAIN } from "../../config/rpc.ts";
 import { FAUCET_AMOUNT, TOKEN_DECIMALS } from "../../lib/token.ts";
 import type { Deployment } from "../../lib/deployment.ts";
 
@@ -59,6 +60,7 @@ export function TopUpCard({ deployment, account }: { deployment: Deployment; acc
                 abi: USDC_ABI,
                 functionName: "mint",
                 args: [account, FAUCET_AMOUNT],
+                chainId: CHAIN.id,
               });
             }}
           >
