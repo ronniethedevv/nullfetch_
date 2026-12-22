@@ -207,6 +207,19 @@ instantly.
 Zama's access control list and the token's own blocklists sit outside this code and can both stop a
 transfer. That is in the threat model, not in a claim that withdrawals cannot be blocked at all.
 
+## What it costs
+
+A paid request touches no chain at all: the gate verifies a signature and meters locally. The chain
+is involved three times, when a buyer deposits, when they approve an app, and when the seller
+settles, and settlement is one transaction for a whole batch of sessions rather than one per call.
+
+Measured on BSC testnet against the deployed vault: a deposit is about 1.03 million gas, approving
+an app about 760,000, and settling about 578,000. A whole run from registering a listing to both
+parties withdrawing is 3.92 million. At the 0.1 gwei those transactions were mined at, that is
+about 0.0004 tBNB, which says more about a quiet testnet than about mainnet.
+[docs/gas-and-fhe-costs.md](docs/gas-and-fhe-costs.md) has every figure, the HCU budget that sets
+the batch size at 12, and why the second run is cheaper than the first.
+
 ## Run it yourself
 
 Node 22.17 or later, and Foundry.

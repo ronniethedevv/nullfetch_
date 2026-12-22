@@ -34,6 +34,45 @@ allow list can read an unsettled session's spending as zero. The `min` derives a
 session's own. It adds nothing to the depth, because it sits beside the set-aside rather than on
 the longest chain.
 
+## Gas on BSC testnet
+
+HCU is the cost FHEVM adds. Gas is still gas, and these are the real figures, read from the receipts
+of two complete runs against the deployed vault on chain 97. Every number below was re-read from the
+chain rather than copied from a log.
+
+| Operation           | First run | Second run | Paid by     |
+| ------------------- | --------- | ---------- | ----------- |
+| `registerApi`       | 143,058   | 125,958    | the seller  |
+| `wrap` the token    | 379,761   | 354,360    | the buyer   |
+| `deposit`           | 1,072,703 | 1,034,193  | the buyer   |
+| `openSession`       | 776,872   | 759,784    | the buyer   |
+| `settle`, 1 session | 590,796   | 577,687    | the settler |
+| `withdraw`          | 491,857   | 491,857    | the buyer   |
+| `withdrawRevenue`   | 517,236   | 491,835    | the seller  |
+| `revokeSession`     | 33,658    | not run    | the buyer   |
+
+Deploying the vault cost 4,511,709 gas for 20,275 bytes of runtime bytecode. A whole run, from
+registering a listing to both parties withdrawing, cost 4,071,762 gas the first time and 3,918,053
+the second. Those totals also carry two steps the table leaves out, minting the test USDC and
+approving the wrapper, because a run has to fund itself before it can do anything.
+
+**The second run is cheaper because the first one paid for the cold storage.** The difference is
+about 154,000 gas, spread across every operation that touches a slot another run had already
+written. `withdraw` is identical in both runs because it writes the same slots either way. Estimate
+from the second column, not the first: a real deployment's second user is the normal case.
+
+**On what a call costs.** These transactions were mined at 0.1 gwei, which is BSC testnet being
+quiet, and put the whole loop at about 0.0004 tBNB. Mainnet is not a reliable guide from this: at 1
+gwei the same loop is about 0.0039 BNB and at 3 gwei about 0.0118 BNB. What the figures do settle is
+the shape of the cost. The three confidential operations, `deposit`, `openSession` and `settle`, are
+each roughly 0.5 to 1.1 million gas, which is ten to twenty times an ordinary ERC-20 transfer, and
+`revokeSession` is 33,658 because it writes one timestamp and touches nothing encrypted.
+
+**Settlement is per batch, not per call.** The figures above settle one session, because each run
+had one. A seller metering a thousand calls across twelve sessions pays one `settle` for all of
+them, so the per-call share of settlement falls with usage. Nothing in a paid request touches the
+chain at all: the gate verifies a signature and meters locally.
+
 ## Batch size
 
 One settled session costs about 1,303,000 HCU and 210,000 of depth:
