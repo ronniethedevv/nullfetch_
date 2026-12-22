@@ -215,6 +215,52 @@ contract NullFetchVaultDepositTest is TestFhevm {
         assertFalse(acl.persistAllowed(handle, address(token)), "the token");
     }
 
+    /// @dev A deposit with no input proof is refused, the way `openSession` and `settle` refuse one.
+    ///      `FHE.fromExternal` does not verify an empty proof: it returns the globally shared trivial
+    ///      zero for `bytes32(0)`, and otherwise hands back any handle the caller is merely allowed
+    ///      on. Both are a way into this vault's books that the proof is supposed to close.
+    function test_depositRejectsAnEmptyInputProof() public {
+        vm.prank(buyer);
+        token.setOperator(address(vault), uint48(block.timestamp + 1 days));
+
+        vm.prank(buyer);
+        vm.expectRevert(NullFetchVault.MissingInputProof.selector);
+        vault.deposit(externalEuint64.wrap(bytes32(0)), "");
+
+        vm.prank(victim);
+        token.setOperator(address(vault), uint48(block.timestamp + 1 days));
+        (externalEuint64 funded, bytes memory fundedProof) = encryptUint64(40_000_000, address(vault), victim);
+        vm.prank(victim);
+        vault.deposit(funded, fundedProof);
+        bytes32 victimBalance = euint64.unwrap(vault.confidentialBalanceOf(victim));
+        vm.prank(buyer);
+        vm.expectRevert(NullFetchVault.MissingInputProof.selector);
+        vault.deposit(externalEuint64.wrap(victimBalance), "");
+    }
+
+    /// @dev The reason the guard above matters. Without it, two accounts that were never credited
+    ///      could each deposit the trivial zero, and because every step of that path computes on
+    ///      operand-independent values, both balance rows came out as one handle with both accounts
+    ///      on its access list: each could decrypt the other's row. The value is zero, so no money
+    ///      and no real figure was exposed, but the row is supposed to belong to one account.
+    function test_twoEmptyProofDepositsDoNotCollapseOntoOneBalanceHandle() public {
+        vm.prank(buyer);
+        token.setOperator(address(vault), uint48(block.timestamp + 1 days));
+        vm.prank(victim);
+        token.setOperator(address(vault), uint48(block.timestamp + 1 days));
+
+        vm.prank(buyer);
+        vm.expectRevert(NullFetchVault.MissingInputProof.selector);
+        vault.deposit(externalEuint64.wrap(bytes32(0)), "");
+        vm.prank(victim);
+        vm.expectRevert(NullFetchVault.MissingInputProof.selector);
+        vault.deposit(externalEuint64.wrap(bytes32(0)), "");
+
+        // Neither call wrote a row, so there is no shared handle and no cross grant to find.
+        _assertNeverCredited(buyer);
+        _assertNeverCredited(victim);
+    }
+
     // ------------------------------------------------------------ helper
 
     /// @dev An account that was never credited has an unwritten handle, which reads as zero and

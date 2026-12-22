@@ -318,6 +318,13 @@ contract NullFetchVault is ZamaBscConfig, ReentrancyGuardTransient, IERC7984Rece
     ///         instead of reverting, so crediting the request would be crediting money that never arrived.
     ///         The token needs a transient grant on the amount, because it runs the arithmetic itself.
     function deposit(externalEuint64 encryptedAmount, bytes calldata inputProof) external nonReentrant {
+        // The same guard `openSession` and `settle` carry, and for the same reason. `FHE.fromExternal`
+        // does not verify an empty proof: `bytes32(0)` comes back as the globally shared trivial zero
+        // with no check at all, and any other handle comes back whole if the caller merely holds a
+        // grant on it. Without this line a never-funded account could deposit that shared zero and
+        // land on another never-funded account's balance row, and a settler could hand the token a
+        // transient grant on one of its buyers' set-asides.
+        if (inputProof.length == 0) revert MissingInputProof();
         euint64 amount = FHE.fromExternal(encryptedAmount, inputProof);
         FHE.allowTransient(amount, address(token));
         euint64 transferred = token.confidentialTransferFrom(msg.sender, address(this), amount);
