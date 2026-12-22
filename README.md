@@ -5,8 +5,8 @@ Confidential prepaid access for APIs and agents on BNB Chain.
 A buyer funds an account once, approves an app for a spending limit, and the app calls a paid API
 with a signed session instead of an API key. The seller meters usage and settles on chain in
 batches. Every amount is encrypted: the balance, the limit, the spending so far, and the seller's
-revenue. The chain enforces that an app cannot spend past its limit without anyone learning what
-that limit is.
+revenue, except the per-call price. The chain enforces that an app cannot spend past its limit
+without that limit being published on chain.
 
 ## Live
 
@@ -49,8 +49,8 @@ cast call $V "batchCount(uint256)(uint256)" 1 --rpc-url $R
 ```
 
 Two APIs registered, two sessions opened, one settlement batch closed against the first API. The
-batch size of 12 is not a gas choice: it is what the FHE compute limit allows, and
-[docs/gas-and-fhe-costs.md](docs/gas-and-fhe-costs.md) shows the arithmetic.
+batch size of 12 is not a gas choice: the FHE compute limit allows 15, and 12 keeps a fifth of the
+budget spare. [docs/gas-and-fhe-costs.md](docs/gas-and-fhe-costs.md) shows the arithmetic.
 
 Now the two reads that are the whole point of the project. The same account, in the public token and
 in the vault:
@@ -68,8 +68,10 @@ cast call $V "confidentialBalanceOf(address)(bytes32)" $B --rpc-url $R
 ```
 
 The first is a plain ERC-20 balance: 30 test USDC, readable by anyone. The second is this buyer's
-balance inside the vault, and it is a handle, not a number. Nobody can turn it into an amount
-without that buyer's signed permission, and that includes us. The seller's revenue reads the same
+balance inside the vault, and it is a handle, not a number. Nobody the contract names can turn it
+into an amount without that buyer's signed permission, and the contract names only that buyer. A
+threshold of Zama's KMS nodes can, which is how the protocol works and not something this design
+removes; [docs/threat-model.md](docs/threat-model.md) says so. The seller's revenue reads the same
 way, and so does every set-aside and every running total.
 
 One read that is meant to be public:
@@ -99,23 +101,20 @@ npm test
 npm run test:contracts
 ```
 
-The summary lines, exactly as printed:
+`npm test` prints one `Tests` line per workspace, which on this commit read 63, 136, 67, 24, 38 and
+156, for 484 in all. `npm run test:contracts` ends with:
 
 ```text
-Tests  63 passed (63)       @nullfetch/client
-Tests  132 passed (132)     @nullfetch/gate
-Tests  67 passed (67)       @nullfetch/nym
-Tests  24 passed (24)       apps/agent-demo
-Tests  36 passed (36)       apps/demo-rpc
-Tests  156 passed (156)     apps/web
-
-Ran 15 test suites in 44.82s: 149 tests passed, 0 failed, 0 skipped (149 total tests)
+Ran 15 test suites: 144 tests passed, 0 failed, 7 skipped (151 total tests)
 ```
 
-478 TypeScript tests and 149 contract tests. What they do not cover: nothing here touches a live
-network, a wallet, or the Zama relayer. The one contract test that wants a fork skips itself unless
-`BNB_SMART_CHAIN_TESTNET_RPC_URL` is set. The chain side is covered by the transactions above and in
-[docs/gas-and-fhe-costs.md](docs/gas-and-fhe-costs.md).
+The seven that skip are the fork tests. They print the reason and run only when
+`BNB_SMART_CHAIN_TESTNET_RPC_URL` is set; with it set the line reads 151 passed and 0 skipped, but
+that run reaches chain 97 and is no longer the no-network path. Elapsed times will not match.
+
+484 TypeScript tests and 151 contract tests. What they do not cover: on the path above, nothing
+touches a live network, a wallet, or the Zama relayer. The chain side is covered by the transactions
+above and in [docs/gas-and-fhe-costs.md](docs/gas-and-fhe-costs.md).
 
 The invariants were not only tested, they were checked by breaking them: six of them were mutated in
 the contract one at a time, and every mutation made the suite fail. The list is in
@@ -156,7 +155,7 @@ locally against the live testnet vault.
 | Use case               | What becomes possible when financial data stays confidential | [The problem](#the-problem). Prepaid API billing on chain is unusable in the clear, because it publishes every customer's spending and every seller's revenue. The handle you read above is what makes it work.                                                                                                                                  |
 | Confidentiality design | What stays encrypted and who can decrypt it                  | [Who can see what](#who-can-see-what) and [docs/confidentiality.md](docs/confidentiality.md): the four encrypted values, the eight public events, the counted access surface (12 account grants, 0 public decryptions), and the two leaks handle determinism caused during development. Then [docs/network-privacy.md](docs/network-privacy.md). |
 | Functionality          | The full application on BSC testnet                          | The reads above, and the deposit, approve, settle, revoke, close and withdraw transactions in [docs/gas-and-fhe-costs.md](docs/gas-and-fhe-costs.md), each one from the live vault.                                                                                                                                                              |
-| User experience        | Encrypted state that is straightforward to use               | [For buyers and agents](#for-buyers-and-agents) and [For sellers](#for-sellers). One signature shows your numbers for a day, approve and revoke are one screen each, balances never expire, and a seller adds two lines.                                                                                                                         |
+| User experience        | Encrypted state that is straightforward to use               | [For buyers and agents](#for-buyers-and-agents) and [For sellers](#for-sellers). One signature shows your numbers for a day, approve and revoke are one screen each, balances never expire, and a seller mounts one request handler.                                                                                                             |
 | Mainnet readiness      | Clean, tested, documented code and a path to production      | The test run above, CI on every commit, [docs/gas-and-fhe-costs.md](docs/gas-and-fhe-costs.md), and [docs/mainnet.md](docs/mainnet.md), which says plainly what is not ready and why one blocker is not ours to clear.                                                                                                                           |
 
 ## The problem
@@ -190,7 +189,8 @@ and usage, and the customer has no way to check the meter.
    so a resubmitted batch charges nothing and an over-reported total charges only what is there.
 5. **Revoke.** The buyer revokes. The gate stops serving within one poll interval. After the grace
    window anyone can close the session, and the unspent remainder goes back to the buyer.
-6. **Withdraw.** Buyer or seller withdraws whenever they like. Nothing in the contract can stop it.
+6. **Withdraw.** Buyer or seller withdraws their free balance whenever they like. Nothing in the
+   contract can stop it. A set-aside committed to a live session comes back when the session closes.
 
 ```
    buyer                     seller's gate                 chain
@@ -270,7 +270,7 @@ app.use(createRequestHandler(gate));
 `sessions` is a source of session records, normally `createChainSessionSource`, which reads the
 vault's events and decrypts the figures the settler is allowed to read. Settlement runs as its own
 loop, `createSettlementLoop`, which batches and submits. `apps/demo-rpc` is a complete working
-seller in about 160 lines.
+seller: 163 lines of wiring in `src/main.ts`, about 680 lines across the whole app.
 
 `apps/demo-rpc/Dockerfile` builds the whole thing as an image, and
 [docs/deploying.md](docs/deploying.md) covers the settings that catch people: the origin the gate
@@ -278,7 +278,7 @@ compares byte for byte, the loopback default that a container has to change, and
 that holds metered usage and wants a volume.
 
 Two things a seller does not have to do: store anything per customer beyond the gate's own state
-file, or accept any risk from routed traffic. One thing a seller must not do: rate limit or block
+file, or change any code to accept routed traffic. One thing a seller must not do: rate limit or block
 by network address, because many unrelated callers share a few Nym exit addresses.
 
 ## For buyers and agents
@@ -353,7 +353,7 @@ nothing on BSC mainnet for the vault to hold yet.
 ## What it costs
 
 A paid request touches no chain at all: the gate verifies a signature and meters locally. The chain
-is involved three times, when a buyer deposits, when they approve an app, and when the seller
+is involved three times in a usage cycle, when a buyer deposits, when they approve an app, and when the seller
 settles, and settlement is one transaction for a whole batch of sessions rather than one per call.
 
 Measured on BSC testnet against the deployed vault: a deposit is about 1.03 million gas, approving

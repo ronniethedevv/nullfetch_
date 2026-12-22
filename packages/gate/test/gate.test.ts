@@ -196,7 +196,7 @@ describe("the allowance", () => {
     }
   });
 
-  // H4 from the Phase 0 review: checking the allowance, serving, and only then metering lets
+  // From an early review: checking the allowance, serving, and only then metering lets
   // concurrent requests all pass the same check. Over Nym that window is seconds wide.
   it("is reserved before dispatch, so parallel calls cannot overrun it", async () => {
     let inFlight = 0;

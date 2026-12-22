@@ -97,11 +97,24 @@ here controls, and pretending otherwise would be the wrong kind of confidence.
 **Zama's ACL has a deny list and a pause.** Granting decryption rights reverts with `SenderDenied`
 when the calling contract is on the deny list, and with `EnforcedPause` when the ACL is paused. The
 deny list applies to the calling contract, so a denied buyer does not break the vault for everyone,
-but a denied vault or a paused ACL stops every path that changes state, withdrawals included.
+but a denied vault or a paused ACL stops every path that performs an FHE operation, withdrawals
+included. `registerApi`, `updateApi` and `revokeSession` touch nothing encrypted and keep working.
+We read the deny list as applying to the calling contract; Zama's ACL source is the authority.
 
-**The confidential token has a blocklist, and inherits the underlying token's.** A blocked vault or
-a blocked account makes the transfer revert. This is the ordinary behaviour of a regulated
-stablecoin wrapper and it applies to the wrapper NullFetch was deployed against.
+**The confidential token has a blocklist, and can be configured to inherit the underlying token's.**
+A blocked vault or a blocked account makes the transfer revert. This is the ordinary behaviour of a
+regulated stablecoin wrapper. On the testnet wrapper NullFetch was deployed against, the underlying
+selector is unset, so today only the wrapper's own list applies.
+
+**The confidential token is owned, pausable and upgradeable.** This is the largest dependency in this
+list and it was missing from it until a review caught the omission. The token at
+`0xbD875FBC6048461f703691793049Da082CeF9e78` is an ERC-1967 proxy. Read on chain: its implementation
+is `0xc2200ccdb8900a7678f0223528536332c2496795`, its owner is
+`0xE3c1b892FfC56d7653c7F9c76Bc2D91AEe768d17`, and `paused()` is false today. That owner can call
+`pause()`, after which every transfer reverts with `EnforcedPause` and no withdrawal succeeds, and
+`upgradeToAndCall()`, which replaces the transfer path outright. The vault has no owner, no roles, no
+pause and no upgrade path, and that is worth saying plainly: it is a statement about the vault, not
+about the token it holds. A mainnet deployment inherits whatever the chosen token's owner can do.
 
 **The chain meters homomorphic work per block.** One global budget is shared by every FHEVM contract
 on the chain, and once a block is full further operations revert. A withdrawal costs about 967,000
@@ -109,7 +122,7 @@ units, so a full block delays it rather than locking it out, but one contract's 
 another's withdrawal for a block belongs in this list. The same contract can also gate FHE operations
 behind an allowlist, which would stop every path rather than only withdrawals. Read on chain 97 on
 2026-12-17: the per-block cap is 281,474,976,710,655, which is two to the forty-eighth minus one and
-effectively no cap, and the allowlist is not activated. Both are settable by whoever owns that
+effectively no cap, and the allowlist is not activated, read with `isAllowlistActivated()`. Both are settable by whoever owns that
 contract.
 
 ## Network privacy
@@ -198,17 +211,23 @@ revoke landing on chain, not the instant the button is pressed.
 
 ## What is tested, and what is not
 
-Twelve invariants are enforced by the test suites and by two scanners that run in CI.
+Twelve invariants are enforced by the test suites and by two scanners that run in CI. They are
+numbered here because the contract source and the live attack record both cite them by number.
 
-On the money: the vault always holds at least what it owes, spending never exceeds a set-aside, and
-the set-aside is exactly the smaller of the cap and the balance at the time. On the lifecycle:
-settlement stops at the end of the grace window, a close refunds the remainder once and only once,
-and a session key maps to at most one open session per buyer and API. On access: decryption rights
-match the documented table and nothing more, only an API's settler can settle its sessions, only a
-buyer can revoke, and no function can block a withdrawal. On what leaks: no plaintext amount appears
-in any event, parameter, return value or storage slot except the price, and nothing branches on an
-encrypted value. On the request layer: the gate refuses bad signatures, stale timestamps and reused
-nonces. On the network: nothing reaches a routed host directly in routed mode.
+| Id  | What it says                                                                                                        |
+| --- | ------------------------------------------------------------------------------------------------------------------- |
+| I1  | The vault always holds at least what it owes.                                                                       |
+| I2  | Spending never exceeds a session's set-aside.                                                                       |
+| I3  | A set-aside is exactly the smaller of the cap and the balance at the time it is taken.                              |
+| I4  | Decryption rights match the table in [confidentiality.md](confidentiality.md) and nothing more.                     |
+| I5  | No plaintext amount appears in any event, parameter, return value or storage slot, except the per-call price.       |
+| I6  | Settlement stops at the end of the grace window, and a close refunds the remainder once and only once.              |
+| I7  | No function, role or parameter can block a withdrawal.                                                              |
+| I8  | Only an API's settler can settle its sessions, only its owner can change it, and only a buyer can revoke their own. |
+| I9  | The gate refuses bad signatures, stale timestamps and reused nonces.                                                |
+| I10 | Nothing branches on an encrypted value.                                                                             |
+| I11 | A session key maps to at most one open session per buyer and API.                                                   |
+| I12 | In routed mode nothing reaches a routed host directly.                                                              |
 
 A passing suite says the tests ran, not that they would notice a break, so the six invariants with
 money or access behind them were checked by breaking them. The clamp that keeps spending inside a
@@ -216,17 +235,18 @@ set-aside, the rule that a set-aside is the smaller of the cap and the balance, 
 settlement window, the one-open-session-per-key guard, the grant that lets a buyer read their own
 spending, and the refund arithmetic on close were each altered in turn, and in every case the suite
 failed and named the fault. Removing the clamp, for example, charged 18,446,744,073,709,551,615,
+which is the wrap that the saturating subtraction exists to prevent.
 
 Those mutations were run against a test harness. The same invariants were then attacked on the deployed
 vault itself: 27 attacks, 22 of them mined as real transactions on BNB Smart Chain testnet, each keyed to
 the invariant it tries to break and each linked to its receipt. None got through, and the vault's public
-state was identical before and after. The record is in [live-attacks.md](live-attacks.md), rebuildable
-with one command.
-which is the wrap that the saturating subtraction exists to prevent.
+state was identical before and after. The record is in [live-attacks.md](live-attacks.md). Rebuilding it
+needs the project's own buyer and seller keys, so it is a record to read rather than a command to run.
 
 What is not covered: the contract has not been audited. The figures in `docs/gas-and-fhe-costs.md`
-come from testnet. The network privacy claims are tested against the mixnet in a separate workflow
-rather than in CI, because a mixnet route cannot be made deterministic.
+come from testnet. There is a workflow that can test the network privacy claims against the mixnet,
+outside CI because a mixnet route cannot be made deterministic. No successful live run exists yet;
+[network-privacy.md](network-privacy.md) says what is still missing.
 
 Reporting a problem: open an issue in this repository. Do not include a session string, a private key
 or a signed request in it.

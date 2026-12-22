@@ -22,16 +22,16 @@ interface IERC7984Wrapper {
     function underlying() external view returns (address);
 }
 
-/// @notice P1.7: a smoke test against the real BNB Smart Chain testnet, not the in-memory stack.
+/// @notice A smoke test against the real BNB Smart Chain testnet, not the in-memory stack.
 /// @dev    What this can and cannot check. A fork of chain 97 carries the real protocol contracts,
 ///         which are not the cleartext ones, so `encryptUint64`, `decrypt` and `plaintextOf` have
 ///         nothing to work with here and no encrypted path is exercised. What a fork does prove is
 ///         everything the unit suite has to take on trust: that the addresses `ZamaBscConfig`
 ///         compiles into the vault are the ones the protocol registry publishes and are live code on
-///         chain, that the vault deploys and runs there, and that cUSDCMock is still the token Phase 0
+///         chain, that the vault deploys and runs there, and that cUSDCMock is still the token the first survey
 ///         measured. Every expected value below was read from the registry at
 ///         https://raw.githubusercontent.com/zama-ai/protocol-registry/main/testnet.json and from the
-///         chain itself in P0.1; this test is what keeps that record honest.
+///         chain itself during that survey; this test is what keeps that record honest.
 ///
 ///         Skips unless `BNB_SMART_CHAIN_TESTNET_RPC_URL` is set. The default RPC URL the forge
 ///         helper library carries for this chain now answers "Unauthorized: You must authenticate

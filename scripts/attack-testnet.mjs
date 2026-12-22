@@ -422,15 +422,20 @@ for (const r of rows) {
 }
 lines.push(
   "",
-  `The invariant ids are those in the threat model. ${
+  `The invariant ids are the numbered ones in [threat-model.md](threat-model.md). ${
     broke.length === 0
       ? "No attack in this list got through."
       : "An attack got through: see the rows marked BROKE A RULE."
   }`,
   "",
 );
-writeFileSync("docs/live-attacks.md", lines.join("\n"));
+// Only a run that actually mined the attacks may replace the published record. Without --send every
+// row is a simulation, so writing would have turned a table of 22 receipts into a table of none and
+// thrown the evidence away.
+const out = SEND ? "docs/live-attacks.md" : "docs/live-attacks.simulated.md";
+writeFileSync(out, lines.join("\n"));
 console.log(`\n${rows.length} attacks, ${broke.length} broke a rule, ${other.length} refused for another reason.`);
-console.log(`Mined ${mined.length}, gas ${fees}. Wrote docs/live-attacks.md`);
+console.log(`Mined ${mined.length}, gas ${fees}. Wrote ${out}`);
+if (!SEND) console.log("Simulation only: docs/live-attacks.md was left as it is. Pass --send to replace it.");
 console.log(changed.length === 0 ? "Public state unchanged by the run." : `STATE CHANGED: ${changed.join(", ")}`);
 if (broke.length > 0 || changed.length > 0) process.exitCode = 1;

@@ -6,8 +6,8 @@ import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984
 
 import {NullFetchVault} from "../src/NullFetchVault.sol";
 
-/// @dev P1.1: the API registry, and the access control the registry is responsible for (I8).
-///      `refreshAcl`'s ownership binding needs a session to exist, so its positive cases land in P1.3;
+/// @dev The API registry, and the access control the registry is responsible for (I8).
+///      `refreshAcl`'s ownership binding needs a session to exist, so its positive cases live in the session tests;
 ///      what can be checked without one is here.
 contract NullFetchVaultRegistryTest is TestFhevm {
     NullFetchVault internal vault;
@@ -50,7 +50,7 @@ contract NullFetchVaultRegistryTest is TestFhevm {
     }
 
     function test_constantsMatchTheSpec() public view {
-        // docs/02_architecture.md. GRACE was raised from 10 minutes in the Phase 0 review, and
+        // docs/threat-model.md. GRACE was raised from 10 minutes after an early review, and
         // MIN_DURATION must be at least GRACE so a session is never born unsettleable.
         assertEq(vault.GRACE(), 2 hours);
         assertEq(vault.MIN_DURATION(), 2 hours);

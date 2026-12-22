@@ -45,4 +45,4 @@ rights are the access-control invariant tested with a real signature rather than
 | A26 | I7        | withdraw revenue that was never earned                                     | `NothingToWithdraw` | `NothingToWithdraw(0x000000000000000000000000000000000000dEaD)` | eth_call, nothing sent                                                                                  | reverted in simulation                | REFUSED AS EXPECTED |
 | A27 | I1        | credit yourself by calling the deposit hook directly                       | `NotToken`          | `NotToken(0x558dE301eAf2E06f8e3E96723b09d19560A93837)`          | [tx](https://testnet.bscscan.com/tx/0x30e7951368dccad794b895ac2f30747dcb963ab1f4e93d85b14db3e83d3f9df5) | block 149942750, gas 24,159, status 0 | REFUSED AS EXPECTED |
 
-The invariant ids are those in the threat model. No attack in this list got through.
+The invariant ids are the numbered ones in [threat-model.md](threat-model.md). No attack in this list got through.

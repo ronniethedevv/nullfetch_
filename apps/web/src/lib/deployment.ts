@@ -25,7 +25,7 @@ export type DeploymentState =
 /**
  * Reads one chain's entry.
  *
- * A missing vault is `not_deployed`, not a crash and not a zero address: before P2.8 the file
+ * A missing vault is `not_deployed`, not a crash and not a zero address: before the first testnet deploy the file
  * really does carry `"vault": null`, and a screen that said "0x0000…0000" would look deployed.
  */
 export function readDeployment(chainId: number, source: unknown = deployments): DeploymentState {

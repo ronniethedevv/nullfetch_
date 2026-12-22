@@ -13,7 +13,7 @@ interface IERC7984Wrapper {
     function underlying() external view returns (address);
 }
 
-/// @notice P1.8: deploys {NullFetchVault} against the confidential token recorded in deployments.json.
+/// @notice Deploys {NullFetchVault} against the confidential token recorded in deployments.json.
 /// @dev    Run it through `npm run deploy:testnet`, which checks for an existing deployment first and
 ///         records the result afterwards. The deployer's key is read from the environment and is never
 ///         passed on a command line, logged, or written anywhere.

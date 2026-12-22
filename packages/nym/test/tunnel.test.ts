@@ -72,7 +72,7 @@ describe("the tunnel", () => {
     }
   });
 
-  // P0.1: when setup hangs, `getTunnelState()` keeps reporting `connecting` for the life of the
+  // Observed against the real mixnet: when setup hangs, `getTunnelState()` keeps reporting `connecting` for the life of the
   // process. The promise is the only honest source.
   it("never reports ready on a tunnel that did not come up", async () => {
     const tunnel = createTunnel({

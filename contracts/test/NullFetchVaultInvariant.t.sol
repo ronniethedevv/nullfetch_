@@ -222,7 +222,7 @@ contract VaultHandler is Test {
     }
 }
 
-/// @dev P1.7: what must hold after any sequence the contract accepts.
+/// @dev What must hold after any sequence the contract accepts.
 ///
 ///      The HCU caps are lifted for the whole run. A Foundry invariant run drives hundreds of calls
 ///      through one metering context, so the depth and transaction figures it accumulates are not

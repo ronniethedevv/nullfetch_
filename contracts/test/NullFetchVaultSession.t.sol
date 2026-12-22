@@ -9,7 +9,7 @@ import {FHE, euint64, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
 import {NullFetchVault} from "../src/NullFetchVault.sol";
 import {ConfidentialTokenMock} from "./mocks/ConfidentialTokenMock.sol";
 
-/// @dev P1.3: opening a session. The set-aside rule (I3), one live session per key (I11), the
+/// @dev Opening a session. The set-aside rule (I3), one live session per key (I11), the
 ///      decryption rights a session grants (I4), and the public guards around all three.
 contract NullFetchVaultSessionTest is TestFhevm {
     NullFetchVault internal vault;
@@ -377,7 +377,7 @@ contract NullFetchVaultSessionTest is TestFhevm {
         assertFalse(acl.persistAllowed(balanceHandle, seller), "the API owner");
     }
 
-    // --------------------------------- refreshAcl, the positive cases deferred from P1.1
+    // --------------------------------- refreshAcl, the positive cases deferred from the registry tests
 
     function test_refreshAclGrantsTheNewSettlerAfterARotation() public {
         _deposit(buyer, 100_000_000);
@@ -451,7 +451,7 @@ contract NullFetchVaultSessionCostTest is TestFhevm {
         vm.warp(1_800_000_000);
     }
 
-    /// Records what one open costs against the limits read from the deployed HCULimit in P0.1:
+    /// Records what one open costs against the limits read from the deployed HCULimit:
     /// 20,000,000 HCU per transaction and 5,000,000 of depth. A change that pushes either toward
     /// its cap fails here rather than on chain.
     function test_openSessionFitsTheHcuBudget() public {

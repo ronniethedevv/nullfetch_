@@ -10,7 +10,7 @@ import {euint64, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
 import {NullFetchVault} from "../src/NullFetchVault.sol";
 import {ConfidentialTokenMock} from "./mocks/ConfidentialTokenMock.sol";
 
-/// @dev P1.9: a systematic version of I4. After a long mixed sequence, take every handle the vault
+/// @dev A systematic version of I4. After a long mixed sequence, take every handle the vault
 ///      stores and every handle the token stores and check (a) that no two of them are the same
 ///      handle, and (b) that each one's persistent allow list is exactly the set the "who can
 ///      decrypt" table permits, against every actor rather than a chosen few.

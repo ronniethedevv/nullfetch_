@@ -1,4 +1,4 @@
-// P2.8: the whole NullFetch loop against live BNB Smart Chain testnet, chain 97.
+// The whole NullFetch loop against live BNB Smart Chain testnet, chain 97.
 //
 // What it does, in order: registers the demo API, mints test USDC from USDCMock, wraps it into
 // cUSDC, deposits into the vault, opens a session with an encrypted cap, starts the demo seller,
@@ -523,9 +523,9 @@ async function main(): Promise<void> {
     const beforeCalls = await publicClient.getBlockNumber();
 
     if (options.agent) {
-      // The agent demo is the caller instead of this process, which is what P2.8 asks for: the
+      // The agent demo is the caller instead of this process, which is the point of this run: the
       // same loop driven by the thing a buyer would actually point at a seller. `--route direct`
-      // because the mixnet tunnel does not come up in a cloud session (P0.1, P2.7); a `nym` run
+      // because the mixnet tunnel does not come up in a container without a real network path; a `nym` run
       // here would stall in setup and prove nothing.
       console.log("\n7. paid calls through apps/agent-demo, --route direct");
       const run = await runAgentDemo({
@@ -964,7 +964,7 @@ interface AgentRun {
  *
  * The session string goes in through the environment, because the agent refuses `--session` and
  * is right to: a command line is world-readable in /proc. `--route direct` is deliberate here,
- * not a convenience: the mixnet tunnel does not come up in a cloud session, and a run that
+ * not a convenience: the mixnet tunnel does not come up in a container without a real network path, and a run that
  * silently fell back to a direct call while claiming to be routed would be worse than one that
  * says plainly which route it took. A direct run writes no Routing Report, so there is no file
  * pretending a routing claim was checked.

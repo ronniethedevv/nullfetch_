@@ -10,7 +10,7 @@ import {FHE, euint64, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
 import {NullFetchVault} from "../src/NullFetchVault.sol";
 import {ConfidentialTokenMock} from "./mocks/ConfidentialTokenMock.sol";
 
-/// @notice P1.9: one long sequence through paths the fuzzed handler does not drive. The handler
+/// @notice One long sequence through paths the fuzzed handler does not drive. The handler
 ///         deposits through the hook, batches one session at a time, and never touches `updateApi`
 ///         or `refreshAcl`, so the invariants above it say nothing about the operator fallback, a
 ///         settler rotation mid-flight, or a batch where one session clamps and another is free.

@@ -7,7 +7,7 @@ import {ZamaBscConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
 
 /// @dev Scaffold check only: the toolchain compiles and runs an encrypted round trip.
-///      Replaced by the real vault in Phase 1.
+///      Replaced by the real vault.
 contract ScaffoldProbe is ZamaBscConfig {
     euint64 private _value;
 

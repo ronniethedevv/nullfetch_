@@ -14,7 +14,7 @@ Limits read from the deployed `HCULimit` on BSC testnet (chain 97):
 
 ## Measurements
 
-Taken with `resetHCU()` and `lastHCU()` in `contracts/test/NullFetchVaultSession.t.sol`, against the
+Taken with `resetHCU()` and `lastHCU()` in the `*CostTest` and `BatchSizeTest` suites under `contracts/test/`, against the
 cleartext stack that `@fhevm/forge` deploys. Figures are for one transaction each.
 
 | Operation                                    | HCU        | Depth     | Share of the binding cap   |
@@ -85,6 +85,9 @@ One settled session costs about 1,303,000 HCU and 210,000 of depth:
 | `spent += charge`                | add       | 162,000 |
 | `revenue += charge`              | add       | 162,000 |
 
+The rows sum to 1,305,000 against a measured 1,302,583, because each is the price of the operation
+rather than a figure read back from that run. The measured number is the one to trust.
+
 **The per-transaction cap binds, not the depth cap.** At 1,303,000 HCU per session the 20,000,000
 cap allows 15 sessions, while the 5,000,000 depth cap would allow about 24. Folding the batch's
 charges as a binary tree would shorten the revenue chain and so reduce depth, which is not the
@@ -96,8 +99,11 @@ relayer inside a two hour grace window, while one extra batch costs only gas. 12
 the budget spare. The gate reads `MAX_BATCH()` from the contract rather than carrying its own copy.
 
 A cheaper settlement is possible by storing the remaining headroom instead of recomputing
-`setAside - spent` each time, which would save one min and one sub per session. It changes the
-storage layout and what the gate and UI read, so it is not worth doing for roughly 15%.
+`setAside - spent` each time. That removes the second row of the table above, 381,000 of 1,303,000,
+which is 29% per session, and on its own would take the batch from 15 sessions to about 21. The
+reason not to do it is the change itself rather than the size of the saving: it alters the storage
+layout and what the gate and the UI read, and `MAX_BATCH` is already comfortable at 12. An earlier
+version of this paragraph said 15%, which was wrong.
 
 ## Measuring these honestly
 

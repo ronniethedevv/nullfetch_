@@ -83,7 +83,7 @@ contract NullFetchVault is ZamaBscConfig, ReentrancyGuardTransient, IERC7984Rece
     uint256 public constant MAX_TEXT_BYTES = 256;
 
     /// @notice Most sessions one `settle` call may carry.
-    /// @dev    Measured in P1.4: one session costs about 1,303,000 HCU and 210,000 of depth, so a
+    /// @dev    Measured against the deployed HCU limits: one session costs about 1,303,000 HCU and 210,000 of depth, so a
     ///         batch of 12 runs at 15,631,000 against the 20,000,000 per-transaction cap and
     ///         2,515,000 against the 5,000,000 depth cap. The per-transaction cap binds first, which
     ///         is why a tree-sum of the charges would not buy a larger batch. 12 leaves about a fifth
@@ -254,7 +254,7 @@ contract NullFetchVault is ZamaBscConfig, ReentrancyGuardTransient, IERC7984Rece
     ///         another seller's session to their own settler and decrypt a different buyer's set-aside,
     ///         and ACL grants cannot be taken back. Grants go only to that API's settler, never to the
     ///         caller, so this function can never widen decryption rights beyond the table in
-    ///         docs/02_architecture.md.
+    ///         docs/confidentiality.md.
     function refreshAcl(uint256 sessionId) external nonReentrant {
         Session storage session = _requireSession(sessionId);
         if (session.closed) revert SessionAlreadyClosed(sessionId);

@@ -17,7 +17,7 @@ contract HandleHolder is ZamaBscConfig {
     }
 }
 
-/// @dev P1.2: both deposit paths, and the guards that stop the hook minting balance from nothing.
+/// @dev Both deposit paths, and the guards that stop the hook minting balance from nothing.
 contract NullFetchVaultDepositTest is TestFhevm {
     NullFetchVault internal vault;
     ConfidentialTokenMock internal token;

@@ -11,7 +11,7 @@ import {FHE, euint64, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
 import {NullFetchVault} from "../src/NullFetchVault.sol";
 import {ConfidentialTokenMock} from "./mocks/ConfidentialTokenMock.sol";
 
-/// @dev P1.6: withdrawals (I7). Nothing this contract exposes may stand between a holder and their
+/// @dev Withdrawals (I7). Nothing this contract exposes may stand between a holder and their
 ///      own balance, in any state the rest of the contract can be put into.
 contract NullFetchVaultWithdrawTest is TestFhevm {
     NullFetchVault internal vault;

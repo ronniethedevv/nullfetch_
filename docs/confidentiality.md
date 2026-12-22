@@ -17,8 +17,9 @@ exact match for that address.
 | A session's spending so far | the buyer, the API's settler  | The settler metered it, so it knew the figure before the chain did.                                                                                                      |
 | A seller's revenue          | that seller                   | One total per seller, not one per listing, so it does not say which API earned what.                                                                                     |
 
-One more encrypted value exists in passing: an amount moving between the vault and the token. It is
-granted to the token contract for the length of a single call and to no account at all.
+Two more encrypted values exist in passing: an amount moving between the vault and the token, and
+the boolean the deposit hook hands back to it. Both are granted to the token contract for the length
+of a single call, and to no other address.
 
 Nobody else is ever granted anything. Not NullFetch, not the deployer, not an administrator, not
 another buyer, not another seller. There is no administrator to grant to: the contract has no owner,
@@ -75,8 +76,10 @@ to keep computing on what it stores, which is what `allowThis` is for and which 
 anything, and it makes three transient grants to the token so that the token can run the arithmetic
 of a transfer. Those twenty-three calls are the entire access surface of the contract.
 
-The contract never calls `makePubliclyDecryptable`. Nothing it holds is ever made readable by
-everyone, so there is no path by which an encrypted value becomes public.
+The contract never calls `makePubliclyDecryptable`, so the vault itself makes nothing public.
+Anyone the table grants can still pass the right on, or ask the token to disclose a handle they are
+allowed on: the deployed token exposes `requestDiscloseEncryptedAmount`. The vault closing its own
+path is not the same as the value being unreachable.
 
 Every time a stored handle is replaced, the grants are re-applied, because a new handle starts with
 an empty list. A handle that is written and not re-granted is unreadable by anyone, including its

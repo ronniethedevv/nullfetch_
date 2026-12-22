@@ -11,7 +11,7 @@ import {FHE, euint64, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
 import {NullFetchVault} from "../src/NullFetchVault.sol";
 import {ConfidentialTokenMock} from "./mocks/ConfidentialTokenMock.sol";
 
-/// @dev P1.4: batch settlement. Idempotence, the clamp to the set-aside (I2), who may settle (I8),
+/// @dev Batch settlement. Idempotence, the clamp to the set-aside (I2), who may settle (I8),
 ///      who may read spending and revenue (I4), and what happens to an ineligible session.
 contract NullFetchVaultSettleTest is TestFhevm {
     NullFetchVault internal vault;

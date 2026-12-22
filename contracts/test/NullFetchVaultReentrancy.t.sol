@@ -60,7 +60,7 @@ contract ReenteringToken is ERC7984, ZamaBscConfig {
     }
 }
 
-/// @notice P1.9: the token is the only address this contract calls out to, and both re-entries it
+/// @notice The token is the only address this contract calls out to, and both re-entries it
 ///         can reach were real. Each test here fires the attack, checks the guard stops it, then
 ///         disarms the token and checks the honest path still settles correctly.
 contract NullFetchVaultReentrancyTest is TestFhevm {

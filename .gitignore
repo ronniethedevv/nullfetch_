@@ -22,8 +22,8 @@ gate-state*.json
 
 .context/
 
-# Claude Code's local files. .claude/settings.json is tracked on purpose until cleanup
-# (cloud sessions read it from the clone); everything else here, including
+# Local editor and agent state. .claude/settings.json is tracked on purpose until cleanup
+# (an agent reads it from the clone); everything else here, including
 # settings.local.json with its permission rules, must never be committed.
 .claude/*
 !.claude/settings.json
@@ -32,5 +32,6 @@ gate-state*.json
 routing-report.json
 routing-report*.json
 
-# Produced by npm run smoke:testnet. The hashes that matter are recorded in the tracker.
+# Produced by npm run smoke:testnet. The hashes that matter are recorded in the docs.
 smoke-report*.json
+docs/live-attacks.simulated.md

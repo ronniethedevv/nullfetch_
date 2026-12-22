@@ -29,7 +29,7 @@ export interface Tunnel {
   /**
    * Resolves once the tunnel is up, rejects if setup failed.
    *
-   * This promise is the only source of tunnel state. Observed in P0.1: when setup hangs,
+   * This promise is the only source of tunnel state. Observed against the real mixnet: when setup hangs,
    * `getTunnelState()` keeps reporting `connecting` and never reaches `failed`, so anything gated
    * on it shows a healthy tunnel for as long as the process runs.
    */

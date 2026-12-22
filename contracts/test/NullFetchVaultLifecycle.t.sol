@@ -10,7 +10,7 @@ import {FHE, euint64, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
 import {NullFetchVault} from "../src/NullFetchVault.sol";
 import {ConfidentialTokenMock} from "./mocks/ConfidentialTokenMock.sol";
 
-/// @dev P1.5: revoke and close (I6). No settle after the window, one refund only, a second revoke
+/// @dev Revoke and close (I6). No settle after the window, one refund only, a second revoke
 ///      cannot move the end, and the key and the slot come back.
 contract NullFetchVaultLifecycleTest is TestFhevm {
     NullFetchVault internal vault;

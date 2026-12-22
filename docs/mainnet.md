@@ -9,8 +9,9 @@ as read from the protocol documentation at the version we build against, or as a
 
 ## What carries over unchanged
 
-The contract. `NullFetchVault` inherits `ZamaBscConfig`, which covers BNB Chain (56) and BNB Chain
-testnet (97) from the same source file. Deploying on mainnet needs no change to the contract, and no
+The contract. `NullFetchVault` inherits `ZamaBscConfig`, which covers BNB Chain (56), BNB Chain
+testnet (97) and the local chain (31337) from the same source file, which is how the Foundry suite
+runs at all. Deploying on mainnet needs no change to the contract, and no
 second configuration to keep in step. On any chain outside that config the constructor reverts with
 `ZamaProtocolUnsupported`, which is the failure you want: loud, and at deploy time.
 
@@ -117,7 +118,9 @@ Three things follow, and they are worth doing before mainnet rather than after:
 
 1. **Keep the settler separate from the owner.** They can be the same address and the contract does
    not care. Keeping them apart is what makes the paragraph above true: the owner address holds the
-   money and never has to be online, and the settler is online and holds no money.
+   money and never has to be online, and the settler is online and holds no money. The two demo
+   listings on testnet use one address for both, so the bound above does not hold for them. There, a
+   stolen settler key is also the revenue holder's key.
 2. **Rotate on suspicion.** `updateApi` changes the settler, and the owner calls it. Rotation is
    cheap and does not disturb open sessions, though `refreshAcl` is needed to grant the new settler
    access to sessions that were already open.
