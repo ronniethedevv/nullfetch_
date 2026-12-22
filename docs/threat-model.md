@@ -216,6 +216,12 @@ set-aside, the rule that a set-aside is the smaller of the cap and the balance, 
 settlement window, the one-open-session-per-key guard, the grant that lets a buyer read their own
 spending, and the refund arithmetic on close were each altered in turn, and in every case the suite
 failed and named the fault. Removing the clamp, for example, charged 18,446,744,073,709,551,615,
+
+Those mutations were run against a test harness. The same invariants were then attacked on the deployed
+vault itself: 27 attacks, 22 of them mined as real transactions on BNB Smart Chain testnet, each keyed to
+the invariant it tries to break and each linked to its receipt. None got through, and the vault's public
+state was identical before and after. The record is in [live-attacks.md](live-attacks.md), rebuildable
+with one command.
 which is the wrap that the saturating subtraction exists to prevent.
 
 What is not covered: the contract has not been audited. The figures in `docs/gas-and-fhe-costs.md`

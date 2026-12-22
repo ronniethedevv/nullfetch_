@@ -121,6 +121,29 @@ The invariants were not only tested, they were checked by breaking them: six of 
 the contract one at a time, and every mutation made the suite fail. The list is in
 [docs/threat-model.md](docs/threat-model.md).
 
+### Attacks against the live vault
+
+Tests prove the contract refuses things in a test harness. [docs/live-attacks.md](docs/live-attacks.md)
+shows it refusing them on chain. Twenty-seven attacks were aimed at the deployed vault, each one keyed
+to the invariant it tries to break: settling an API you do not settle for, revoking a buyer's session as
+the seller being paid, replaying a revoke to push a session's end out, opening a second session on a live
+key, settling a batch of thirteen, settling with an empty proof so a lent handle would pass as a metered
+total, withdrawing money that was never deposited.
+
+Twenty-two were mined as real transactions, so every row carries a link and you can read the revert
+yourself. The other five are attacks by an account with no part in the system, simulated from an address
+nobody holds, which is why they need no key. The summary line is the one that matters:
+
+```text
+Attacks: 27. Mined as real transactions: 22. Simulated only: 5.
+Broke a rule: 0. Refused for another reason than expected: 0.
+Gas spent on the mined attacks: 630,179.
+```
+
+The run also reads the vault's public state before and after and reports whether anything moved. Nothing
+did. Rebuild the whole file with `node scripts/attack-testnet.mjs --send`, or simulate every attack and
+send nothing by leaving off the flag.
+
 ### The rest: run the whole loop
 
 [Run it yourself](#run-it-yourself) at the end of this file starts the web app and the demo seller
