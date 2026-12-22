@@ -14,7 +14,7 @@ import {
 } from "../src/agent/run.ts";
 import type { DirectRefusal } from "../src/agent/run.ts";
 
-const VAULT = "0x56A6528275d0428A5DcaaBD1B0BCf5164D310EF5" as const;
+const VAULT = "0xA75A504Fa387087eb923911c954BEF3EfbA9B207" as const;
 // The same well-known test key the gate's tests sign with. It controls nothing, and here it signs
 // a request to a fake server, so it never touches a chain.
 const SESSION = "1:0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d";

@@ -43,27 +43,33 @@ chain rather than copied from a log.
 | Operation           | First run | Second run | Paid by     |
 | ------------------- | --------- | ---------- | ----------- |
 | `registerApi`       | 143,058   | 125,958    | the seller  |
-| `wrap` the token    | 379,761   | 354,360    | the buyer   |
-| `deposit`           | 1,072,703 | 1,034,193  | the buyer   |
+| `wrap` the token    | 354,360   | 354,360    | the buyer   |
+| `deposit`           | 1,072,715 | 1,034,193  | the buyer   |
 | `openSession`       | 776,872   | 759,784    | the buyer   |
-| `settle`, 1 session | 590,796   | 577,687    | the settler |
+| `settle`, 1 session | 590,784   | 577,699    | the settler |
 | `withdraw`          | 491,857   | 491,857    | the buyer   |
-| `withdrawRevenue`   | 517,236   | 491,835    | the seller  |
+| `withdrawRevenue`   | 491,835   | 491,835    | the seller  |
 | `revokeSession`     | 33,658    | not run    | the buyer   |
 
-Deploying the vault cost 4,511,709 gas for 20,275 bytes of runtime bytecode. A whole run, from
-registering a listing to both parties withdrawing, cost 4,071,762 gas the first time and 3,918,053
+Deploying the vault cost 4,524,366 gas for 20,335 bytes of runtime bytecode. A whole run, from
+registering a listing to both parties withdrawing, cost 4,003,860 gas the first time and 3,918,065
 the second. Those totals also carry two steps the table leaves out, minting the test USDC and
 approving the wrapper, because a run has to fund itself before it can do anything.
 
 **The second run is cheaper because the first one paid for the cold storage.** The difference is
-about 154,000 gas, spread across every operation that touches a slot another run had already
-written. `withdraw` is identical in both runs because it writes the same slots either way. Estimate
-from the second column, not the first: a real deployment's second user is the normal case.
+85,795 gas, spread across the operations that touch a slot the other run had already written.
+`withdraw` is identical in both runs because it writes the same slots either way. Estimate from the
+second column, not the first: a real deployment's second user is the normal case.
+
+One detail worth having, because it explains why the first column is lower than an earlier
+measurement of the same code. These runs are against a freshly deployed vault, but the confidential
+token it calls is the same contract as before, and its slots were already warm. So `wrap` and
+`withdrawRevenue` cost the same in both columns here, where against a cold token they differed. A
+genuinely first-ever run, cold vault and cold token both, is more expensive than either column.
 
 **On what a call costs.** These transactions were mined at 0.1 gwei, which is BSC testnet being
 quiet, and put the whole loop at about 0.0004 tBNB. Mainnet is not a reliable guide from this: at 1
-gwei the same loop is about 0.0039 BNB and at 3 gwei about 0.0118 BNB. What the figures do settle is
+gwei the same loop is about 0.0040 BNB and at 3 gwei about 0.0120 BNB. What the figures do settle is
 the shape of the cost. The three confidential operations, `deposit`, `openSession` and `settle`, are
 each roughly 0.5 to 1.1 million gas, which is ten to twenty times an ordinary ERC-20 transfer, and
 `revokeSession` is 33,658 because it writes one timestamp and touches nothing encrypted.

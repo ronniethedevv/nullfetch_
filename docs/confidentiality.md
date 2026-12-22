@@ -5,7 +5,7 @@ stays public. `docs/threat-model.md` covers what an attacker gets and what the d
 protect. This document is the detail underneath it.
 
 Everything here is about `contracts/src/NullFetchVault.sol`, the contract deployed at
-`0x56A6528275d0428A5DcaaBD1B0BCf5164D310EF5` on BSC testnet, whose source Sourcify reports as an
+`0xA75A504Fa387087eb923911c954BEF3EfbA9B207` on BSC testnet, whose source Sourcify reports as an
 exact match for that address.
 
 ## The four encrypted values

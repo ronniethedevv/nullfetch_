@@ -3,7 +3,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { clientSnippet, generateSessionKey, originOf, sessionString } from "../src/lib/session-key.ts";
 import { parseSessionString } from "../../../packages/client/src/session.ts";
 
-const VAULT = "0x56A6528275d0428A5DcaaBD1B0BCf5164D310EF5" as const;
+const VAULT = "0xA75A504Fa387087eb923911c954BEF3EfbA9B207" as const;
 
 describe("a generated session key", () => {
   it("gives an address that matches its key", () => {

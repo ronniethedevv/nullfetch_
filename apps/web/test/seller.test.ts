@@ -10,7 +10,7 @@ import {
   problemFor,
 } from "../src/lib/seller.ts";
 
-const VAULT = "0x56A6528275d0428A5DcaaBD1B0BCf5164D310EF5" as const;
+const VAULT = "0xA75A504Fa387087eb923911c954BEF3EfbA9B207" as const;
 const SETTLER = "0xBfaB70789367F3eF5f9cBE84608b8f62Af557614";
 
 function draft(overrides: Partial<Parameters<typeof checkListing>[0]> = {}) {

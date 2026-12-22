@@ -35,11 +35,45 @@ const wallets = {
 };
 
 const HANDLE = "0x0000000000000000000000000000000000000000000000000000000000000000";
-const LIVE_KEY = "0x3f0cB8F1d360b957461207bDB496516A8F488957"; // session 2's key, still live
+const now = () => BigInt(Math.floor(Date.now() / 1000));
+
+// The key of a session that is still live, read from the chain rather than written down here. The
+// attack that matters is opening a second session on a key that already has one, and a key pinned
+// in this file stops being live the moment the vault is redeployed, which turns that attack into a
+// test of nothing without saying so.
+const LIVE_KEY = await (async () => {
+  const count = await publicClient.readContract({ address: VAULT, abi: ABI, functionName: "sessionCount" });
+  for (let id = count; id >= 1n; id -= 1n) {
+    const session = await publicClient.readContract({
+      address: VAULT,
+      abi: ABI,
+      functionName: "getSession",
+      args: [id],
+    });
+    if (session.revokedAt === 0n && session.closed !== true && BigInt(session.expiresAt) > now()) {
+      return session.sessionKey;
+    }
+  }
+  throw new Error("No live session to aim the one-session-per-key attack at. Run the smoke loop first.");
+})();
+
+/** A session that is already revoked, for the double-revoke attack, or undefined if there is none. */
+const REVOKED_SESSION = await (async () => {
+  const count = await publicClient.readContract({ address: VAULT, abi: ABI, functionName: "sessionCount" });
+  for (let id = 1n; id <= count; id += 1n) {
+    const session = await publicClient.readContract({
+      address: VAULT,
+      abi: ABI,
+      functionName: "getSession",
+      args: [id],
+    });
+    if (BigInt(session.revokedAt) !== 0n) return id;
+  }
+  return undefined;
+})();
 const ids = (n) => Array.from({ length: n }, (_, i) => BigInt(i + 1));
 const handles = (n) => Array.from({ length: n }, () => HANDLE);
 const long = "x".repeat(257);
-const now = () => BigInt(Math.floor(Date.now() / 1000));
 
 const attacks = [
   // I8: only the API's settler may settle, only its owner may change it or refresh its ACL.
@@ -115,7 +149,12 @@ const attacks = [
     what: "revoke a session that is already revoked, to push its end out",
     expect: "AlreadyRevoked",
     fn: "revokeSession",
-    args: [1n],
+    // Whichever session is already revoked, read from the chain. Hard-coding an id meant that on a
+    // freshly deployed vault, where nothing is revoked yet, this attack revoked a live session and
+    // reported itself as having broken a rule. The precondition was missing, not the guard.
+    args: [REVOKED_SESSION ?? 0n],
+    skipWhen: REVOKED_SESSION === undefined,
+    skipReason: "no revoked session on this vault yet, so there is nothing to revoke twice",
   },
   {
     id: "A9",
@@ -338,6 +377,19 @@ const rows = [];
 for (const a of attacks) {
   const from = SENDERS[a.sender];
   const row = { ...a, from };
+
+  // An attack whose setup is not on this vault is reported as not attempted, never as refused and
+  // never as a finding. Saying "refused as expected" about a guard that was never reached would be
+  // the worst outcome here: a table of green rows that proves less than it claims.
+  if (a.skipWhen === true) {
+    row.verdict = "NOT ATTEMPTED";
+    row.simulated = "skipped";
+    row.reason = a.skipReason ?? "precondition not present on this vault";
+    rows.push(row);
+    console.log(`${a.id.padEnd(4)} ${a.inv.padEnd(4)} ${row.verdict.padEnd(26)} ${row.reason}`);
+    continue;
+  }
+
   try {
     await publicClient.simulateContract({ address: VAULT, abi: ABI, functionName: a.fn, args: a.args, account: from });
     row.simulated = "NOT REFUSED";
@@ -380,6 +432,7 @@ const after = await snapshot();
 const changed = Object.keys(before).filter((k) => before[k] !== after[k]);
 
 const broke = rows.filter((r) => r.verdict === "BROKE A RULE");
+const skipped = rows.filter((r) => r.verdict === "NOT ATTEMPTED");
 const other = rows.filter((r) => r.verdict === "refused for another reason");
 const mined = rows.filter((r) => r.hash);
 const fees = mined.reduce((t, r) => t + r.gasUsed, 0n);
@@ -391,7 +444,9 @@ const lines = [
   "every attack and sends nothing.",
   "",
   `- Built ${new Date().toISOString().replace("T", " ").slice(0, 19)} UTC against \`${VAULT}\` on BNB Smart Chain testnet (chain 97).`,
-  `- Attacks: ${rows.length}. Mined as real transactions: ${mined.length}. Simulated only: ${rows.length - mined.length}.`,
+  `- Attacks: ${rows.length}. Mined as real transactions: ${mined.length}. Simulated only: ${
+    rows.length - mined.length - skipped.length
+  }.${skipped.length > 0 ? ` Not attempted: ${skipped.length}.` : ""}`,
   `- **Broke a rule: ${broke.length}. Refused for another reason than expected: ${other.length}.**`,
   `- Gas spent on the mined attacks: ${fees.toLocaleString("en-US")}.`,
   changed.length === 0
@@ -434,7 +489,9 @@ lines.push(
 // thrown the evidence away.
 const out = SEND ? "docs/live-attacks.md" : "docs/live-attacks.simulated.md";
 writeFileSync(out, lines.join("\n"));
-console.log(`\n${rows.length} attacks, ${broke.length} broke a rule, ${other.length} refused for another reason.`);
+console.log(
+  `\n${rows.length} attacks, ${broke.length} broke a rule, ${other.length} refused for another reason, ${skipped.length} not attempted.`,
+);
 console.log(`Mined ${mined.length}, gas ${fees}. Wrote ${out}`);
 if (!SEND) console.log("Simulation only: docs/live-attacks.md was left as it is. Pass --send to replace it.");
 console.log(changed.length === 0 ? "Public state unchanged by the run." : `STATE CHANGED: ${changed.join(", ")}`);

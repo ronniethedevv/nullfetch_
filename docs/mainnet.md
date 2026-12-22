@@ -69,7 +69,7 @@ long-running backend and would be worth doing before mainnet, but it is a tidyin
 
 ## Before an audit
 
-The contract is 20,275 bytes of runtime bytecode and one file. An auditor should be pointed at these
+The contract is 20,335 bytes of runtime bytecode and one file. An auditor should be pointed at these
 first, in roughly this order, because they are where the bugs were during development:
 
 1. **Handle determinism.** Two values derived by the same operation on the same operands get the

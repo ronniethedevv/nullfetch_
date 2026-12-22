@@ -12,10 +12,10 @@ without that limit being published on chain.
 
 | What                 | Where                                                                                                                          |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Vault, BSC testnet   | [`0x56A6528275d0428A5DcaaBD1B0BCf5164D310EF5`](https://testnet.bscscan.com/address/0x56A6528275d0428A5DcaaBD1B0BCf5164D310EF5) |
+| Vault, BSC testnet   | [`0xA75A504Fa387087eb923911c954BEF3EfbA9B207`](https://testnet.bscscan.com/address/0xA75A504Fa387087eb923911c954BEF3EfbA9B207) |
 | Confidential token   | [`0xbD875FBC6048461f703691793049Da082CeF9e78`](https://testnet.bscscan.com/address/0xbD875FBC6048461f703691793049Da082CeF9e78) |
 | Underlying test USDC | [`0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC`](https://testnet.bscscan.com/address/0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC) |
-| Verified source      | [Sourcify, exact match](https://repo.sourcify.dev/97/0x56A6528275d0428A5DcaaBD1B0BCf5164D310EF5)                               |
+| Verified source      | [Sourcify, exact match](https://repo.sourcify.dev/97/0xA75A504Fa387087eb923911c954BEF3EfbA9B207)                               |
 
 The vault has no owner, no roles, no pause and no upgrade path. Its constructor stores one
 immutable address, the token.
@@ -30,7 +30,7 @@ You need [Foundry](https://getfoundry.sh)'s `cast` and no keys. These calls only
 below were read on 22 December 2026, with these exact commands against the deployed vault.
 
 ```sh
-V=0x56A6528275d0428A5DcaaBD1B0BCf5164D310EF5
+V=0xA75A504Fa387087eb923911c954BEF3EfbA9B207
 R=https://bsc-testnet-rpc.publicnode.com
 
 cast call $V "token()(address)"        --rpc-url $R
@@ -63,11 +63,11 @@ cast call $V "confidentialBalanceOf(address)(bytes32)" $B --rpc-url $R
 ```
 
 ```text
-30000000 [3e7]
-0x2b14e6ba3ba5f5659900b81b608bc27abf107c947cff00000000000000610500
+60000000 [6e7]
+0xc402640fadc4b4773c97738425a7f0445cfa76957eff00000000000000610500
 ```
 
-The first is a plain ERC-20 balance: 30 test USDC, readable by anyone. The second is this buyer's
+The first is a plain ERC-20 balance: 60 test USDC, readable by anyone. The second is this buyer's
 balance inside the vault, and it is a handle, not a number. Nobody the contract names can turn it
 into an amount without that buyer's signed permission, and the contract names only that buyer. A
 threshold of Zama's KMS nodes can, which is how the protocol works and not something this design
@@ -256,7 +256,7 @@ import { createGate, createRequestHandler } from "@nullfetch/gate";
 
 const gate = await createGate({
   chainId: 97,
-  vault: "0x56A6528275d0428A5DcaaBD1B0BCf5164D310EF5",
+  vault: "0xA75A504Fa387087eb923911c954BEF3EfbA9B207",
   apiId: 1n,
   publicOrigin: "https://api.example.com",
   upstreamUrl: "http://127.0.0.1:8545",
@@ -296,7 +296,7 @@ if (session === undefined) throw new Error("NULLFETCH_SESSION is not set.");
 const client = createNullFetchClient({
   session,
   chainId: 97,
-  vault: "0x56A6528275d0428A5DcaaBD1B0BCf5164D310EF5",
+  vault: "0xA75A504Fa387087eb923911c954BEF3EfbA9B207",
 });
 
 const response = await client.fetch("https://api.example.com/rpc", {
@@ -318,7 +318,7 @@ const tunnel = createTunnel();
 const client = createNullFetchClient({
   session,
   chainId: 97,
-  vault: "0x56A6528275d0428A5DcaaBD1B0BCf5164D310EF5",
+  vault: "0xA75A504Fa387087eb923911c954BEF3EfbA9B207",
   fetch: createNymFetch(tunnel),
   routed: true,
 });

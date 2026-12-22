@@ -58,10 +58,10 @@ one of them is bound to the party it concerns: an API's owner, a session's buyer
 or anyone at all for the two that are deliberately open.
 
 That is a checkable claim rather than a promise. The deployment on BSC testnet is a single
-non-upgradeable contract at `0x56A6528275d0428A5DcaaBD1B0BCf5164D310EF5`, and its source is verified
+non-upgradeable contract at `0xA75A504Fa387087eb923911c954BEF3EfbA9B207`, and its source is verified
 against `contracts/src/NullFetchVault.sol` on Sourcify as an exact match, both runtime and creation
 bytecode. BscScan does not render a Sourcify match on its source tab, so read it at
-`sourcify.dev/server/v2/contract/97/0x56A6528275d0428A5DcaaBD1B0BCf5164D310EF5`.
+`sourcify.dev/server/v2/contract/97/0xA75A504Fa387087eb923911c954BEF3EfbA9B207`.
 
 The two open entry points are worth naming. `registerApi` is permissionless, which is the risk
 described under lookalike listings below. `closeSession` is permissionless once a session's window
