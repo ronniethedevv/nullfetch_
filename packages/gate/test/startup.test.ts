@@ -2,6 +2,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { createChainSettler } from "../src/chain-settler.ts";
 import { createZamaDecryptor } from "../src/decrypt.ts";
 import { loadDeployment } from "../src/deployment.ts";
 import { GateStartupError } from "../src/errors.ts";
@@ -85,6 +86,40 @@ describe("the transport secret", () => {
     expect(() => createZamaDecryptor({ ...clients, transportKeyPairDerivationSecret: new Uint8Array(16) })).toThrow(
       /at least 32 bytes/,
     );
+  });
+});
+
+describe("the chain settler", () => {
+  const SECRET = "a".repeat(64);
+
+  it("refuses to build without an account to send from", () => {
+    expect(() =>
+      createChainSettler({
+        publicClient: {} as never,
+        walletClient: {} as never,
+        vault: VAULT,
+        transportKeyPairDerivationSecret: SECRET,
+      }),
+    ).toThrow(GateStartupError);
+  });
+
+  // MAX_BATCH is read from the contract rather than copied into this package, so raising or
+  // lowering the constant cannot leave the gate submitting batches the chain refuses. A test that
+  // asserted the number 12 would pass whether or not the gate ever asked.
+  it("reads the batch limit from the contract instead of carrying its own copy", async () => {
+    const readContract = vi.fn(async () => 7n);
+    const settler = createChainSettler({
+      publicClient: { readContract } as never,
+      walletClient: { account: { address: VAULT } } as never,
+      vault: VAULT,
+      transportKeyPairDerivationSecret: SECRET,
+    });
+
+    expect(await settler.maxBatch()).toBe(7);
+    expect(readContract.mock.calls.length).toBe(1);
+    const [call] = readContract.mock.calls as unknown as [[{ address: string; functionName: string }]];
+    expect(call[0].functionName).toBe("MAX_BATCH");
+    expect(call[0].address).toBe(VAULT);
   });
 });
 

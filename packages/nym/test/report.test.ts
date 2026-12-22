@@ -187,4 +187,26 @@ describe("the report", () => {
     expect(text).toContain("known Nym exit:      true");
     expect(text).toContain("Tunnel setup  9000ms");
   });
+
+  // The bypass this package exists to catch is a connection made straight to an address, with no
+  // DNS lookup to match a hostname against. The printed table has to name it as that rather than
+  // leave a blank where the host would go.
+  it("names a bypass that never looked a hostname up", () => {
+    const text = formatRoutingReport(
+      buildRoutingReport({
+        routed: [{ destination: "gate.example.com:443", route: "nym", ms: 900, ok: true }],
+        sourceAddress: PASSING_SOURCE,
+        bypass: {
+          pass: false,
+          bypasses: [{ address: "203.0.113.x", port: 443, phase: "app" }],
+          counts: { setup: 1, app: 1 },
+        },
+        now: NOW,
+      }),
+    );
+
+    expect(text).toContain("Routing report  FAIL");
+    expect(text).toContain("no DNS lookup");
+    expect(text).toContain("203.0.113.x");
+  });
 });

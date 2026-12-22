@@ -81,6 +81,37 @@ describe("the routed fetch", () => {
     expect(mixFetch.mock.calls.length).toBe(1);
   });
 
+  // A routed call that never settles has to end in an error the caller can see. Without the
+  // deadline it would hang for as long as the tunnel keeps the request, which in a UI reads as a
+  // frozen page and in a script as a process that never exits.
+  it("gives up on a routed call that never answers", async () => {
+    vi.useFakeTimers();
+    try {
+      const mixFetch = vi.fn(
+        async (_input: unknown, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => {
+              reject(init.signal?.reason ?? new Error("aborted"));
+            });
+          }),
+      );
+      const nymFetch = createNymFetch(createTunnel({ driver: driver({ mixFetch }) }), { timeoutMs: 1_000 });
+
+      const call = nymFetch("https://gate.example.com/rpc");
+      const settled = call.then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      await vi.advanceTimersByTimeAsync(1_000);
+      const error = await settled;
+
+      expect(isNymError(error)).toBe(true);
+      expect((error as Error).message).toMatch(/timed out/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("reports a flow with a destination and no path", async () => {
     const flows: RoutedFlow[] = [];
     const nymFetch = createNymFetch(createTunnel({ driver: driver() }), { onFlow: (flow) => flows.push(flow) });

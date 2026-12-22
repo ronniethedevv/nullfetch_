@@ -210,6 +210,14 @@ in any event, parameter, return value or storage slot except the price, and noth
 encrypted value. On the request layer: the gate refuses bad signatures, stale timestamps and reused
 nonces. On the network: nothing reaches a routed host directly in routed mode.
 
+A passing suite says the tests ran, not that they would notice a break, so the six invariants with
+money or access behind them were checked by breaking them. The clamp that keeps spending inside a
+set-aside, the rule that a set-aside is the smaller of the cap and the balance, the end of the
+settlement window, the one-open-session-per-key guard, the grant that lets a buyer read their own
+spending, and the refund arithmetic on close were each altered in turn, and in every case the suite
+failed and named the fault. Removing the clamp, for example, charged 18,446,744,073,709,551,615,
+which is the wrap that the saturating subtraction exists to prevent.
+
 What is not covered: the contract has not been audited. The figures in `docs/gas-and-fhe-costs.md`
 come from testnet. The network privacy claims are tested against the mixnet in a separate workflow
 rather than in CI, because a mixnet route cannot be made deterministic.

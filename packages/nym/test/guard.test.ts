@@ -35,6 +35,20 @@ describe("the browser leak guard", () => {
     expect(guard.blocked()).toEqual(["gate.example.com"]);
   });
 
+  // A URL that will not parse has no host to compare, so the guard cannot call it routed and
+  // leaves it alone. The alternative, refusing anything unparseable, would break a page's own
+  // requests for no privacy gain: an unparseable URL reaches no host either.
+  it("lets a request through when its URL will not parse", async () => {
+    const page = target();
+    installLeakGuard(page, { routedHosts: ["gate.example.com"] });
+
+    // Throws in the URL constructor even with a base, where a string like "::nonsense::" would
+    // quietly resolve to a path on the base's own host and never reach this branch.
+    await page.fetch("http://a b");
+
+    expect(page.calls.length).toBe(1);
+  });
+
   it("lets other hosts through, because only routed hosts are its business", async () => {
     const page = target();
     installLeakGuard(page, { routedHosts: ["gate.example.com"] });
