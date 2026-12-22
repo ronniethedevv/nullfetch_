@@ -20,6 +20,122 @@ that limit is.
 The vault has no owner, no roles, no pause and no upgrade path. Its constructor stores one
 immutable address, the token.
 
+## For judges
+
+Three ways in, depending on how much time you have. The first needs nothing but a terminal.
+
+### Thirty seconds: read the live vault yourself
+
+You need [Foundry](https://getfoundry.sh)'s `cast` and no keys. These calls only read. The outputs
+below were read on 22 December 2026, with these exact commands against the deployed vault.
+
+```sh
+V=0x56A6528275d0428A5DcaaBD1B0BCf5164D310EF5
+R=https://bsc-testnet-rpc.publicnode.com
+
+cast call $V "token()(address)"        --rpc-url $R
+cast call $V "MAX_BATCH()(uint256)"    --rpc-url $R
+cast call $V "apiCount()(uint256)"     --rpc-url $R
+cast call $V "sessionCount()(uint256)" --rpc-url $R
+cast call $V "batchCount(uint256)(uint256)" 1 --rpc-url $R
+```
+
+```text
+0xbD875FBC6048461f703691793049Da082CeF9e78
+12
+2
+2
+1
+```
+
+Two APIs registered, two sessions opened, one settlement batch closed against the first API. The
+batch size of 12 is not a gas choice: it is what the FHE compute limit allows, and
+[docs/gas-and-fhe-costs.md](docs/gas-and-fhe-costs.md) shows the arithmetic.
+
+Now the two reads that are the whole point of the project. The same account, in the public token and
+in the vault:
+
+```sh
+B=0x558dE301eAf2E06f8e3E96723b09d19560A93837
+
+cast call 0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC "balanceOf(address)(uint256)" $B --rpc-url $R
+cast call $V "confidentialBalanceOf(address)(bytes32)" $B --rpc-url $R
+```
+
+```text
+30000000 [3e7]
+0x2b14e6ba3ba5f5659900b81b608bc27abf107c947cff00000000000000610500
+```
+
+The first is a plain ERC-20 balance: 30 test USDC, readable by anyone. The second is this buyer's
+balance inside the vault, and it is a handle, not a number. Nobody can turn it into an amount
+without that buyer's signed permission, and that includes us. The seller's revenue reads the same
+way, and so does every set-aside and every running total.
+
+One read that is meant to be public:
+
+```sh
+cast call $V "getApi(uint256)((address,address,uint64,bool,string,string))" 1 --rpc-url $R
+```
+
+```text
+(0xBfaB70789367F3eF5f9cBE84608b8f62Af557614, 0xBfaB70789367F3eF5f9cBE84608b8f62Af557614, 1000, true, "NullFetch demo RPC", "http://127.0.0.1:8787/rpc")
+```
+
+The price of one call, 1000 base units, is public by design: a buyer has to know what they are
+agreeing to pay. It is the only money value in the system that is not encrypted. The endpoint in
+that listing points at a local gate, because the registry is permissionless and anyone may register
+any name and endpoint. Nothing in the system treats a listing as an endorsement.
+
+### Five minutes: run the tests
+
+No network, no keys, no testnet funds. Run on Node v22.23.5, npm 10.9.9 and forge 1.7.1:
+
+```sh
+git clone https://github.com/ronniethedevv/nullfetch_.git
+cd nullfetch_
+npm ci
+npm test
+npm run test:contracts
+```
+
+The summary lines, exactly as printed:
+
+```text
+Tests  63 passed (63)       @nullfetch/client
+Tests  132 passed (132)     @nullfetch/gate
+Tests  67 passed (67)       @nullfetch/nym
+Tests  24 passed (24)       apps/agent-demo
+Tests  36 passed (36)       apps/demo-rpc
+Tests  156 passed (156)     apps/web
+
+Ran 15 test suites in 44.82s: 149 tests passed, 0 failed, 0 skipped (149 total tests)
+```
+
+478 TypeScript tests and 149 contract tests. What they do not cover: nothing here touches a live
+network, a wallet, or the Zama relayer. The one contract test that wants a fork skips itself unless
+`BNB_SMART_CHAIN_TESTNET_RPC_URL` is set. The chain side is covered by the transactions above and in
+[docs/gas-and-fhe-costs.md](docs/gas-and-fhe-costs.md).
+
+The invariants were not only tested, they were checked by breaking them: six of them were mutated in
+the contract one at a time, and every mutation made the suite fail. The list is in
+[docs/threat-model.md](docs/threat-model.md).
+
+### The rest: run the whole loop
+
+[Run it yourself](#run-it-yourself) at the end of this file starts the web app and the demo seller
+locally against the live testnet vault.
+
+### How this maps to the judging criteria
+
+| Criterion              | What it asks                                                 | Where to see it                                                                                                                                                                                                                                                                                                                                  |
+| ---------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Use case               | What becomes possible when financial data stays confidential | [The problem](#the-problem). Prepaid API billing on chain is unusable in the clear, because it publishes every customer's spending and every seller's revenue. The handle you read above is what makes it work.                                                                                                                                  |
+| Confidentiality design | What stays encrypted and who can decrypt it                  | [Who can see what](#who-can-see-what) and [docs/confidentiality.md](docs/confidentiality.md): the four encrypted values, the eight public events, the counted access surface (12 account grants, 0 public decryptions), and the two leaks handle determinism caused during development. Then [docs/network-privacy.md](docs/network-privacy.md). |
+| Functionality          | The full application on BSC testnet                          | The reads above, and the deposit, approve, settle, revoke, close and withdraw transactions in [docs/gas-and-fhe-costs.md](docs/gas-and-fhe-costs.md), each one from the live vault.                                                                                                                                                              |
+| User experience        | Encrypted state that is straightforward to use               | [For buyers and agents](#for-buyers-and-agents) and [For sellers](#for-sellers). One signature shows your numbers for a day, approve and revoke are one screen each, balances never expire, and a seller adds two lines.                                                                                                                         |
+| Mainnet readiness      | Clean, tested, documented code and a path to production      | The test run above, CI on every commit, [docs/gas-and-fhe-costs.md](docs/gas-and-fhe-costs.md), and [docs/mainnet.md](docs/mainnet.md), which says plainly what is not ready and why one blocker is not ours to clear.                                                                                                                           |
+
 ## The problem
 
 Paying for an API today means holding its key. The key is a bearer token with no limit on it: it
@@ -244,7 +360,7 @@ npm run test:contracts
 npm run dev:web
 ```
 
-475 TypeScript tests and 149 contract tests. Both run with no network: the one test that wants a
+478 TypeScript tests and 149 contract tests. Both run with no network: the one test that wants a
 testnet RPC skips itself unless `BNB_SMART_CHAIN_TESTNET_RPC_URL` is set. Two scanners run in CI
 alongside them, one failing the build on any plaintext amount in a public parameter, return value,
 event field or struct member except the price, and one walking the Solidity syntax tree for
