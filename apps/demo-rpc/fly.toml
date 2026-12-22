@@ -1,0 +1,59 @@
+# One worked example of a host for the demo seller. Any container host runs the Dockerfile next
+# to this file; Fly is here because it gives a persistent volume on the free tier, and the gate's
+# state file is the one thing this app cannot afford to lose on a redeploy.
+#
+#   fly launch --no-deploy --copy-config --dockerfile apps/demo-rpc/Dockerfile
+#   fly volumes create nullfetch_state --size 1 --region lhr
+#   fly secrets set SETTLER_PRIVATE_KEY=... TRANSPORT_KEY_DERIVATION_SECRET=... \
+#       BNB_SMART_CHAIN_TESTNET_RPC_URL=... DEMO_UPSTREAM_RPC_URL=...
+#   fly deploy
+#
+# Run fly launch from the repository root: the image needs the root lockfile.
+
+app = "nullfetch-seller"
+primary_region = "lhr"
+
+[build]
+  dockerfile = "apps/demo-rpc/Dockerfile"
+
+[env]
+  NF_CHAIN_ID = "97"
+  NF_HOST = "0.0.0.0"
+  NF_PORT = "8787"
+  NF_STATE_PATH = "/data/gate-state.json"
+  # Fly puts its proxy in front, so the caller's address is the last entry of x-forwarded-for
+  # rather than the socket address. Wrong here and /nf/whoami reports Fly instead of the caller.
+  NF_TRUSTED_PROXY_HOPS = "1"
+  # The API's registry id and the origin buyers sign. NF_PUBLIC_ORIGIN must be a bare origin with
+  # no path and no trailing slash: the gate compares it byte for byte against what was signed, and
+  # anything else rejects every request with a 401.
+  NF_API_ID = "1"
+  NF_PUBLIC_ORIGIN = "https://nullfetch-seller.fly.dev"
+
+# Secrets, set with `fly secrets set` and never in this file:
+#   SETTLER_PRIVATE_KEY, TRANSPORT_KEY_DERIVATION_SECRET,
+#   BNB_SMART_CHAIN_TESTNET_RPC_URL, DEMO_UPSTREAM_RPC_URL
+
+[[mounts]]
+  source = "nullfetch_state"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8787
+  force_https = true
+  # Not to zero. A cold start takes long enough that the first signed request can age past the
+  # 60 second window the gate allows, and the caller has paid for that call either way.
+  min_machines_running = 1
+  auto_stop_machines = "off"
+  auto_start_machines = true
+
+  [[http_service.checks]]
+    grace_period = "30s"
+    interval = "30s"
+    timeout = "5s"
+    method = "GET"
+    path = "/healthz"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

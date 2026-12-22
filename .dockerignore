@@ -1,0 +1,21 @@
+# The image is built from the repository root. Keep out everything the seller does not run on.
+node_modules
+**/node_modules
+.git
+.github
+.context
+out
+cache
+broadcast
+dist
+coverage
+apps/web/dist
+contracts/out
+contracts/cache
+contracts/lib
+.nullfetch
+*.log
+.env
+.env.*
+!.env.example
+routing-report.json

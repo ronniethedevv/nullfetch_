@@ -58,6 +58,20 @@ describe("configuration", () => {
     expect(() => loadConfig(env({ SETTLER_PRIVATE_KEY: "0xdeadbeef" }))).toThrow(/32-byte hex/);
   });
 
+  // Most hosts inject PORT and do not let you rename it. Without the fallback the process listens
+  // on 8787 while the host routes to $PORT, and every request fails with nothing in the log.
+  it("falls back to PORT when NF_PORT is not set", () => {
+    expect(loadConfig(env({ PORT: "8080" })).port).toBe(8080);
+  });
+
+  it("prefers NF_PORT over an injected PORT, because one is a choice and the other is a default", () => {
+    expect(loadConfig(env({ NF_PORT: "9000", PORT: "8080" })).port).toBe(9000);
+  });
+
+  it("still refuses a port that is not a number, whichever name carries it", () => {
+    expect(() => loadConfig(env({ PORT: "http" }))).toThrow(/PORT must be a whole number/);
+  });
+
   it("refuses a transport secret under 32 bytes", () => {
     expect(() => loadConfig(env({ TRANSPORT_KEY_DERIVATION_SECRET: "a".repeat(62) }))).toThrow(/at least 32 bytes/);
   });

@@ -133,6 +133,11 @@ vault's events and decrypts the figures the settler is allowed to read. Settleme
 loop, `createSettlementLoop`, which batches and submits. `apps/demo-rpc` is a complete working
 seller in about 160 lines.
 
+`apps/demo-rpc/Dockerfile` builds the whole thing as an image, and
+[docs/deploying.md](docs/deploying.md) covers the settings that catch people: the origin the gate
+compares byte for byte, the loopback default that a container has to change, and the state file
+that holds metered usage and wants a volume.
+
 Two things a seller does not have to do: store anything per customer beyond the gate's own state
 file, or accept any risk from routed traffic. One thing a seller must not do: rate limit or block
 by network address, because many unrelated callers share a few Nym exit addresses.

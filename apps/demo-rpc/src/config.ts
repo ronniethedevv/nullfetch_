@@ -39,7 +39,12 @@ export function loadConfig(env: Env): DemoConfig {
     rpcUrl: url(env, "BNB_SMART_CHAIN_TESTNET_RPC_URL"),
     deploymentPath: env.NF_DEPLOYMENT_PATH ?? "deployments.json",
     statePath: env.NF_STATE_PATH ?? ".nullfetch/gate-state.json",
-    port: integer(env, "NF_PORT", 8787),
+    // NF_PORT first, then PORT, which most hosts inject and do not let you rename. Without the
+    // fallback a container listens on 8787 while its host routes to $PORT, and every request to
+    // the deployed seller fails with nothing in the logs to say why.
+    port: integer(env, env.NF_PORT !== undefined ? "NF_PORT" : "PORT", 8787),
+    // 127.0.0.1 so a local run is not exposed to the network by accident. A container has to set
+    // 0.0.0.0, or its host cannot reach it; the deploy files in this repo do.
     host: env.NF_HOST ?? "127.0.0.1",
     // 0 by default: with no proxy in front, the socket address is the caller's. A wrong non-zero
     // default would make `/nf/whoami` trust a header the caller can write.
