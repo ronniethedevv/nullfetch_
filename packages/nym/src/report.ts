@@ -17,6 +17,25 @@ export const REPORT_CAVEAT = [
   "seller that is also ours.",
 ].join(" ");
 
+/**
+ * The same text for a run that could not read Nym's exit set.
+ *
+ * A run passes without that check, because the gateway list lives on an endpoint this repository
+ * does not control and a report should not go red for Nym having a bad day. What a report must not
+ * do is keep claiming the check as proven: `REPORT_CAVEAT` states the gateway membership as a
+ * finding, and a reader has no way to tell from that sentence that it was never established. The
+ * middle claim is dropped here rather than softened, so the text says only what the run did.
+ */
+export const REPORT_CAVEAT_EXIT_SET_UNKNOWN = [
+  "This report proves that an intermediary relayed the traffic and that no direct connection of the",
+  "observed class was made during the run. Nym's published set of active exit gateways could not be",
+  "read on this run, so whether the source address the destination saw belongs to that set is NOT",
+  "established here: see `sourceAddress.routedSourceIsKnownNymExit`. It proves nothing about mixing,",
+  "nothing about timing correlation by someone watching both ends, and nothing about any run but",
+  "this one. In Node it is also self-attestation: the same codebase audits itself, against a demo",
+  "seller that is also ours.",
+].join(" ");
+
 export interface OutboundFlow {
   destination: string;
   route: "nym" | "direct";
@@ -101,13 +120,19 @@ export function buildRoutingReport(options: BuildReportOptions): RoutingReport {
 
   // A report passes only when every check passed. The source check is the positive half and the
   // bypass check the negative one, and neither alone is the claim.
+  //
+  // `!== false` on the exit-set check, so a run whose answer is "unknown" still passes: that list
+  // comes from an endpoint this repository does not control. The cost of that choice is that `pass`
+  // alone does not mean the address was matched against the list, so the report's own prose has to
+  // say which of the two source checks actually ran, and `about` below does.
+  const exitSetRead = options.sourceAddress.routedSourceIsKnownNymExit !== "unknown";
   const pass =
     options.bypass.pass &&
     options.sourceAddress.routedSourceDiffersFromDirect &&
     options.sourceAddress.routedSourceIsKnownNymExit !== false;
 
   return {
-    about: REPORT_CAVEAT,
+    about: exitSetRead ? REPORT_CAVEAT : REPORT_CAVEAT_EXIT_SET_UNKNOWN,
     generatedAt: (options.now?.() ?? new Date()).toISOString(),
     pass,
     flows,
@@ -131,7 +156,9 @@ export function formatRoutingReport(report: RoutingReport): string {
   lines.push("");
   lines.push("Source address");
   lines.push(`  differs from direct: ${report.sourceAddress.routedSourceDiffersFromDirect ? "yes" : "no"}`);
-  lines.push(`  known Nym exit:      ${String(report.sourceAddress.routedSourceIsKnownNymExit)}`);
+  const knownExit = report.sourceAddress.routedSourceIsKnownNymExit;
+  const knownExitNote = knownExit === "unknown" ? "  (the exit set could not be read, so this is not proven)" : "";
+  lines.push(`  known Nym exit:      ${String(knownExit)}${knownExitNote}`);
   if (report.sourceAddress.note !== undefined) lines.push(`  note: ${report.sourceAddress.note}`);
   lines.push("");
   lines.push(`Bypass check  ${report.bypass.pass ? "PASS" : "FAIL"}`);

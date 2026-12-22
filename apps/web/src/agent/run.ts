@@ -368,7 +368,18 @@ export function routingLine(
  * at all, and that is not a leak, it is a check nobody ran yet.
  */
 export function reportVerdict(report: RoutingReport): string {
-  if (report.pass) return "Every check in this report passed.";
+  if (report.pass) {
+    // A pass where the exit set could not be read is still a pass, by design, but it is not every
+    // check passing: the lookup that turns "the two addresses differ" into "the seller saw a Nym
+    // exit" never ran. This is the sentence a reader takes away, so it has to say which it was.
+    if (report.sourceAddress.routedSourceIsKnownNymExit === "unknown") {
+      return (
+        "Every check that could run passed. Nym's published exit set could not be read this run, " +
+        "so the seller saw a different address from yours, but whether it belongs to Nym is unconfirmed."
+      );
+    }
+    return "Every check in this report passed.";
+  }
   const reasons: string[] = [];
   if (!report.bypass.pass) {
     const count = report.bypass.bypasses.length;

@@ -25,6 +25,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { getAddress } from "viem";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const CHAIN_ID = 97;
@@ -94,9 +95,15 @@ if (!created?.contractAddress) fail("the broadcast artifact holds no NullFetchVa
 
 const receipt = (broadcast.receipts ?? []).find((r) => r.transactionHash === created.hash);
 if (!receipt?.blockNumber) fail(`no receipt for ${created.hash} in the broadcast artifact.`);
-if (BigInt(receipt.status ?? "0x1") !== 1n) fail(`the deployment transaction reverted: ${created.hash}`);
+// No status in the artifact means this run did not establish that the deployment succeeded, so it
+// is treated as a failure. Defaulting to 0x1 put the one assumption that must never be made, that
+// an unconfirmed transaction worked, behind a `??`.
+if (receipt.status === undefined) fail(`the receipt for ${created.hash} carries no status, so success is unproven.`);
+if (BigInt(receipt.status) !== 1n) fail(`the deployment transaction reverted: ${created.hash}`);
 
-entry.vault = created.contractAddress;
+// Checksummed, because the rest of the repository writes the address that way and a lowercase one
+// here means every doc and fixture gets corrected by hand after a deploy.
+entry.vault = getAddress(created.contractAddress);
 entry.deploymentBlock = Number(BigInt(receipt.blockNumber));
 writeFileSync(DEPLOYMENTS, `${JSON.stringify(deployments, null, 2)}\n`);
 

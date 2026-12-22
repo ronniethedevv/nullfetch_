@@ -174,7 +174,8 @@ seller's own answer gets the same treatment.
 
 It proves that an intermediary relayed the traffic, that the address the destination saw belongs to
 Nym's published set of active exit gateways, and that no direct connection of the observed class was
-made during that run.
+made during that run. Where the exit set could not be read, the middle one of those is not proven,
+and both the report's own `about` text and the console's verdict say so rather than claiming it.
 
 It proves nothing about mixing. Nothing about timing correlation by an observer watching both ends.
 Nothing about any run but its own. And in Node it is self-attestation: the same codebase audits

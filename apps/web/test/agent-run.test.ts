@@ -318,6 +318,21 @@ describe("why a report did not pass", () => {
     expect(reportVerdict(passing)).toBe("Every check in this report passed.");
   });
 
+  // A pass with an unread exit set must not be reported as every check passing: the lookup that
+  // makes the address a Nym exit rather than merely a different address never happened.
+  it("does not claim every check passed when the exit set could not be read", () => {
+    const report = {
+      ...passing,
+      sourceAddress: { ...passing.sourceAddress, routedSourceIsKnownNymExit: "unknown" as const },
+    };
+
+    const verdict = reportVerdict(report);
+    expect(report.pass).toBe(true);
+    expect(verdict).not.toBe("Every check in this report passed.");
+    expect(verdict).toContain("could not be read");
+    expect(verdict).toContain("unconfirmed");
+  });
+
   it("names the missing comparison rather than sending the reader to a list that passed", () => {
     const report = buildPageReport({
       flows: [FLOW(900)],

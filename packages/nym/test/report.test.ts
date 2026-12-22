@@ -62,6 +62,33 @@ describe("the report", () => {
     expect(report.pass).toBe(true);
   });
 
+  // A pass that did not read the exit set must not describe itself as having matched the address
+  // against it. The claim is the part a reader takes away, and it is the part that was not earned.
+  it("drops the gateway claim from its own prose when the exit set could not be read", () => {
+    const unknown = buildRoutingReport({
+      routed: [],
+      sourceAddress: { ...PASSING_SOURCE, routedSourceIsKnownNymExit: "unknown" },
+      bypass: PASSING_BYPASS,
+      now: NOW,
+    });
+    const read = buildRoutingReport({
+      routed: [],
+      sourceAddress: { ...PASSING_SOURCE, routedSourceIsKnownNymExit: true },
+      bypass: PASSING_BYPASS,
+      now: NOW,
+    });
+
+    expect(unknown.pass).toBe(true);
+    expect(unknown.about).not.toContain("destination saw belongs to Nym's published set");
+    expect(unknown.about).toContain("could not be");
+    expect(unknown.about).toContain("NOT");
+    expect(read.about).toContain("destination saw belongs to Nym's published set");
+
+    // And the terminal table says so too, next to the value a reader would otherwise skip past.
+    expect(formatRoutingReport(unknown)).toContain("the exit set could not be read, so this is not proven");
+    expect(formatRoutingReport(read)).not.toContain("could not be read");
+  });
+
   it("fails when the address was not one of Nym's exits", () => {
     const report = buildRoutingReport({
       routed: [],

@@ -53,5 +53,38 @@ const run = spawnSync(process.execPath, [join(ROOT, "scripts", "forge.mjs"), ...
 if (run.status !== 0) {
   console.error(`verify: forge verify-contract exited ${run.status}.`);
   console.error(`verify: if the match does not show up, paste the source into ${entry.explorer} by hand.`);
+  process.exit(run.status ?? 1);
 }
-process.exit(run.status ?? 1);
+
+// Ask Sourcify what it actually stored, rather than taking the exit code for the answer.
+//
+// The README claims an exact match, and until now that claim rested on a human reading `Status:
+// exact_match` off the terminal. A partial match, where the bytecode agrees but the metadata hash
+// does not, is a different and much weaker statement: it does not establish that this source built
+// this contract. Whether forge distinguishes the two in its exit code is not something this script
+// should be betting a published claim on, so it checks the end state itself.
+if (verifier === "sourcify") {
+  const url = `https://sourcify.dev/server/v2/contract/${CHAIN_ID}/${entry.vault}`;
+  let body;
+  try {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`Sourcify answered ${response.status}`);
+    body = await response.json();
+  } catch (error) {
+    console.error(`verify: could not confirm the match type at ${url}: ${error.message}`);
+    console.error("verify: forge reported success, but this run did not establish an exact match.");
+    process.exit(1);
+  }
+
+  console.log(
+    `verify: Sourcify reports match=${body.match}, creation=${body.creationMatch}, runtime=${body.runtimeMatch}`,
+  );
+  if (body.match !== "exact_match" || body.creationMatch !== "exact_match" || body.runtimeMatch !== "exact_match") {
+    console.error("verify: that is not an exact match on both creation and runtime bytecode.");
+    console.error("verify: do not describe this deployment as an exact match until it is one.");
+    process.exit(1);
+  }
+  console.log("verify: exact match on both creation and runtime bytecode.");
+}
+
+process.exit(0);
