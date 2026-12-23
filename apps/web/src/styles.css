@@ -1,5 +1,6 @@
 /*
  * NullFetch's look, in one sheet: the tokens, the pieces every page shares, and the app's screens.
+ * The landing page's own sections are in `landing/landing.css`.
  *
  * The rules it holds to:
  *   - Lime is a signal. It marks what is live, selected, readable or spent, as a dot, a line or a

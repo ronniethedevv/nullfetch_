@@ -409,4 +409,5 @@ with the Routing Report, and the web app.
 
 ## License
 
-MIT.
+MIT. The two fonts in `apps/web/src/fonts`, Manrope and JetBrains Mono, are under the SIL Open Font
+License, and each licence is beside its font.

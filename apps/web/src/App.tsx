@@ -1,12 +1,10 @@
-import { useEffect, useState } from "react";
 import { DeploymentNotice } from "./components/Deployment.tsx";
 import { Header } from "./components/Header.tsx";
 import { DisconnectButton, NetworkNotice, WalletStatus } from "./components/Wallet.tsx";
 import { appLinks } from "./lib/nav.ts";
-import { ROUTE_TITLES, routeFromHash } from "./lib/route.ts";
+import { ROUTE_TITLES } from "./lib/route.ts";
 import type { Route } from "./lib/route.ts";
 import { BuyerScreen } from "./screens/Buyer.tsx";
-import { Home } from "./screens/Home.tsx";
 import { How } from "./screens/How.tsx";
 import { Privacy } from "./screens/Privacy.tsx";
 import { SellerScreen } from "./screens/Seller.tsx";
@@ -20,32 +18,20 @@ const INTRO: Record<Exclude<Route, "home">, string> = {
   how: "You fund one balance, then give each app, agent or teammate its own capped budget out of it. Apps sign every request, so no reusable secret ever reaches the seller, and the contract can never let a seller take more than you set aside.",
 };
 
-export function App(): React.ReactElement {
-  const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash));
-
-  useEffect(() => {
-    const onHashChange = (): void => setRoute(routeFromHash(window.location.hash));
-    window.addEventListener("hashchange", onHashChange);
-    return () => window.removeEventListener("hashchange", onHashChange);
-  }, []);
-
-  useEffect(() => {
-    document.title = route === "home" ? "NullFetch" : `${ROUTE_TITLES[route]} - NullFetch`;
-  }, [route]);
+/** The app, on every route but the landing page's. `Root.tsx` owns the route. */
+export function App({ route }: { route: Route }): React.ReactElement | null {
+  if (route === "home") return null;
 
   return (
     <>
       <Header home="#/" links={appLinks(route)} action={<WalletStatus />} menuEnd={<DisconnectButton />} />
       <main className="wrap screen">
-        {route === "home" ? null : (
-          <header className="title">
-            <h1>{ROUTE_TITLES[route]}</h1>
-            <p>{INTRO[route]}</p>
-          </header>
-        )}
+        <header className="title">
+          <h1>{ROUTE_TITLES[route]}</h1>
+          <p>{INTRO[route]}</p>
+        </header>
         <NetworkNotice />
         {route === "buyer" || route === "seller" ? <DeploymentNotice /> : null}
-        {route === "home" ? <Home /> : null}
         {route === "buyer" ? <BuyerScreen /> : null}
         {route === "seller" ? <SellerScreen /> : null}
         {route === "privacy" ? <Privacy /> : null}
