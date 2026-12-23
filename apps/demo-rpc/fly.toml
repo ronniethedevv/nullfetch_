@@ -25,7 +25,9 @@ primary_region = "lhr"
 swap_size_mb = 512
 
 [build]
-  dockerfile = "apps/demo-rpc/Dockerfile"
+  # From this file's own folder, which flyctl goes by whatever --dockerfile says. What it builds from is the
+  # folder flyctl is run in, and that has to be the repository root.
+  dockerfile = "Dockerfile"
 
 [env]
   NF_CHAIN_ID = "97"
