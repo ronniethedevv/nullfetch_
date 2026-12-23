@@ -265,8 +265,9 @@ run recorded, including the one that recorded a failure and why, and what a repo
 cannot tell you.
 
 What it does not do is hide anything on chain. A session's buyer and the listing it pays are public
-whatever route the calls take. A paid call over the mixnet end to end has no live run yet either:
-the request that reached the seller this way was a free one.
+whatever route the calls take. A paid call over the mixnet end to end has no live run yet either.
+Signed requests have reached the hosted seller this way and its answers came back, but they were signed
+with a key nobody had approved, so the answer was a refusal.
 
 ## For sellers
 

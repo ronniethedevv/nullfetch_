@@ -86,9 +86,14 @@ opens a WebSocket. That is a property of the code rather than of the policy, and
 
 ## The cost
 
-Routing is slower, and the honest figures are Nym's own until a live run produces ours. Nym gives 4
-to 30 seconds for tunnel setup. The first request to a host takes several seconds. After that, a
-JSON-RPC call is roughly 0.6 to 2.6 seconds.
+Routing is slower. Nym gives 4 to 30 seconds for tunnel setup, and roughly 0.6 to 2.6 seconds for a
+JSON-RPC call once a host has been reached. Our own runs are further down and sit inside those.
+
+The first request to a host is the slow one: 7 to 13 seconds in our runs from a fast connection, because
+the name lookup and the TLS connection both go over the mixnet too. A paid call is the wrong request to spend
+on that. It is signed with a time the gate stops accepting after a minute, and it is never repeated. So the
+agent console and the agent demo first ask the seller's free `/nf/whoami`, up to three times, and sign
+nothing until it answers. If it never does, nothing was sent that could be charged for.
 
 Two consequences worth stating. Routed calls use a 60 second timeout, which is long enough that a
 screen has to show tunnel state rather than appear frozen. And aborting or timing out does not
@@ -251,8 +256,15 @@ job was cancelled at its twenty minute timeout, which cancelled the upload with 
 under the check described above, and run 4's report is the one committed here. Each defect was found by
 the run that hit it, and fixed before the next.
 
-**What still has no live run** is a paid call over the mixnet, end to end. Run 4's request to the seller
-was the free one that echoes the address. Paid calls to the same seller have run directly, from an agent on
+**Signed calls** have gone through as well. The workflow signs a request with a key that was never approved,
+sends it to the hosted seller through the mixnet, and expects the gate's refusal back. On 2026-12-23 four
+runs of the current code did that, two of them on links slowed by 150 and 300 ms. Finding the seller took
+7.7 to 12.7 seconds, and the signed request after it 0.9 to 1.3 seconds. A slow link has a limit: with 300 to
+700 ms added, the tunnel itself failed to come up in 7 of 10 attempts, because Nym's gateway closed the
+connection during setup. Nothing is sent when that happens.
+
+**What still has no live run** is a paid call over the mixnet, end to end: a signed call from an approved
+session, served and settled. Paid calls to the same seller have run directly, from an agent on
 another machine through to the settlement on chain.
 
 The fail-closed behaviour is checked in a browser by counting requests at the network layer: with
