@@ -29,12 +29,16 @@
 //
 // Usage: npm run smoke:testnet
 //        npm run smoke:testnet -- --agent          the agent demo makes the paid calls
+//        npm run smoke:testnet -- --api            the general gate, in front of an API with routes and a key
 //        npm run smoke:testnet -- --calls 8 --port 8788
 //        npm run smoke:testnet -- --finish 1       revoke, close and withdraw the rest
 
 import { spawn } from "node:child_process";
 import type { ChildProcessByStdio } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { createServer } from "node:http";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import type { Readable } from "node:stream";
 import { readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -52,6 +56,7 @@ import { bscTestnet } from "viem/chains";
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const CHAIN_ID = 97;
 const SELLER_ENTRY = join(ROOT, "apps", "demo-rpc", "src", "cli.ts");
+const GATE_ENTRY = join(ROOT, "packages", "gate", "src", "cli.ts");
 
 /** Six decimals, as both USDCMock and cUSDCMock report (R3). */
 const UNIT = 1_000_000n;
@@ -79,6 +84,8 @@ interface Plan {
   report: string;
   /** Let apps/agent-demo make the paid calls, over `--route direct`, instead of this process. */
   agent: boolean;
+  /** Run the general gate in front of a small API of this script's own, not the demo seller. */
+  api: boolean;
   /** How long the agent child may run before it is killed and the run fails. */
   agentTimeoutMs: number;
   finish?: bigint;
@@ -122,8 +129,12 @@ function plan(argv: readonly string[]): Plan {
     settleTimeoutMs: number("settle-timeout", 240_000),
     report: flags.get("report") ?? join(ROOT, "smoke-report.json"),
     agent: flags.get("agent") === "true",
+    api: flags.get("api") === "true",
     agentTimeoutMs: number("agent-timeout", 300_000),
   };
+
+  // The agent demo speaks JSON-RPC, so it has nothing to say to a REST API.
+  if (result.agent && result.api) throw new Error("--agent and --api are two different runs. Pick one.");
 
   const finish = flags.get("finish");
   if (finish !== undefined) {
@@ -376,7 +387,9 @@ async function main(): Promise<void> {
     address: addresses.vault,
     abi: VAULT_ABI,
     functionName: "registerApi",
-    args: ["NullFetch demo RPC", `${origin}/rpc`, options.price, seller.address],
+    args: options.api
+      ? ["NullFetch smoke API", origin, options.price, seller.address]
+      : ["NullFetch demo RPC", `${origin}/rpc`, options.price, seller.address],
     account: seller,
     chain: bscTestnet,
   });
@@ -494,8 +507,10 @@ async function main(): Promise<void> {
 
   // -- 6. start the demo seller --------------------------------------------
 
-  console.log("\n6. start the demo seller");
+  console.log(options.api ? "\n6. start the gate in front of an API" : "\n6. start the demo seller");
+  const api = options.api ? await startApi() : undefined;
   const child = startSeller({
+    ...(api === undefined ? {} : { api }),
     apiId,
     origin,
     port: options.port,
@@ -507,9 +522,9 @@ async function main(): Promise<void> {
   let served = 0;
   let refusal = "";
   try {
-    await waitFor("the demo seller to answer /healthz", 120_000, async () => {
+    await waitFor("the seller to answer its health check", 120_000, async () => {
       try {
-        const response = await fetch(`${origin}/healthz`);
+        const response = await fetch(`${origin}${options.api ? "/nf/healthz" : "/healthz"}`);
         return response.ok ? true : undefined;
       } catch {
         return undefined;
@@ -555,13 +570,24 @@ async function main(): Promise<void> {
       });
 
       for (let call = 1; call <= options.calls; call += 1) {
-        const response = await client.fetch(`${origin}/rpc`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ jsonrpc: "2.0", id: call, method: "eth_blockNumber", params: [] }),
-        });
+        // A different route each time, because a gate that sent every call to one address would
+        // still answer 200 and still charge.
+        const path = `/v1/items/${call}?full=1`;
+        const response = options.api
+          ? await client.fetch(`${origin}${path}`)
+          : await client.fetch(`${origin}/rpc`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ jsonrpc: "2.0", id: call, method: "eth_blockNumber", params: [] }),
+            });
         if (response.ok) {
           served += 1;
+          if (options.api) {
+            const body = (await response.json()) as { path?: string };
+            if (body.path !== path) throw new Error(`Asked for ${path} and the API was asked for ${body.path}.`);
+            console.log(`  call ${call}: 200, the API served ${body.path}`);
+            continue;
+          }
           const body = (await response.json()) as { result?: string };
           console.log(`  call ${call}: 200, upstream block ${body.result ?? "?"}`);
           continue;
@@ -613,6 +639,7 @@ async function main(): Promise<void> {
     if (spent !== charged) throw new Error(`I2: the chain recorded ${spent} spent, not ${charged}.`);
   } finally {
     await stopSeller(child);
+    api?.server.close();
   }
 
   // -- 9. the buyer withdraws ----------------------------------------------
@@ -906,10 +933,31 @@ interface SellerOptions {
   port: number;
   rpcUrl: string;
   settleIntervalMs: number;
+  /** Set to run the general gate in front of this API rather than the demo seller. */
+  api?: SmokeApi;
+}
+
+interface SmokeApi {
+  server: Server;
+  url: string;
+  /** What the API asks for, as an API that already has customers does. */
+  key: string;
+}
+
+/** An ordinary API: more than one route, and no answer without its own key. */
+async function startApi(): Promise<SmokeApi> {
+  const key = randomBytes(16).toString("hex");
+  const server = createServer((request, response) => {
+    response.statusCode = request.headers["x-api-key"] === key ? 200 : 401;
+    response.setHeader("content-type", "application/json");
+    response.end(JSON.stringify({ path: request.url }));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return { server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, key };
 }
 
 /**
- * Starts the demo seller as a child process.
+ * Starts the seller as a child process: the demo one, or the general gate when there is an API.
  *
  * Its configuration goes in through the environment, never argv. It inherits the settler key and
  * the transport secret from this process's environment, which is where they already are. The
@@ -920,7 +968,17 @@ function startSeller(options: SellerOptions): SellerProcess {
   const inherited = { ...process.env };
   delete inherited.DEPLOYER_PRIVATE_KEY;
 
-  const child = spawn(process.execPath, [SELLER_ENTRY], {
+  const upstream: Record<string, string> =
+    options.api === undefined
+      ? // The seller proxies to the same chain 97 endpoint unless it was given its own.
+        { DEMO_UPSTREAM_RPC_URL: process.env.DEMO_UPSTREAM_RPC_URL ?? options.rpcUrl }
+      : {
+          NF_UPSTREAM_URL: options.api.url,
+          NF_ROUTES: "GET /v1/*",
+          NF_UPSTREAM_HEADERS: JSON.stringify({ "x-api-key": options.api.key }),
+        };
+
+  const child = spawn(process.execPath, [options.api === undefined ? SELLER_ENTRY : GATE_ENTRY], {
     cwd: ROOT,
     env: {
       ...inherited,
@@ -930,8 +988,7 @@ function startSeller(options: SellerOptions): SellerProcess {
       NF_CHAIN_ID: String(CHAIN_ID),
       // Shorter than the 120s default so a smoke run does not sit idle waiting for a batch.
       NF_SETTLE_INTERVAL_MS: String(options.settleIntervalMs),
-      // The seller proxies to the same chain 97 endpoint unless it was given its own.
-      DEMO_UPSTREAM_RPC_URL: process.env.DEMO_UPSTREAM_RPC_URL ?? options.rpcUrl,
+      ...upstream,
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
