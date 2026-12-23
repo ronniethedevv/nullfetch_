@@ -188,9 +188,17 @@ function median(values: readonly number[]): number | undefined {
   return low === undefined || high === undefined ? undefined : Math.round((low + high) / 2);
 }
 
-process.exitCode = await main().catch((error: unknown) => {
+const code = await main().catch((error: unknown) => {
   // A tunnel that will not come up is the common case here, and it is a failure of the run, not a
   // reason to fall back to anything.
   process.stderr.write(`${error instanceof Error ? error.message : "the smoke run failed"}\n`);
   return 1;
 });
+
+// Exit rather than set `process.exitCode` and fall off the end. The mixnet client keeps a worker
+// and its wasm alive, and shutting the tunnel down does not always release the event loop, so the
+// process can sit there with its work finished and the report already written. On a CI runner that
+// is not a hang anyone sees: it is a job that burns its whole timeout and is then cancelled, which
+// cancels the upload step too, so the run produces no artifact and reads as a failure. Everything
+// that matters is on disk by this line.
+process.exit(code);

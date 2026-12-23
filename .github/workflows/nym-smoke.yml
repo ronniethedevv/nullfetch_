@@ -36,6 +36,10 @@ jobs:
         env:
           DEMO_SELLER_URL: ${{ inputs.demo_seller_url }}
           NYM_DISABLE_COVER_TRAFFIC: ${{ inputs.disable_cover_traffic }}
+          # The script writes relative to its own working directory, and `npm run --workspace` runs
+          # it inside packages/nym, so the default path put the report where the upload step does
+          # not look. Naming it absolutely keeps the two from drifting apart again.
+          NYM_REPORT_PATH: ${{ github.workspace }}/routing-report.json
         run: npm run nym:smoke
       - name: Upload the report
         if: always()
