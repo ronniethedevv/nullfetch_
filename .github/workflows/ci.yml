@@ -59,6 +59,21 @@ jobs:
       - run: npm test
       - run: npm run build --workspaces --if-present
 
+  # The two images a seller runs. Each is started with no settings: it has to get as far as asking for
+  # one, which a file missing from the image would stop.
+  images:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target: [gate, demo]
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build -f apps/demo-rpc/Dockerfile --target ${{ matrix.target }} -t image .
+      - run: |
+          said="$(docker run --rm image 2>&1 || true)"
+          echo "$said"
+          grep -q "NF_API_ID is not set" <<< "$said"
+
   # Advisory only: continue-on-error means this never fails a build. It is here to
   # surface advisories in the log, not to gate anything.
   audit:
