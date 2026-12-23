@@ -201,7 +201,7 @@ export function Console(): React.ReactElement {
       setComparison({
         check: {
           routedSourceDiffersFromDirect: false,
-          routedSourceIsKnownNymExit: "unknown",
+          routedSourceRole: "unknown",
           note: error instanceof Error ? error.message : "The comparison could not be made.",
         },
         directCalls: 0,
@@ -215,7 +215,7 @@ export function Console(): React.ReactElement {
   const onReport = useCallback((): void => {
     const source = comparison?.check ?? {
       routedSourceDiffersFromDirect: false,
-      routedSourceIsKnownNymExit: "unknown" as const,
+      routedSourceRole: "unknown" as const,
       note: "The source address was not compared in this page session.",
     };
     setReport(

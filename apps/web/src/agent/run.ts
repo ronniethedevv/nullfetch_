@@ -12,7 +12,7 @@ import { buildRoutingReport } from "../../../../packages/nym/src/report.ts";
 import {
   ECHO_SERVICES,
   EXIT_SET_URL,
-  isKnownNymExit,
+  classifyNymSource,
   readEchoAddress,
   truncate,
 } from "../../../../packages/nym/src/source-check.ts";
@@ -186,6 +186,8 @@ export interface CompareOptions {
   sellerOrigin: string;
   services?: readonly string[];
   exitSetUrl?: string;
+  /** Nym's full node set, for an address published but not advertised as an exit gateway. */
+  nodeSetUrl?: string;
   now?: () => number;
 }
 
@@ -223,7 +225,7 @@ export async function compareSourceAddress(options: CompareOptions): Promise<Sou
         : "The seller did not answer /nf/whoami through the tunnel, so there is nothing to compare it with.";
     const check: SourceCheck = {
       routedSourceDiffersFromDirect: false,
-      routedSourceIsKnownNymExit: "unknown",
+      routedSourceRole: "unknown",
       note,
     };
     const partial: SourceComparison = { check, directCalls };
@@ -236,7 +238,10 @@ export async function compareSourceAddress(options: CompareOptions): Promise<Sou
 
   const check: SourceCheck = {
     routedSourceDiffersFromDirect: yourAddress !== sellerSaw,
-    routedSourceIsKnownNymExit: await isKnownNymExit(directFetch, sellerSaw, options.exitSetUrl),
+    routedSourceRole: await classifyNymSource(directFetch, sellerSaw, {
+      ...(options.exitSetUrl === undefined ? {} : { exitSetUrl: options.exitSetUrl }),
+      ...(options.nodeSetUrl === undefined ? {} : { nodeSetUrl: options.nodeSetUrl }),
+    }),
   };
   if (service !== undefined) check.service = service;
   const yourShort = truncate(yourAddress);
@@ -286,12 +291,15 @@ export function comparisonSentence(source: SourceCheck): string {
   if (!source.routedSourceDiffersFromDirect) {
     return "Both addresses are the same. Nothing was hidden: the seller saw the address you are calling from.";
   }
-  const exit =
-    source.routedSourceIsKnownNymExit === true
-      ? " and that address is a Nym exit gateway"
-      : source.routedSourceIsKnownNymExit === "unknown"
-        ? ", though Nym's exit list could not be read to confirm it is a gateway"
-        : "";
+  // Each finding gets its own clause. A published node that Nym was not advertising as an exit at
+  // the time still shows a Nym node relayed the call, and saying nothing there would read as the
+  // weakest case.
+  const exit = {
+    "active-exit-gateway": " and that address is a Nym exit gateway",
+    "published-node": " and that address is a published Nym node, though not one listed as an exit gateway",
+    "not-published": ", but that address is in none of Nym's published lists, so this does not show Nym carried it",
+    unknown: ", though Nym's published lists could not be read to confirm the address belongs to them",
+  }[source.routedSourceRole];
   return `Different addresses: the seller cannot see where you are calling from${exit}.`;
 }
 
@@ -372,10 +380,16 @@ export function reportVerdict(report: RoutingReport): string {
     // A pass where the exit set could not be read is still a pass, by design, but it is not every
     // check passing: the lookup that turns "the two addresses differ" into "the seller saw a Nym
     // exit" never ran. This is the sentence a reader takes away, so it has to say which it was.
-    if (report.sourceAddress.routedSourceIsKnownNymExit === "unknown") {
+    if (report.sourceAddress.routedSourceRole === "unknown") {
       return (
-        "Every check that could run passed. Nym's published exit set could not be read this run, " +
+        "Every check that could run passed. Nym's published lists could not be read this run, " +
         "so the seller saw a different address from yours, but whether it belongs to Nym is unconfirmed."
+      );
+    }
+    if (report.sourceAddress.routedSourceRole === "published-node") {
+      return (
+        "Every check in this report passed. The address the seller saw is a published Nym node, " +
+        "though not one in the active exit-gateway list at the time of the run."
       );
     }
     return "Every check in this report passed.";
@@ -389,8 +403,8 @@ export function reportVerdict(report: RoutingReport): string {
   if (source.note !== undefined) reasons.push(source.note);
   else if (!source.routedSourceDiffersFromDirect) {
     reasons.push("your address and the address the seller saw were the same");
-  } else if (source.routedSourceIsKnownNymExit === false) {
-    reasons.push("the address the seller saw is not in Nym's published exit set");
+  } else if (source.routedSourceRole === "not-published") {
+    reasons.push("the address the seller saw is in neither of Nym's published lists");
   }
   if (reasons.length === 0) return "This report did not pass.";
   return ["This report did not pass.", ...reasons.map(sentence)].join(" ");

@@ -19,7 +19,7 @@ export {
   ECHO_SERVICES,
   EXIT_SET_URL,
   checkSourceAddress,
-  isKnownNymExit,
+  classifyNymSource,
   readEchoAddress,
   truncate,
 } from "./source-check.ts";

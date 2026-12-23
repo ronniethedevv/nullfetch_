@@ -59,7 +59,7 @@ async function main(): Promise<number> {
         routed: [],
         sourceAddress: {
           routedSourceDiffersFromDirect: false,
-          routedSourceIsKnownNymExit: "unknown",
+          routedSourceRole: "unknown",
           note: error instanceof Error ? error.message : "the tunnel did not come up",
         },
         bypass: detector.check(),

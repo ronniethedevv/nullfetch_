@@ -6,7 +6,7 @@ import type { SourceCheck } from "../src/source-check.ts";
 const PASSING_SOURCE: SourceCheck = {
   service: "https://api.ipify.org",
   routedSourceDiffersFromDirect: true,
-  routedSourceIsKnownNymExit: true,
+  routedSourceRole: "active-exit-gateway" as const,
   directSource: "203.0.0.0/16",
   routedSource: "198.51.0.0/16",
 };
@@ -54,7 +54,7 @@ describe("the report", () => {
   it("still passes when the exit set could not be read", () => {
     const report = buildRoutingReport({
       routed: [],
-      sourceAddress: { ...PASSING_SOURCE, routedSourceIsKnownNymExit: "unknown" },
+      sourceAddress: { ...PASSING_SOURCE, routedSourceRole: "unknown" as const },
       bypass: PASSING_BYPASS,
       now: NOW,
     });
@@ -67,13 +67,13 @@ describe("the report", () => {
   it("drops the gateway claim from its own prose when the exit set could not be read", () => {
     const unknown = buildRoutingReport({
       routed: [],
-      sourceAddress: { ...PASSING_SOURCE, routedSourceIsKnownNymExit: "unknown" },
+      sourceAddress: { ...PASSING_SOURCE, routedSourceRole: "unknown" as const },
       bypass: PASSING_BYPASS,
       now: NOW,
     });
     const read = buildRoutingReport({
       routed: [],
-      sourceAddress: { ...PASSING_SOURCE, routedSourceIsKnownNymExit: true },
+      sourceAddress: { ...PASSING_SOURCE, routedSourceRole: "active-exit-gateway" as const },
       bypass: PASSING_BYPASS,
       now: NOW,
     });
@@ -85,14 +85,30 @@ describe("the report", () => {
     expect(read.about).toContain("destination saw belongs to Nym's published set");
 
     // And the terminal table says so too, next to the value a reader would otherwise skip past.
-    expect(formatRoutingReport(unknown)).toContain("the exit set could not be read, so this is not proven");
-    expect(formatRoutingReport(read)).not.toContain("could not be read");
+    expect(formatRoutingReport(unknown)).toContain("could not be read, so this is not proven either way");
+    expect(formatRoutingReport(read)).toContain("an active exit gateway");
   });
 
-  it("fails when the address was not one of Nym's exits", () => {
+  it("passes a published node that is not an active exit gateway, and says which it was", () => {
+    // The finding the old boolean could not express. A Nym node relayed the call, so the routed
+    // leg did what it claims; whether Nym advertised that node as an exit is Nym's business.
     const report = buildRoutingReport({
       routed: [],
-      sourceAddress: { ...PASSING_SOURCE, routedSourceIsKnownNymExit: false },
+      sourceAddress: { ...PASSING_SOURCE, routedSourceRole: "published-node" as const },
+      bypass: PASSING_BYPASS,
+      now: NOW,
+    });
+
+    expect(report.pass).toBe(true);
+    expect(report.about).toContain("though not to the active exit-gateway");
+    expect(report.about).not.toContain("This run FAILED");
+    expect(formatRoutingReport(report)).toContain("a published node, not in the active exit-gateway set");
+  });
+
+  it("fails when the address was in neither of Nym's lists", () => {
+    const report = buildRoutingReport({
+      routed: [],
+      sourceAddress: { ...PASSING_SOURCE, routedSourceRole: "not-published" as const },
       bypass: PASSING_BYPASS,
       now: NOW,
     });
@@ -211,7 +227,7 @@ describe("the report", () => {
 
     expect(text).toContain("Routing report  PASS");
     expect(text).toContain("nym    gate.example.com:443");
-    expect(text).toContain("known Nym exit:      true");
+    expect(text).toContain("in Nym's lists:      an active exit gateway");
     expect(text).toContain("Tunnel setup  9000ms");
   });
 

@@ -50,7 +50,7 @@ const CLEAN_DETECTOR: BypassDetector = {
 const GOOD_SOURCE = async (): Promise<SourceCheck> => ({
   service: "https://api.ipify.org",
   routedSourceDiffersFromDirect: true,
-  routedSourceIsKnownNymExit: true,
+  routedSourceRole: "active-exit-gateway" as const,
   directSource: "203.0.0.0/16",
   routedSource: "198.51.0.0/16",
 });
@@ -148,7 +148,7 @@ describe("an agent run", () => {
       options: options(["--calls", "1"]),
       driver: answering([ok("0x10")]),
       detector: CLEAN_DETECTOR,
-      sourceCheck: async () => ({ routedSourceDiffersFromDirect: false, routedSourceIsKnownNymExit: "unknown" }),
+      sourceCheck: async () => ({ routedSourceDiffersFromDirect: false, routedSourceRole: "unknown" as const }),
       log: () => {},
     });
 

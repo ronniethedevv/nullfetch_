@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { ECHO_SERVICES, checkSourceAddress, isKnownNymExit, readEchoAddress, truncate } from "../src/source-check.ts";
+import {
+  ECHO_SERVICES,
+  checkSourceAddress,
+  classifyNymSource,
+  readEchoAddress,
+  truncate,
+} from "../src/source-check.ts";
 
 function text(value: string, status = 200): Response {
   return new Response(value, { status, headers: { "content-type": "text/plain" } });
@@ -20,7 +26,7 @@ describe("the source address check", () => {
     });
 
     expect(check.routedSourceDiffersFromDirect).toBe(true);
-    expect(check.routedSourceIsKnownNymExit).toBe(true);
+    expect(check.routedSourceRole).toBe("active-exit-gateway");
     expect(check.service).toBe(ECHO_SERVICES[0]);
   });
 
@@ -56,7 +62,7 @@ describe("the source address check", () => {
           String(input).includes("nym-nodes") ? exitSet : text("203.0.113.9")) as typeof globalThis.fetch,
       });
 
-      expect(check.routedSourceIsKnownNymExit).toBe("unknown");
+      expect(check.routedSourceRole).toBe("unknown");
       expect(check.routedSourceDiffersFromDirect).toBe(true);
     }
   });
@@ -72,7 +78,7 @@ describe("the source address check", () => {
           : text("203.0.113.9")) as typeof globalThis.fetch,
     });
 
-    expect(check.routedSourceIsKnownNymExit).toBe(true);
+    expect(check.routedSourceRole).toBe("active-exit-gateway");
   });
 
   it("moves to the next echo service when one does not answer on both paths", async () => {
@@ -97,7 +103,7 @@ describe("the source address check", () => {
     });
 
     expect(check.routedSourceDiffersFromDirect).toBe(false);
-    expect(check.routedSourceIsKnownNymExit).toBe("unknown");
+    expect(check.routedSourceRole).toBe("unknown");
     expect(check.note).toMatch(/could not be compared/);
   });
 });
@@ -123,14 +129,44 @@ describe("the pieces the browser console reuses", () => {
     ).toBeUndefined();
   });
 
-  it("looks an address up in Nym's exit set on its own", async () => {
-    const fetchFn = (async () => json(EXIT_SET)) as typeof globalThis.fetch;
-    expect(await isKnownNymExit(fetchFn, "198.51.100.7")).toBe(true);
-    expect(await isKnownNymExit(fetchFn, "192.0.2.1")).toBe(false);
+  // The two lists are different claims, so each is served from its own URL here and the test
+  // names which one answered.
+  const NODE_SET = { nodes: { data: [{ ip_addresses: ["198.51.100.7"] }, { ip_addresses: ["203.0.113.50"] }] } };
+  const twoLists = (async (input: string | URL | Request) =>
+    String(input).includes("exit-gateways") ? json(EXIT_SET) : json(NODE_SET)) as typeof globalThis.fetch;
+
+  it("calls an address in the active exit set exactly that", async () => {
+    expect(await classifyNymSource(twoLists, "198.51.100.7")).toBe("active-exit-gateway");
   });
 
-  it("answers unknown when the set could not be read, never false", async () => {
-    const fetchFn = (async () => json({}, 503)) as typeof globalThis.fetch;
-    expect(await isKnownNymExit(fetchFn, "198.51.100.7")).toBe("unknown");
+  it("calls a published node that is not an active exit gateway a published node", async () => {
+    // The case that made this a three-way answer: a real run left from such an address and the
+    // old boolean called it "not a Nym address".
+    expect(await classifyNymSource(twoLists, "203.0.113.50")).toBe("published-node");
+  });
+
+  it("fails an address only when both lists were read and neither holds it", async () => {
+    expect(await classifyNymSource(twoLists, "192.0.2.1")).toBe("not-published");
+  });
+
+  it("answers unknown when a list could not be read, never not-published", async () => {
+    const down = (async () => json({}, 503)) as typeof globalThis.fetch;
+    expect(await classifyNymSource(down, "198.51.100.7")).toBe("unknown");
+
+    // The exit set answers and does not hold it, but the node set is down: that is not enough to
+    // say the address is published nowhere.
+    const halfDown = (async (input: string | URL | Request) =>
+      String(input).includes("exit-gateways") ? json(EXIT_SET) : json({}, 503)) as typeof globalThis.fetch;
+    expect(await classifyNymSource(halfDown, "192.0.2.1")).toBe("unknown");
+  });
+
+  it("does not read the node set when the exit set already answered", async () => {
+    const urls: string[] = [];
+    const counting = (async (input: string | URL | Request) => {
+      urls.push(String(input));
+      return json(EXIT_SET);
+    }) as typeof globalThis.fetch;
+    await classifyNymSource(counting, "198.51.100.7");
+    expect(urls).toHaveLength(1);
   });
 });

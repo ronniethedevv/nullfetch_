@@ -1,6 +1,6 @@
 import type { BypassCheck, DirectConnection } from "./detect.ts";
 import type { RoutedFlow } from "./fetch.ts";
-import type { SourceCheck } from "./source-check.ts";
+import type { NymSourceRole, SourceCheck } from "./source-check.ts";
 
 /**
  * What a Routing Report is, and what it is not.
@@ -30,11 +30,53 @@ export const REPORT_CAVEAT_EXIT_SET_UNKNOWN = [
   "This report proves that an intermediary relayed the traffic and that no direct connection of the",
   "observed class was made during the run. Nym's published set of active exit gateways could not be",
   "read on this run, so whether the source address the destination saw belongs to that set is NOT",
-  "established here: see `sourceAddress.routedSourceIsKnownNymExit`. It proves nothing about mixing,",
+  "established here: see `sourceAddress.routedSourceRole`. It proves nothing about mixing,",
   "nothing about timing correlation by someone watching both ends, and nothing about any run but",
   "this one. In Node it is also self-attestation: the same codebase audits itself, against a demo",
   "seller that is also ours.",
 ].join(" ");
+
+/**
+ * The same text for a run whose address is a published Nym node but not an active exit gateway.
+ *
+ * It is a weaker finding than `REPORT_CAVEAT` and a stronger one than nothing, so it gets its own
+ * sentence rather than borrowing either. A reader who sees this knows a Nym node relayed the call
+ * and that Nym was not advertising it as an exit gateway at the time, which is worth knowing and
+ * is not a defect in anything here.
+ */
+export const REPORT_CAVEAT_PUBLISHED_NODE = [
+  "This report proves that an intermediary relayed the traffic, that the source address the",
+  "destination saw belongs to Nym's published set of nodes though not to the active exit-gateway",
+  "subset of it, and that no direct connection of the observed class was made during the run. It",
+  "proves nothing about mixing, nothing about timing correlation by someone watching both ends, and",
+  "nothing about any run but this one. In Node it is also self-attestation: the same codebase audits",
+  "itself, against a demo seller that is also ours.",
+].join(" ");
+
+/** The same text for a run whose address is in neither list, which is the failing case. */
+export const REPORT_CAVEAT_NOT_PUBLISHED = [
+  "This run FAILED. An intermediary relayed the traffic and no direct connection of the observed",
+  "class was made, but the source address the destination saw was found in neither Nym's published",
+  "set of active exit gateways nor its full published node set, so this report does not establish",
+  "that the traffic left through Nym at all. It proves nothing about mixing, nothing about timing",
+  "correlation by someone watching both ends, and nothing about any run but this one.",
+].join(" ");
+
+/** The sentence that ships inside the report, one per finding, so none of them overstates. */
+const ABOUT_BY_ROLE: Record<NymSourceRole, string> = {
+  "active-exit-gateway": REPORT_CAVEAT,
+  "published-node": REPORT_CAVEAT_PUBLISHED_NODE,
+  "not-published": REPORT_CAVEAT_NOT_PUBLISHED,
+  unknown: REPORT_CAVEAT_EXIT_SET_UNKNOWN,
+};
+
+/** The same findings for a terminal, where the reader wants the answer before the reasoning. */
+const ROLE_LINE: Record<NymSourceRole, string> = {
+  "active-exit-gateway": "an active exit gateway",
+  "published-node": "a published node, not in the active exit-gateway set",
+  "not-published": "in neither list, so Nym routing is NOT established",
+  unknown: "could not be read, so this is not proven either way",
+};
 
 export interface OutboundFlow {
   destination: string;
@@ -121,18 +163,17 @@ export function buildRoutingReport(options: BuildReportOptions): RoutingReport {
   // A report passes only when every check passed. The source check is the positive half and the
   // bypass check the negative one, and neither alone is the claim.
   //
-  // `!== false` on the exit-set check, so a run whose answer is "unknown" still passes: that list
-  // comes from an endpoint this repository does not control. The cost of that choice is that `pass`
-  // alone does not mean the address was matched against the list, so the report's own prose has to
-  // say which of the two source checks actually ran, and `about` below does.
-  const exitSetRead = options.sourceAddress.routedSourceIsKnownNymExit !== "unknown";
-  const pass =
-    options.bypass.pass &&
-    options.sourceAddress.routedSourceDiffersFromDirect &&
-    options.sourceAddress.routedSourceIsKnownNymExit !== false;
+  // Only `not-published` fails. `unknown` does not, because these lists come from an endpoint this
+  // repository does not control and a report should not go red for Nym having a bad day. Nor does
+  // `published-node`: a Nym node relayed the call, which is what the routed leg claims, and
+  // whether Nym was advertising that node as an exit gateway at the time is Nym's business. The
+  // cost of all this is that `pass` alone does not say which finding was reached, so the report's
+  // own prose has to, and `about` below does, with a different sentence for each.
+  const role = options.sourceAddress.routedSourceRole;
+  const pass = options.bypass.pass && options.sourceAddress.routedSourceDiffersFromDirect && role !== "not-published";
 
   return {
-    about: exitSetRead ? REPORT_CAVEAT : REPORT_CAVEAT_EXIT_SET_UNKNOWN,
+    about: ABOUT_BY_ROLE[role],
     generatedAt: (options.now?.() ?? new Date()).toISOString(),
     pass,
     flows,
@@ -156,9 +197,7 @@ export function formatRoutingReport(report: RoutingReport): string {
   lines.push("");
   lines.push("Source address");
   lines.push(`  differs from direct: ${report.sourceAddress.routedSourceDiffersFromDirect ? "yes" : "no"}`);
-  const knownExit = report.sourceAddress.routedSourceIsKnownNymExit;
-  const knownExitNote = knownExit === "unknown" ? "  (the exit set could not be read, so this is not proven)" : "";
-  lines.push(`  known Nym exit:      ${String(knownExit)}${knownExitNote}`);
+  lines.push(`  in Nym's lists:      ${ROLE_LINE[report.sourceAddress.routedSourceRole]}`);
   if (report.sourceAddress.note !== undefined) lines.push(`  note: ${report.sourceAddress.note}`);
   lines.push("");
   lines.push(`Bypass check  ${report.bypass.pass ? "PASS" : "FAIL"}`);

@@ -21,13 +21,43 @@ export const ECHO_SERVICES: readonly string[] = [
 /** Marked unstable by Nym, so a failed lookup is `unknown`, never a failed check. */
 export const EXIT_SET_URL = "https://validator.nymtech.net/api/v1/unstable/nym-nodes/skimmed/exit-gateways/active";
 
+/**
+ * Every published node, not only the active exit gateways.
+ *
+ * Both lists are needed because the narrow one is not the whole truth about where a routed call
+ * comes out. A run on 2026-12-23 left from an address in `137.74.0.0/16`, which holds no active
+ * exit gateway at all and two published nodes, `137.74.171.139` and `137.74.171.154`. Checking only
+ * the exit set called that "not a Nym address", which is a stronger thing to say than the evidence
+ * supports and is not what happened.
+ *
+ * Same host as the exit set, so this adds no destination to the direct-flow allowlist.
+ */
+export const NODE_SET_URL = "https://validator.nymtech.net/api/v1/unstable/nym-nodes/skimmed";
+
+/**
+ * What the published lists say about the address a routed call came out of.
+ *
+ * Three findings and an absence, rather than a boolean, because "in the active exit set" and "a
+ * published node that is not in that set" are different facts and only one of them is weak
+ * evidence. Collapsing them loses the distinction in the direction that overstates a failure.
+ */
+export type NymSourceRole =
+  /** In Nym's published set of active exit gateways. The strongest of these findings. */
+  | "active-exit-gateway"
+  /** A published Nym node, but not in the active exit-gateway subset. */
+  | "published-node"
+  /** In neither list. The only one of the three that fails a run. */
+  | "not-published"
+  /** Neither list could be read, so nothing is established either way. */
+  | "unknown";
+
 export interface SourceCheck {
   /** Which echo service answered, or undefined when none did. */
   service?: string;
   /** The whole point of the check: the two legs left from different addresses. */
   routedSourceDiffersFromDirect: boolean;
-  /** `true`, `false`, or `unknown` when the exit set could not be read. */
-  routedSourceIsKnownNymExit: boolean | "unknown";
+  /** What Nym's published lists say about the routed address. */
+  routedSourceRole: NymSourceRole;
   /** Truncated, and only ever truncated. */
   directSource?: string;
   routedSource?: string;
@@ -42,6 +72,8 @@ export interface SourceCheckOptions {
   services?: readonly string[];
   /** Fetches Nym's active exit set. Defaults to the direct fetch: it is public data. */
   exitSetUrl?: string;
+  /** Fetches Nym's full node set, for the case the address is published but not as an exit. */
+  nodeSetUrl?: string;
 }
 
 export async function checkSourceAddress(options: SourceCheckOptions): Promise<SourceCheck> {
@@ -57,7 +89,10 @@ export async function checkSourceAddress(options: SourceCheckOptions): Promise<S
     const check: SourceCheck = {
       service,
       routedSourceDiffersFromDirect: directAddress !== routedAddress,
-      routedSourceIsKnownNymExit: await isKnownNymExit(direct, routedAddress, options.exitSetUrl ?? EXIT_SET_URL),
+      routedSourceRole: await classifyNymSource(direct, routedAddress, {
+        exitSetUrl: options.exitSetUrl ?? EXIT_SET_URL,
+        nodeSetUrl: options.nodeSetUrl ?? NODE_SET_URL,
+      }),
     };
     const directShort = truncate(directAddress);
     const routedShort = truncate(routedAddress);
@@ -68,7 +103,7 @@ export async function checkSourceAddress(options: SourceCheckOptions): Promise<S
 
   return {
     routedSourceDiffersFromDirect: false,
-    routedSourceIsKnownNymExit: "unknown",
+    routedSourceRole: "unknown",
     note: "No echo service answered on both paths, so the source address could not be compared.",
   };
 }
@@ -97,25 +132,42 @@ async function echo(fetchFn: typeof globalThis.fetch, service: string): Promise<
 }
 
 /**
- * Whether an address is in Nym's active exit set.
+ * Where the routed address sits in Nym's published lists.
  *
- * The endpoint is marked unstable, and the set changes, so a failure is `unknown`. Reporting
- * `false` because a URL moved would turn a working tunnel into a failed check.
+ * The exit set is asked first, because membership of it is the strongest finding and the one worth
+ * reporting when it holds. The full node set is asked only when the exit set does not have the
+ * address, so the common path still costs one request.
+ *
+ * A list that cannot be read, or that comes back empty, makes the answer `unknown` rather than
+ * `not-published`: these endpoints are Nym's and are marked unstable, and a shape change that
+ * emptied the walk would otherwise read as "this address is not a Nym node", which is the one
+ * answer here that fails a run.
  */
-export async function isKnownNymExit(
+export async function classifyNymSource(
   fetchFn: typeof globalThis.fetch,
   address: string,
-  url: string = EXIT_SET_URL,
-): Promise<boolean | "unknown"> {
+  urls: { exitSetUrl?: string; nodeSetUrl?: string } = {},
+): Promise<NymSourceRole> {
+  const exits = await addressSet(fetchFn, urls.exitSetUrl ?? EXIT_SET_URL);
+  if (exits?.has(address) === true) return "active-exit-gateway";
+
+  const nodes = await addressSet(fetchFn, urls.nodeSetUrl ?? NODE_SET_URL);
+  if (nodes?.has(address) === true) return "published-node";
+
+  // Only once both lists were read and neither holds it can the address be called unpublished.
+  if (exits === undefined || nodes === undefined) return "unknown";
+  return "not-published";
+}
+
+/** One list, as a set of addresses, or undefined when it could not be read or held none. */
+async function addressSet(fetchFn: typeof globalThis.fetch, url: string): Promise<Set<string> | undefined> {
   try {
     const response = await fetchFn(url, { headers: { accept: "application/json" } });
-    if (!response.ok) return "unknown";
-    const payload = (await response.json()) as unknown;
-    const addresses = collectAddresses(payload);
-    if (addresses.size === 0) return "unknown";
-    return addresses.has(address);
+    if (!response.ok) return undefined;
+    const addresses = collectAddresses((await response.json()) as unknown);
+    return addresses.size === 0 ? undefined : addresses;
   } catch {
-    return "unknown";
+    return undefined;
   }
 }
 

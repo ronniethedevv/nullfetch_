@@ -193,7 +193,7 @@ describe("comparing your address with the one the seller saw", () => {
     expect(comparison.yourAddress).toBe("203.0.113.9");
     expect(comparison.sellerSaw).toBe("198.51.100.7");
     expect(comparison.check.routedSourceDiffersFromDirect).toBe(true);
-    expect(comparison.check.routedSourceIsKnownNymExit).toBe(true);
+    expect(comparison.check.routedSourceRole).toBe("active-exit-gateway");
   });
 
   it("keeps only truncated addresses in the half that reaches the report", async () => {
@@ -226,7 +226,7 @@ describe("comparing your address with the one the seller saw", () => {
     expect(
       comparisonSentence({
         routedSourceDiffersFromDirect: false,
-        routedSourceIsKnownNymExit: "unknown",
+        routedSourceRole: "unknown" as const,
         directSource: "203.0.0.0/16",
         routedSource: "203.0.0.0/16",
       }),
@@ -237,7 +237,7 @@ describe("comparing your address with the one the seller saw", () => {
     expect(
       comparisonSentence({
         routedSourceDiffersFromDirect: true,
-        routedSourceIsKnownNymExit: "unknown",
+        routedSourceRole: "unknown" as const,
         directSource: "203.0.0.0/16",
         routedSource: "198.51.0.0/16",
       }),
@@ -248,7 +248,7 @@ describe("comparing your address with the one the seller saw", () => {
 describe("the page's routing report", () => {
   const source = {
     routedSourceDiffersFromDirect: true,
-    routedSourceIsKnownNymExit: true as const,
+    routedSourceRole: "active-exit-gateway" as const,
     directSource: "203.0.0.0/16",
     routedSource: "198.51.0.0/16",
   };
@@ -308,7 +308,7 @@ describe("why a report did not pass", () => {
     refusals: [],
     source: {
       routedSourceDiffersFromDirect: true,
-      routedSourceIsKnownNymExit: true,
+      routedSourceRole: "active-exit-gateway" as const,
       directSource: "203.0.0.0/16",
       routedSource: "198.51.0.0/16",
     },
@@ -323,7 +323,7 @@ describe("why a report did not pass", () => {
   it("does not claim every check passed when the exit set could not be read", () => {
     const report = {
       ...passing,
-      sourceAddress: { ...passing.sourceAddress, routedSourceIsKnownNymExit: "unknown" as const },
+      sourceAddress: { ...passing.sourceAddress, routedSourceRole: "unknown" as const },
     };
 
     const verdict = reportVerdict(report);
@@ -339,7 +339,7 @@ describe("why a report did not pass", () => {
       refusals: [],
       source: {
         routedSourceDiffersFromDirect: false,
-        routedSourceIsKnownNymExit: "unknown",
+        routedSourceRole: "unknown" as const,
         note: "The source address was not compared in this page session.",
       },
     });
@@ -356,7 +356,7 @@ describe("why a report did not pass", () => {
       refusals: [{ host: "demo.example", deliberate: false }],
       source: {
         routedSourceDiffersFromDirect: true,
-        routedSourceIsKnownNymExit: true,
+        routedSourceRole: "active-exit-gateway" as const,
         directSource: "203.0.0.0/16",
         routedSource: "198.51.0.0/16",
       },
