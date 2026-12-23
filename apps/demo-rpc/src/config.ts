@@ -12,5 +12,6 @@ export function loadConfig(env: Env): GateConfig {
     ...loadSellerConfig(env),
     upstreamUrl: urlSetting(env, "DEMO_UPSTREAM_RPC_URL"),
     forward: "fixed",
+    routes: ["POST /rpc"],
   };
 }

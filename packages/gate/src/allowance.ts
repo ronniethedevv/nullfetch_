@@ -84,7 +84,7 @@ export class AllowanceLedger {
     return used >= setAside ? 0n : setAside - used;
   }
 
-  /** How many more calls this session can pay for right now. */
+  /** How many more calls at the listing's price this session can pay for right now. */
   public callsLeft(session: SessionRecord): bigint {
     if (session.pricePerCall === 0n) return 0n;
     return this.remaining(session) / session.pricePerCall;
@@ -93,12 +93,16 @@ export class AllowanceLedger {
   /**
    * Takes one call's price out of the allowance, or returns null when there is not enough.
    *
+   * `units` is what the route costs as a multiple of the session's price. The chain never sees it:
+   * what settles is one encrypted total, clamped to the set-aside, however the calls in it were
+   * priced.
+   *
    * No await between the read and the write, so two requests in flight can never both pass on the
    * same headroom.
    */
-  public reserve(session: SessionRecord): Reservation | null {
-    const price = session.pricePerCall;
-    if (price === 0n) return null;
+  public reserve(session: SessionRecord, units = 1n): Reservation | null {
+    const price = session.pricePerCall * units;
+    if (price <= 0n) return null;
     if (this.remaining(session) < price) return null;
 
     const usage = this.usageOf(session.sessionId);

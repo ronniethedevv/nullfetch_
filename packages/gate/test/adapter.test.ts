@@ -75,7 +75,7 @@ describe("the Node handler", () => {
     const port = await openPort();
     port.use(await gateFor(port.url));
 
-    const client = makeClient({ now: () => Math.floor(Date.now() / 1000) });
+    const client = makeClient({ now: () => Math.floor(Date.now() / 1000), origin: port.url });
     const request = await client.sign(`${port.url}/rpc`, { method: "POST", body: '{"id":1}' });
 
     const response = await fetch(request.url, { method: "POST", headers: request.headers, body: '{"id":1}' });
@@ -103,7 +103,7 @@ describe("the Node handler", () => {
       }) as never),
     );
 
-    const client = makeClient({ now: () => Math.floor(Date.now() / 1000) });
+    const client = makeClient({ now: () => Math.floor(Date.now() / 1000), origin: port.url });
     const request = await client.sign(`${port.url}/rpc`, { method: "POST", body: "{}" });
     const response = await fetch(request.url, { method: "POST", headers: request.headers, body: "{}" });
 
@@ -131,7 +131,7 @@ describe("the Node handler", () => {
     const gate = await gateFor(port.url);
     port.use(gate);
 
-    const client = makeClient({ now: () => Math.floor(Date.now() / 1000) });
+    const client = makeClient({ now: () => Math.floor(Date.now() / 1000), origin: port.url });
     const request = await client.sign(`${port.url}/rpc`, { method: "POST", body: "{}" });
     await fetch(request.url, { method: "POST", headers: request.headers, body: "{}" });
 
@@ -171,7 +171,7 @@ async function sellerWith(
   });
   port.use(gate);
 
-  const client = makeClient({ now: () => Math.floor(Date.now() / 1000) });
+  const client = makeClient({ now: () => Math.floor(Date.now() / 1000), origin: port.url });
   return { gate, seen, url: port.url, call: (path: string, init = {}) => client.fetch(`${port.url}${path}`, init) };
 }
 
@@ -309,12 +309,89 @@ describe("in front of an API that already exists", () => {
     expect(owed(seller.gate)).toBe(PRICE);
   });
 
+  it("sends a paged list's next link back through the gate, so the next page can be bought too", async () => {
+    let address = "";
+    const seller = await sellerWith((request, response) => {
+      address = `http://${request.headers.host}`;
+      const page = Number(new URL(request.url ?? "/", address).searchParams.get("page") ?? "1");
+      const next = page < 3 ? `${address}/v1/users?page=${page + 1}` : null;
+      const body = JSON.stringify({ page, next });
+      response.setHeader("content-type", "application/json");
+      response.setHeader("content-length", Buffer.byteLength(body));
+      if (next !== null) response.setHeader("link", `<${next}>; rel="next"`);
+      response.end(body);
+    });
+
+    const pages: number[] = [];
+    let next: string | null = "/v1/users";
+    while (next !== null) {
+      const response = await seller.call(next.replace(seller.url, ""));
+      const answer = (await response.json()) as { page: number; next: string | null };
+      if (answer.next !== null) expect(response.headers.get("link")).toBe(`<${answer.next}>; rel="next"`);
+      pages.push(answer.page);
+      next = answer.next;
+      expect(next ?? "").not.toContain(address);
+    }
+
+    expect(pages).toEqual([1, 2, 3]);
+    expect(owed(seller.gate)).toBe(3n * PRICE);
+  });
+
+  it("leaves the body as the API wrote it when the seller turns link rewriting off", async () => {
+    let body = "";
+    const seller = await sellerWith(
+      (request, response) => {
+        body = JSON.stringify({ next: `http://${request.headers.host}/v1/users?page=2` });
+        response.setHeader("content-type", "application/json");
+        response.end(body);
+      },
+      { rewriteLinks: false },
+    );
+
+    expect(await (await seller.call("/v1/users")).text()).toBe(body);
+  });
+
+  it("hands a redirect over, and charges for the answer at the end of it once", async () => {
+    const seller = await sellerWith((request, response) => {
+      if (request.url === "/v1/latest") {
+        response.statusCode = 302;
+        response.setHeader("location", "/v1/reports/9");
+        response.end();
+      } else response.end(`report ${request.url}`);
+    });
+
+    const first = await seller.call("/v1/latest");
+    expect(first.status).toBe(302);
+    expect(first.headers.get("location")).toBe(`${seller.url}/v1/reports/9`);
+    expect(owed(seller.gate)).toBe(0n);
+
+    const second = await seller.call("/v1/reports/9");
+    expect(await second.text()).toBe("report /v1/reports/9");
+    expect(owed(seller.gate)).toBe(PRICE);
+  });
+
+  it("gives the charge back when the API dies partway through an answer whose links it is changing", async () => {
+    let api: ServerResponse | undefined;
+    const seller = await sellerWith((_request, response) => {
+      api = response;
+      response.setHeader("content-type", "application/json");
+      response.write('{"rows":[1, 2, ');
+    });
+
+    const response = await seller.call("/v1/report");
+    expect(owed(seller.gate)).toBe(PRICE);
+    api?.destroy();
+
+    await expect(response.text()).rejects.toThrow();
+    expect(owed(seller.gate)).toBe(0n);
+  });
+
   it("serves a client that waits for 100-continue, as curl does before a large body", async () => {
     const seller = await sellerWith((request, response) => {
       request.resume();
       request.on("end", () => response.end("ok"));
     });
-    const client = makeClient({ now: () => Math.floor(Date.now() / 1000) });
+    const client = makeClient({ now: () => Math.floor(Date.now() / 1000), origin: seller.url });
     const request = await client.sign(`${seller.url}/v1/upload`, { method: "POST", body: "data" });
 
     const status = await new Promise<number | undefined>((resolve, reject) => {
@@ -337,7 +414,7 @@ describe("the body limit", () => {
     const port = await openPort();
     const gate = await gateFor(port.url);
     port.use(gate, { maxBodyBytes: 10 });
-    const client = makeClient({ now: () => Math.floor(Date.now() / 1000) });
+    const client = makeClient({ now: () => Math.floor(Date.now() / 1000), origin: port.url });
 
     expect((await client.fetch(`${port.url}/rpc`, { method: "POST", body: "0123456789" })).status).toBe(200);
     expect((await client.fetch(`${port.url}/rpc`, { method: "POST", body: "0123456789x" })).status).toBe(413);

@@ -2,7 +2,7 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { NF_HEADERS } from "@nullfetch/client";
+import { CHARGED_HEADER, NF_HEADERS } from "@nullfetch/client";
 import { GateRejection, GateStartupError } from "../src/errors.ts";
 import { createGate } from "../src/gate.ts";
 import type { GateOptions } from "../src/gate.ts";
@@ -172,30 +172,95 @@ describe("serving a verified request", () => {
     expect(forwarded.get("accept-encoding")).toBe("identity");
   });
 
-  it("refuses to follow a redirect, because a redirected POST becomes a bodiless GET", async () => {
-    let init: RequestInit | undefined;
-    const upstream = vi.fn(async (_url: string, options?: RequestInit) => {
-      init = options;
+  // Followed here, a redirected POST would become a GET with no body, and the seller's key would go
+  // wherever the API pointed. A fixed address often has a key in it, so there even the answer is kept
+  // from the buyer.
+  it("never follows a redirect itself", async () => {
+    const seen: (string | undefined)[] = [];
+    const upstream = (async (_url: string, options?: RequestInit) => {
+      seen.push(options?.redirect);
       return jsonResponse({ ok: true });
-    });
-    const gate = await buildGate({ fetch: upstream as unknown as typeof globalThis.fetch });
+    }) as unknown as typeof globalThis.fetch;
+    const client = makeClient({ now: () => NOW });
 
-    await gate.handle(await signed(makeClient({ now: () => NOW }), "/rpc", { method: "POST", body: "{}" }));
+    for (const forward of ["path", "fixed"] as const) {
+      const gate = await buildGate({ fetch: upstream, forward });
+      await gate.handle(await signed(client, "/rpc", { method: "POST", body: "{}" }));
+    }
 
-    expect(init?.redirect).toBe("error");
+    expect(seen).toEqual(["manual", "error"]);
   });
 });
 
 describe("what is charged", () => {
-  it("a 4xx from the upstream is: the request was served", async () => {
+  it("a 4xx is not, unless the seller charges for those", async () => {
+    for (const status of [400, 404, 422, 429]) {
+      for (const chargeErrors of [undefined, false, true]) {
+        const gate = await buildGate({
+          fetch: (async () => jsonResponse({ error: "bad params" }, status)) as unknown as typeof globalThis.fetch,
+          ...(chargeErrors === undefined ? {} : { chargeErrors }),
+        });
+
+        const result = await gate.handle(await signed(makeClient({ now: () => NOW }), "/rpc"));
+
+        const charged = chargeErrors === true;
+        expect(result.response.status).toBe(status);
+        expect(result.charged, `${status}, chargeErrors ${chargeErrors}`).toBe(charged);
+        expect(gate.ledger.usageOf(7n).unsettled).toBe(charged ? PRICE : 0n);
+        expect(result.response.headers.get(CHARGED_HEADER)).toBe(charged ? "1" : "0");
+      }
+    }
+  });
+
+  it("a route costs what the list says it does, and says so on the answer", async () => {
+    const gate = await buildGate({ routes: ["GET /v1/*", "POST /v1/search x5"] });
+    const client = makeClient({ now: () => NOW });
+
+    const cheap = await gate.handle(await signed(client, "/v1/users"));
+    const dear = await gate.handle(await signed(client, "/v1/search", { method: "POST", body: "{}" }));
+
+    expect(cheap.response.headers.get(CHARGED_HEADER)).toBe("1");
+    expect(dear.response.headers.get(CHARGED_HEADER)).toBe("5");
+    expect(gate.ledger.usageOf(7n).unsettled).toBe(6n * PRICE);
+  });
+
+  it("a dear call is refused when what is left would only pay for a cheap one", async () => {
+    const upstream = vi.fn(async () => jsonResponse({ ok: true }));
     const gate = await buildGate({
-      fetch: (async () => jsonResponse({ error: "bad params" }, 400)) as unknown as typeof globalThis.fetch,
+      routes: ["GET /v1/*", "POST /v1/search x5"],
+      sessions: fakeSource([makeSession({ setAside: 5_999n, spent: 1_000n })]),
+      fetch: upstream as unknown as typeof globalThis.fetch,
     });
+    const client = makeClient({ now: () => NOW });
 
-    const result = await gate.handle(await signed(makeClient({ now: () => NOW }), "/rpc"));
-
-    expect(result.charged).toBe(true);
+    await expect(gate.handle(await signed(client, "/v1/search", { method: "POST" }))).rejects.toMatchObject({
+      code: "allowance_exhausted",
+    });
+    expect(upstream.mock.calls.length).toBe(0);
+    await gate.handle(await signed(client, "/v1/users"));
     expect(gate.ledger.usageOf(7n).unsettled).toBe(PRICE);
+  });
+
+  // Paid for once, at the address it leads to. A redirect to a file held somewhere else is the end of
+  // the road, so that one is what the buyer bought.
+  it("a redirect to something else on sale is not, and one that leads away is", async () => {
+    const cases: [string, bigint][] = [
+      [`${UPSTREAM}/v1/users/7`, 0n],
+      ["/v1/users/7", 0n],
+      ["/internal/users/7", PRICE],
+      ["https://files.example.net/report.pdf", PRICE],
+    ];
+    for (const [location, owed] of cases) {
+      const gate = await buildGate({
+        routes: ["GET /v1/*"],
+        fetch: (async () => new Response(null, { status: 302, headers: { location } })) as never,
+      });
+
+      const result = await gate.handle(await signed(makeClient({ now: () => NOW }), "/v1/me"));
+
+      expect(result.response.status).toBe(302);
+      expect(gate.ledger.usageOf(7n).unsettled, location).toBe(owed);
+    }
   });
 
   // The credential the API turned down is the gate's own. The caller has none, so it can neither

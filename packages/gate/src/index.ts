@@ -17,7 +17,7 @@ export type { Deployment } from "./deployment.ts";
 export type { Reservation, Usage } from "./allowance.ts";
 export { GateRejection, GateStartupError, REJECTION_STATUS } from "./errors.ts";
 export { createGate } from "./gate.ts";
-export type { Gate, GateOptions, GateResult, GateSnapshotEntry, SessionSource } from "./gate.ts";
+export type { Gate, GateOptions, GateResult, GateSnapshotEntry, GateTerms, SessionSource } from "./gate.ts";
 export { listingOriginError, listingOriginProblem } from "./listing-origin.ts";
 export type { ListingOriginProblem } from "./listing-origin.ts";
 export { BOOT_GUARD_SECONDS, NONCE_TTL_SECONDS, NonceSet } from "./nonces.ts";
@@ -25,16 +25,18 @@ export type { NonceEntry } from "./nonces.ts";
 export { DEFAULT_POLL_INTERVAL_MS, startPolling } from "./poll.ts";
 export type { PollOptions } from "./poll.ts";
 export { parseRoutes } from "./routes.ts";
-export type { RouteMatcher } from "./routes.ts";
+export type { Route, RouteTable } from "./routes.ts";
 export { startGate } from "./runner.ts";
 export type { RunningGate } from "./runner.ts";
 export {
   HEALTH_PATH,
+  INFO_PATH,
   WHOAMI_PATH,
   closeServer,
   createSellerHandler,
   pathOf,
   serveHealth,
+  serveInfo,
   serveWhoami,
 } from "./server.ts";
 export type { RequestHandler, SellerIdentity } from "./server.ts";

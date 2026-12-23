@@ -1,9 +1,11 @@
+import { CHARGED_HEADER } from "@nullfetch/client";
 import type { Address } from "viem";
 import { AllowanceLedger } from "./allowance.ts";
 import type { Reservation, Usage } from "./allowance.ts";
 import { GateRejection, GateStartupError } from "./errors.ts";
 import { NonceSet } from "./nonces.ts";
 import { parseRoutes } from "./routes.ts";
+import type { Route } from "./routes.ts";
 import { loadState, saveState } from "./state.ts";
 import type { PersistedState } from "./state.ts";
 import type { SessionRecord } from "./sessions.ts";
@@ -30,8 +32,20 @@ export interface GateOptions {
   forward?: ForwardMode;
   /** Sent on every upstream request, over anything the caller sent: the seller's own API key. */
   upstreamHeaders?: Readonly<Record<string, string>>;
-  /** What is for sale, such as `["GET /v1/*", "POST /v1/search"]`. Every route when absent. */
+  /** What is for sale, such as `["GET /v1/*", "POST /v1/search x5"]`. Every route when absent. */
   routes?: readonly string[];
+  /**
+   * Charge for a 4xx too. Off unless the seller asks, so a buyer does not pay for a mistyped request.
+   * For an API where "no such name" is what the caller came to find out.
+   */
+  chargeErrors?: boolean;
+  /** Send the API the session id and the buyer's address, so it can tell its customers apart. */
+  identifyBuyer?: boolean;
+  /**
+   * Turn links in JSON answers that point at the API's own address into the gate's, when they lead to
+   * something on sale. On unless told otherwise. Links in headers are always turned.
+   */
+  rewriteLinks?: boolean;
   sessions: SessionSource;
   /** Path to the restart state file. */
   statePath: string;
@@ -45,11 +59,20 @@ export interface GateResult {
   response: Response;
   sessionId: bigint;
   /**
-   * True when this call was metered. A 5xx, a 401 or a transport failure is not. If the API breaks
-   * off partway through the body, the charge is given back when that happens, unless a settlement
-   * has already carried it to the chain, where nothing takes it back.
+   * True when this call was metered. A 5xx, a 401, a transport failure or a redirect to another
+   * route on sale never is, and another 4xx is only when the seller charges for those. If the API breaks off partway through the body, the
+   * charge is given back when that happens, unless a settlement has already carried it to the chain,
+   * where nothing takes it back.
    */
   charged: boolean;
+}
+
+/** What a buyer can know before paying. All of it is public. */
+export interface GateTerms {
+  origin: string;
+  routes: readonly Route[];
+  chargesErrors: boolean;
+  identifiesBuyer: boolean;
 }
 
 export interface GateSnapshotEntry {
@@ -71,6 +94,7 @@ export interface Gate {
   session(sessionId: bigint): SessionRecord | undefined;
   /** Every session the gate serves, with what each has left. No handles, no keys. */
   snapshot(): GateSnapshotEntry[];
+  readonly terms: GateTerms;
   readonly ledger: AllowanceLedger;
   readonly nonces: NonceSet;
 }
@@ -86,13 +110,16 @@ export async function createGate(options: GateOptions): Promise<Gate> {
   if (options.apiId === 0n) throw new GateStartupError("apiId 0 is not an API: ids start at 1.");
   assertOrigin(options.publicOrigin);
 
+  const sold = parseRoutes(options.routes);
   const upstream = createUpstream({
     upstreamUrl: options.upstreamUrl,
     publicOrigin: options.publicOrigin,
     forward: options.forward ?? "path",
     headers: options.upstreamHeaders ?? {},
+    identifyBuyer: options.identifyBuyer === true,
+    ...(options.rewriteLinks === false ? {} : { linkedPath: sold.sells }),
   });
-  const serves = parseRoutes(options.routes);
+  const chargesErrors = options.chargeErrors === true;
 
   const now = options.now ?? (() => Math.floor(Date.now() / 1000));
   const fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
@@ -127,6 +154,12 @@ export async function createGate(options: GateOptions): Promise<Gate> {
     ledger,
     nonces,
     refresh,
+    terms: {
+      origin: options.publicOrigin,
+      routes: sold.routes,
+      chargesErrors,
+      identifiesBuyer: options.identifyBuyer === true,
+    },
     session: (sessionId) => cache.get(sessionId.toString(10)),
     snapshot() {
       return [...cache.values()].map((session) => {
@@ -156,46 +189,57 @@ export async function createGate(options: GateOptions): Promise<Gate> {
       });
 
       const { method, path } = verified.message;
-      if (!serves(method, path)) throw new GateRejection("route_not_served");
+      const units = sold.unitsFor(method, path);
+      if (units === undefined) throw new GateRejection("route_not_served");
 
       // Reserved before the request is dispatched, so the gate never has more calls in flight for a
       // session than it can pay for. See AllowanceLedger for why checking after serving is wrong.
-      const reservation = ledger.reserve(verified.session);
+      const reservation = ledger.reserve(verified.session, units);
       if (reservation === null) throw new GateRejection("allowance_exhausted");
 
-      return dispatch(verified.session, reservation, request, path);
+      return dispatch(verified.session, reservation, units, request, path);
     },
   };
 
   async function dispatch(
     session: SessionRecord,
     reservation: Reservation,
+    units: bigint,
     request: IncomingRequest,
     path: string,
   ): Promise<GateResult> {
-    let response: Response;
+    let response: Response | undefined;
     try {
-      response = await fetchImpl(upstream.address(path), upstream.request(request));
+      response = await fetchImpl(upstream.address(path), upstream.request(request, session));
+      const { answer, leadsTo } = upstream.answer(response, request, path);
+      // A redirect to something else on sale is paid for there. Charging for both would make one
+      // answer cost two calls. One that leads away from the gate is itself what the caller bought.
+      const charged = isCharged(answer.status, chargesErrors) && !(leadsTo !== undefined && sold.sells(leadsTo));
+      const result = charged ? watchBody(answer, () => ledger.release(reservation)) : answer;
+      if (!charged) ledger.release(reservation);
+      result.headers.set(CHARGED_HEADER, charged ? units.toString(10) : "0");
+      return { response: result, sessionId: session.sessionId, charged };
     } catch (error) {
-      // The request never reached the upstream, so nothing was served and nothing is owed.
+      // The request never reached the upstream, or came back with nothing the caller could use, so
+      // nothing was served and nothing is owed.
       ledger.release(reservation);
+      void response?.body?.cancel().catch(() => {});
       throw error;
     }
-
-    // Metered only when the upstream answered the caller. A 5xx is the seller's fault, and so is a
-    // 401: the credential the API turned down is the gate's, and the caller has none to correct. A
-    // client that timed out may still be charged, because the request was served.
-    if (response.status >= 500 || response.status === 401) {
-      ledger.release(reservation);
-      return { response, sessionId: session.sessionId, charged: false };
-    }
-
-    return {
-      response: watchBody(response, () => ledger.release(reservation)),
-      sessionId: session.sessionId,
-      charged: true,
-    };
   }
+}
+
+/**
+ * Whether an answer is one the buyer pays for.
+ *
+ * A 5xx is the seller's fault, and so is a 401: the credential the API turned down is the gate's,
+ * and the caller has none to correct. Any other 4xx is a request that got nowhere, which is free
+ * unless the seller says otherwise. A client that timed out may still be charged, because the
+ * request was served.
+ */
+function isCharged(status: number, chargesErrors: boolean): boolean {
+  if (status >= 500 || status === 401) return false;
+  return status < 400 || chargesErrors;
 }
 
 /**

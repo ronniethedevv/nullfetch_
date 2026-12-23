@@ -1,5 +1,6 @@
-import { NF_HEADERS } from "@nullfetch/client";
 import { GateStartupError } from "./errors.ts";
+import { createLinkRewriter } from "./links.ts";
+import type { SessionRecord } from "./sessions.ts";
 import type { IncomingRequest } from "./verify.ts";
 
 /**
@@ -18,13 +19,29 @@ export interface UpstreamOptions {
   forward: ForwardMode;
   /** Set on every upstream request, over anything the caller sent. The seller's own API key goes here. */
   headers?: Readonly<Record<string, string>>;
+  /** Tell the API which session is calling and which address opened it. Off unless the seller asks. */
+  identifyBuyer?: boolean;
+  /** Which links in an answer's body become the gate's own, by path. None when absent. */
+  linkedPath?: (path: string) => boolean;
 }
 
 export interface Upstream {
   /** Where a request for this signed path goes. */
   address(path: string): string;
-  request(incoming: IncomingRequest): RequestInit;
+  request(incoming: IncomingRequest, session: SessionRecord): RequestInit;
+  /** The API's answer as the buyer should see it. Throws when it is one the buyer could not use. */
+  answer(response: Response, incoming: IncomingRequest, path: string): UpstreamAnswer;
 }
+
+export interface UpstreamAnswer {
+  answer: Response;
+  /** For a redirect that comes back through the gate, the path it leads to. */
+  leadsTo: string | undefined;
+}
+
+/** The names the API sees with `identifyBuyer`. Both are already public on chain. */
+export const SESSION_HEADER = "x-nf-session";
+export const BUYER_HEADER = "x-nf-buyer";
 
 /**
  * Headers that belong to one connection, or to the message framing, and never cross a proxy.
@@ -84,13 +101,18 @@ export function createUpstream(options: UpstreamOptions): Upstream {
   const own = parseOwnHeaders(options.headers ?? {});
   const root = `${base.origin}${base.pathname.replace(/\/+$/, "")}`;
   const publicUrl = new URL(options.publicOrigin);
+  const links = createLinkRewriter({
+    from: root,
+    to: options.publicOrigin,
+    ...(options.linkedPath === undefined ? {} : { bodyPath: options.linkedPath }),
+  });
 
   return {
     // Joined as text, not with `new URL(path, base)`, where a path that begins with two slashes
     // is read as a host and would send the request, and the seller's key with it, somewhere else.
     address: (path) => (options.forward === "fixed" ? options.upstreamUrl : `${root}${path}`),
 
-    request(incoming) {
+    request(incoming, session) {
       const headers = new Headers();
       for (const [name, value] of incoming.headers) {
         if (!isForwarded(name)) continue;
@@ -105,24 +127,78 @@ export function createUpstream(options: UpstreamOptions): Upstream {
       }
       // A compressed answer would have to be decoded before anything could be checked against it.
       headers.set("accept-encoding", "identity");
+      if (options.identifyBuyer === true) {
+        // From the session the signature was checked against. What a caller sends under any `x-nf-`
+        // name was dropped above, so an API can take these as true.
+        headers.set(SESSION_HEADER, session.sessionId.toString(10));
+        headers.set(BUYER_HEADER, session.buyer);
+      }
       for (const [name, value] of own) headers.set(name, value);
 
-      const init: RequestInit = { method: incoming.method, headers, redirect: "error" };
+      // Never followed here. A redirected POST becomes a GET with no body, and the seller's key would
+      // go wherever the API pointed. From an API it is passed on, with its address turned into the
+      // gate's. From a fixed address it is refused, because that address often has a key in it.
+      const redirect = options.forward === "fixed" ? "error" : "manual";
+      const init: RequestInit = { method: incoming.method, headers, redirect };
       if (incoming.body !== undefined && incoming.body.byteLength > 0) {
         init.body = incoming.body as unknown as BodyInit;
       }
       return init;
     },
+
+    answer(response, incoming, path) {
+      const headers = new Headers();
+      // The gate's own names, so an API cannot answer for the gate about what a call cost.
+      for (const [name, value] of response.headers) if (!name.startsWith("x-nf-")) headers.append(name, value);
+      const { status, statusText } = response;
+      const plain = new Response(response.body, { status, statusText, headers });
+      if (options.forward === "fixed") return { answer: plain, leadsTo: undefined };
+
+      const asked = `${root}${path}`;
+      const location = REDIRECTS.has(status) ? headers.get("location") : null;
+      if (location !== null) refuseLoop(location, asked, incoming.method, status);
+
+      const answer = links.answer(plain, asked);
+      return { answer, leadsTo: location === null ? undefined : pathAtGate(answer.headers.get("location")) };
+    },
   };
+
+  function pathAtGate(location: string | null): string | undefined {
+    if (location === null || !URL.canParse(location)) return undefined;
+    const url = new URL(location);
+    return url.origin === options.publicOrigin ? `${url.pathname}${url.search}` : undefined;
+  }
+
+  /**
+   * An API that wants https, reached over http, redirects every request to the same path. Turned into
+   * the gate's address that is the address just asked for, and a buyer following it would pay for
+   * each trip round.
+   */
+  function refuseLoop(location: string, asked: string, method: string, status: number): void {
+    let target: URL;
+    try {
+      target = new URL(location, asked);
+    } catch {
+      return;
+    }
+    const here = new URL(asked);
+    if (target.host !== here.host || target.pathname !== here.pathname || target.search !== here.search) return;
+    const keepsMethod = status === 307 || status === 308 || method === "GET" || method === "HEAD";
+    if (keepsMethod || target.protocol !== here.protocol) {
+      throw new Error("The API redirected a request to the address it was already at.");
+    }
+  }
 }
+
+const REDIRECTS: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
 
 function isForwarded(header: string): boolean {
   // Many frameworks read `x_real_ip` and `x-real-ip` as one header, so they are one header here.
   const name = header.toLowerCase().replaceAll("_", "-");
   if (HOP_BY_HOP.has(name) || ADDRESS_HEADERS.has(name) || REROUTING_HEADERS.has(name)) return false;
   if (name.startsWith("x-forwarded-")) return false;
-  // The NF-REQ-1 headers are for the gate. Forwarding them would hand the upstream a session id
-  // and a signature it has no use for and might log.
+  // The NF-REQ-1 headers are for the gate. Forwarding them would hand the upstream a signature it has
+  // no use for and might log, and would let a caller write what `identifyBuyer` promises is checked.
   return !name.startsWith("x-nf-");
 }
 
@@ -159,10 +235,9 @@ function parseUpstream(options: UpstreamOptions): URL {
 
 /** The names are checked and may be quoted. The values are the seller's credentials and are not. */
 function parseOwnHeaders(headers: Readonly<Record<string, string>>): [string, string][] {
-  const reserved = new Set<string>(Object.values(NF_HEADERS));
   return Object.entries(headers).map(([name, value]) => {
     const lower = name.toLowerCase();
-    if (HOP_BY_HOP.has(lower) || reserved.has(lower)) {
+    if (HOP_BY_HOP.has(lower) || lower.startsWith("x-nf-")) {
       throw new GateStartupError(`upstreamHeaders cannot set ${lower}: the gate manages that header itself.`);
     }
     try {

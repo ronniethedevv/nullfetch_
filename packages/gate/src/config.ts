@@ -31,8 +31,13 @@ export interface SellerConfig {
 }
 
 /** The part that depends on which API is behind the gate. */
-export type UpstreamConfig = Pick<GateOptions, "upstreamUrl" | "forward" | "upstreamHeaders" | "routes"> & {
+export type UpstreamConfig = Pick<
+  GateOptions,
+  "upstreamUrl" | "forward" | "upstreamHeaders" | "routes" | "chargeErrors" | "identifyBuyer" | "rewriteLinks"
+> & {
   maxBodyBytes?: number;
+  /** Where buyers can read how to use the API. Shown at `/nf/info`. */
+  docsUrl?: string;
 };
 
 export type GateConfig = SellerConfig & UpstreamConfig;
@@ -46,7 +51,11 @@ export function loadGateConfig(env: Env): GateConfig {
     upstreamUrl: urlSetting(env, "NF_UPSTREAM_URL"),
     routes: routes(env, "NF_ROUTES"),
     upstreamHeaders: headers(env, "NF_UPSTREAM_HEADERS"),
+    chargeErrors: flag(env, "NF_CHARGE_ERRORS", false),
+    identifyBuyer: flag(env, "NF_IDENTIFY_BUYER", false),
+    rewriteLinks: flag(env, "NF_REWRITE_LINKS", true),
   };
+  if ((env.NF_DOCS_URL?.trim() ?? "") !== "") config.docsUrl = urlSetting(env, "NF_DOCS_URL");
   const maxBodyBytes = integer(env, "NF_MAX_BODY_BYTES", 0);
   if (maxBodyBytes > 0) config.maxBodyBytes = maxBodyBytes;
 
@@ -108,6 +117,14 @@ function integer(env: Env, name: string, fallback: number): number {
   return Number.parseInt(raw, 10);
 }
 
+/** Anything but the two words is refused: `NF_CHARGE_ERRORS=no` read as on would charge buyers. */
+function flag(env: Env, name: string, fallback: boolean): boolean {
+  const raw = env[name]?.trim().toLowerCase();
+  if (raw === undefined || raw.length === 0) return fallback;
+  if (raw !== "true" && raw !== "false") throw new GateStartupError(`${name} must be true or false.`);
+  return raw === "true";
+}
+
 function bigintOr(env: Env, name: string, fallback: bigint): bigint {
   const raw = env[name]?.trim();
   if (raw === undefined || raw.length === 0) return fallback;
@@ -124,7 +141,7 @@ function positiveBigint(env: Env, name: string): bigint {
 }
 
 /**
- * What is for sale, separated by commas: `GET /v1/*, POST /v1/search`.
+ * What is for sale, separated by commas: `GET /v1/*, POST /v1/search x5`.
  *
  * Required, where the gate's own option is not. The gate forwards whatever path it is asked for and
  * adds the seller's key to it, so leaving this out would put every route that key can reach on
@@ -134,7 +151,7 @@ function routes(env: Env, name: string): string[] {
   const raw = env[name]?.trim();
   if (raw === undefined || raw.length === 0) {
     throw new GateStartupError(
-      `${name} is not set. List what buyers may call, such as "GET /v1/*, POST /v1/search", or "* /*" to sell every route the API has.`,
+      `${name} is not set. List what buyers may call, such as "GET /v1/*, POST /v1/search x5", or "* /*" to sell every route the API has.`,
     );
   }
   return raw

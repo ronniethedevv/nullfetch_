@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { GateStartupError } from "../src/errors.ts";
 import { createUpstream } from "../src/upstream.ts";
 import type { UpstreamOptions } from "../src/upstream.ts";
+import { makeSession } from "./helpers.ts";
 
 const ORIGIN = "https://gate.example.com";
 
@@ -10,13 +11,8 @@ function upstream(overrides: Partial<UpstreamOptions> = {}) {
 }
 
 function sent(headers: Record<string, string>, overrides: Partial<UpstreamOptions> = {}): Headers {
-  const init = upstream(overrides).request({
-    method: "GET",
-    target: "/v1/users",
-    headers: new Headers(headers),
-    body: undefined,
-  });
-  return new Headers(init.headers);
+  const incoming = { method: "GET", target: "/v1/users", headers: new Headers(headers), body: undefined };
+  return new Headers(upstream(overrides).request(incoming, makeSession()).headers);
 }
 
 describe("where a request goes", () => {
@@ -95,6 +91,54 @@ describe("what the API receives", () => {
   });
 });
 
+describe("who the API is told is calling", () => {
+  const claims = { "x-nf-buyer": "0xdead", x_nf_buyer: "0xdead", "X-NF-Session": "1", x_nf_session: "1" };
+
+  it("is nobody, unless the seller asks", () => {
+    expect([...sent(claims).keys()].filter((name) => /nf/.test(name))).toEqual([]);
+  });
+
+  it("is the session and the buyer the signature was checked against, not what the caller wrote", () => {
+    const headers = sent(claims, { identifyBuyer: true });
+    expect(headers.get("x-nf-session")).toBe("7");
+    expect(headers.get("x-nf-buyer")).toBe("0x2222222222222222222222222222222222222222");
+    expect([...headers.keys()].filter((name) => /nf/.test(name))).toEqual(["x-nf-buyer", "x-nf-session"]);
+  });
+});
+
+describe("what the buyer receives", () => {
+  const asked = (method = "GET") => ({ method, target: "/v1/a", headers: new Headers(), body: undefined });
+  const redirect = (status: number, location: string) => new Response(null, { status, headers: { location } });
+
+  it("is a redirect that leads back through the gate, and where it leads", () => {
+    const { answer, leadsTo } = upstream().answer(redirect(302, "http://127.0.0.1:3000/v1/b?x=1"), asked(), "/v1/a");
+    expect(answer.status).toBe(302);
+    expect(answer.headers.get("location")).toBe(`${ORIGIN}/v1/b?x=1`);
+    expect(leadsTo).toBe("/v1/b?x=1");
+  });
+
+  it("is a redirect to somewhere else, untouched", () => {
+    const file = "https://files.example.net/report.pdf?signature=abc";
+    const { answer, leadsTo } = upstream().answer(redirect(302, file), asked(), "/v1/a");
+    expect(answer.headers.get("location")).toBe(file);
+    expect(leadsTo).toBeUndefined();
+  });
+
+  // Turned into the gate's address, each of these is the address the buyer just paid to ask for.
+  it("is not a redirect that would go round in circles", () => {
+    const http = { upstreamUrl: "http://api.example.com" };
+    expect(() => upstream(http).answer(redirect(301, "https://api.example.com/v1/a"), asked(), "/v1/a")).toThrow();
+    expect(() => upstream(http).answer(redirect(308, "/v1/a"), asked("POST"), "/v1/a")).toThrow();
+    // A form that sends the browser back to the same page as a GET is not one of them.
+    expect(() => upstream(http).answer(redirect(303, "/v1/a"), asked("POST"), "/v1/a")).not.toThrow();
+  });
+
+  it("never carries a header that only the gate may set", () => {
+    const { answer } = upstream().answer(new Response("x", { headers: { "x-nf-charged": "0" } }), asked(), "/v1/a");
+    expect(answer.headers.get("x-nf-charged")).toBeNull();
+  });
+});
+
 describe("settings that cannot work", () => {
   it("refuses an address it could not use", () => {
     const bad: [Partial<UpstreamOptions>, RegExp][] = [
@@ -111,7 +155,7 @@ describe("settings that cannot work", () => {
   });
 
   it("refuses to override a header the gate manages", () => {
-    for (const name of ["Host", "content-length", "x-nf-sig", "connection"]) {
+    for (const name of ["Host", "content-length", "x-nf-sig", "X-NF-Buyer", "connection"]) {
       expect(() => upstream({ headers: { [name]: "x" } }), name).toThrow(/manages that header/);
     }
   });

@@ -96,14 +96,18 @@ async function handle(
   }
 }
 
+export function sendResult(result: GateResult, response: ServerResponse): Promise<void> {
+  return sendResponse(result.response, response);
+}
+
 /**
- * Sends the API's answer on, each part as it arrives.
+ * Sends an answer on, each part as it arrives.
  *
  * Rejects if either side goes away before the end. Pass that to `sendError`, which cuts the
  * connection, so the caller sees a broken answer rather than a short one that looks complete.
  */
-export async function sendResult(result: GateResult, response: ServerResponse): Promise<void> {
-  const { headers, body, status } = result.response;
+export async function sendResponse(answer: Response, response: ServerResponse): Promise<void> {
+  const { headers, body, status } = answer;
   // `fetch` has already decoded the body. The length it came with counts the compressed bytes, and
   // a caller that believed it would stop reading partway through.
   const decoded = headers.has("content-encoding");

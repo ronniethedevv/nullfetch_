@@ -1,4 +1,5 @@
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
+import type { Address } from "viem";
 import { createRequestHandler, sendJson } from "./adapter.ts";
 import type { RequestHandlerOptions } from "./adapter.ts";
 import { readClientAddress, truncateAddress } from "./client-address.ts";
@@ -7,6 +8,10 @@ import type { Gate } from "./gate.ts";
 
 export const HEALTH_PATH = "/nf/healthz";
 export const WHOAMI_PATH = "/nf/whoami";
+export const INFO_PATH = "/nf/info";
+
+/** What cUSDC reports on chain 97, and what every amount here is written in. */
+const TOKEN_DECIMALS = 6;
 
 export type RequestHandler = (request: IncomingMessage, response: ServerResponse) => void;
 
@@ -15,13 +20,17 @@ export interface SellerIdentity {
   gate: Gate;
   apiId: bigint;
   chainId: number;
+  vault: Address;
   address: ClientAddressOptions;
+  /** The listing's price now, in token base units. */
+  price: () => Promise<bigint>;
+  docsUrl?: string;
 }
 
 /**
  * The whole public face of a gate in front of someone's API.
  *
- * Two paths under `/nf/` are answered here, free and unsigned. Everything else is a paid request.
+ * Three paths under `/nf/` are answered here, free and unsigned. Everything else is a paid request.
  */
 export function createSellerHandler(
   seller: SellerIdentity,
@@ -32,6 +41,7 @@ export function createSellerHandler(
     const path = pathOf(request);
     if (path === HEALTH_PATH) serveHealth(seller, request, response);
     else if (path === WHOAMI_PATH) serveWhoami(seller, request, response);
+    else if (path === INFO_PATH) void serveInfo(seller, request, response);
     else paid(request, response);
   };
 }
@@ -49,6 +59,58 @@ export function serveHealth(seller: SellerIdentity, request: IncomingMessage, re
     chainId: seller.chainId,
     sessions: seller.gate.snapshot().length,
   });
+}
+
+/**
+ * What is for sale and for how much, for someone deciding whether to buy.
+ *
+ * The listing on chain has a name, an address and one price. The routes and their multiples are only
+ * here, and they are the seller's word: a session pays the price it was opened at times the multiple
+ * in force when it calls. What binds the seller is the cap, which nothing on this page can change.
+ *
+ * Laid out over several lines because people open it in a browser.
+ */
+export async function serveInfo(
+  seller: SellerIdentity,
+  request: IncomingMessage,
+  response: ServerResponse,
+): Promise<void> {
+  if (request.method !== "GET") {
+    sendJson(response, 405, { error: "method_not_allowed" });
+    return;
+  }
+  const { origin, routes, chargesErrors, identifiesBuyer } = seller.gate.terms;
+  let price: bigint;
+  try {
+    price = await seller.price();
+  } catch {
+    sendJson(response, 503, { error: "price_unavailable" });
+    return;
+  }
+  const info = {
+    origin,
+    docs: seller.docsUrl ?? null,
+    listing: { chainId: seller.chainId, vault: seller.vault, apiId: seller.apiId.toString(10) },
+    routes: routes.map(({ method, path, units }) => ({
+      method: method === "*" ? "any" : method,
+      path,
+      price: `${decimal(price * units)} cUSDC`,
+      units: Number(units),
+    })),
+    notCharged: chargesErrors ? "401 and 5xx" : "4xx and 5xx",
+    apiLearnsWhoIsCalling: identifiesBuyer,
+  };
+  response.statusCode = 200;
+  response.setHeader("content-type", "application/json");
+  response.setHeader("x-content-type-options", "nosniff");
+  response.end(`${JSON.stringify(info, null, 2)}\n`);
+}
+
+function decimal(amount: bigint): string {
+  const digits = amount.toString(10).padStart(TOKEN_DECIMALS + 1, "0");
+  const whole = digits.slice(0, -TOKEN_DECIMALS);
+  const fraction = digits.slice(-TOKEN_DECIMALS).replace(/0+$/, "");
+  return fraction === "" ? whole : `${whole}.${fraction}`;
 }
 
 /**

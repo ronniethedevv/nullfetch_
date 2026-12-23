@@ -68,12 +68,14 @@ export async function startGate(
   // every request rather than some usage. Checked here, before anything binds a port, because the
   // failure is otherwise invisible: the seller starts, /healthz passes, and each paid call comes
   // back 401 with a log line saying only that the signature did not verify.
-  const api = await publicClient.readContract({
-    address: deployment.vault,
-    abi: VAULT_ABI,
-    functionName: "getApi",
-    args: [config.apiId],
-  });
+  const readApi = () =>
+    publicClient.readContract({
+      address: deployment.vault,
+      abi: VAULT_ABI,
+      functionName: "getApi",
+      args: [config.apiId],
+    });
+  const api = await readApi();
   const problem = listingOriginProblem(api.endpoint, config.publicOrigin);
   if (problem !== undefined) throw new Error(listingOriginError(config.apiId, problem));
 
@@ -94,6 +96,9 @@ export async function startGate(
     ...(config.forward === undefined ? {} : { forward: config.forward }),
     ...(config.routes === undefined ? {} : { routes: config.routes }),
     ...(config.upstreamHeaders === undefined ? {} : { upstreamHeaders: config.upstreamHeaders }),
+    ...(config.chargeErrors === undefined ? {} : { chargeErrors: config.chargeErrors }),
+    ...(config.identifyBuyer === undefined ? {} : { identifyBuyer: config.identifyBuyer }),
+    ...(config.rewriteLinks === undefined ? {} : { rewriteLinks: config.rewriteLinks }),
     sessions,
     statePath: config.statePath,
     fetch: watchForRefusals(globalThis.fetch.bind(globalThis)),
@@ -137,6 +142,9 @@ export async function startGate(
           : { trustedHops: config.trustedHops, trustedHeader: config.trustedHeader },
       apiId: config.apiId,
       chainId: config.chainId,
+      vault: deployment.vault,
+      price: remember(api.pricePerCall, async () => (await readApi()).pricePerCall),
+      ...(config.docsUrl === undefined ? {} : { docsUrl: config.docsUrl }),
     }),
   );
 
@@ -167,21 +175,54 @@ function listen(server: ReturnType<typeof createServer>, config: GateConfig): Pr
 }
 
 /**
- * Says so when the API turns the gate away.
+ * A value read again at most once a minute, whoever asks and however often.
  *
- * Buyers are not charged for a 401 and cannot fix one, so without this line a wrong or expired key
- * is an API that earns nothing and a seller who was never told. At most once a minute.
+ * The page that shows it is free and unsigned, so without this anyone could spend the seller's RPC
+ * allowance by reloading it. A read that fails leaves the last answer standing.
  */
-function watchForRefusals(fetchImpl: typeof globalThis.fetch): typeof globalThis.fetch {
+export function remember<T>(first: T, read: () => Promise<T>, now: () => number = Date.now): () => Promise<T> {
+  let value = first;
+  let readAgainAt = now() + 60_000;
+  return async () => {
+    if (now() >= readAgainAt) {
+      readAgainAt = now() + 60_000;
+      value = await read().catch(() => value);
+    }
+    return value;
+  };
+}
+
+/**
+ * Says so when the API turns the gate away, or sends it somewhere it cannot go.
+ *
+ * Buyers are not charged for either and cannot fix one, so without these lines a wrong key is an API
+ * that earns nothing and a seller who was never told. At most once a minute.
+ */
+export function watchForRefusals(
+  fetchImpl: typeof globalThis.fetch,
+  tell: (line: string) => void = (line) => void process.stderr.write(line),
+): typeof globalThis.fetch {
   let quietUntil = 0;
   return async (input, init) => {
     const response = await fetchImpl(input, init);
-    if (response.status === 401 && Date.now() >= quietUntil) {
+    const problem = problemWith(String(input), response);
+    if (problem !== undefined && Date.now() >= quietUntil) {
       quietUntil = Date.now() + 60_000;
-      process.stderr.write("The API answered 401, so it did not accept the gate. Check NF_UPSTREAM_HEADERS.\n");
+      tell(problem);
     }
     return response;
   };
+}
+
+function problemWith(asked: string, response: Response): string | undefined {
+  if (response.status === 401) {
+    return "The API answered 401, so it did not accept the gate. Check NF_UPSTREAM_HEADERS.\n";
+  }
+  const location = response.headers.get("location") ?? "";
+  if (asked.startsWith("http:") && location.toLowerCase() === asked.replace("http:", "https:").toLowerCase()) {
+    return "The API sends http requests to https, so no call gets through. Put https in NF_UPSTREAM_URL.\n";
+  }
+  return undefined;
 }
 
 function unknownChain(id: number, rpcUrl: string) {

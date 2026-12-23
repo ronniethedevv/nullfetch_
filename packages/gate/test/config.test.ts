@@ -126,6 +126,41 @@ describe("the API behind the gate", () => {
     expect(() => loadGateConfig(env({ NF_UPSTREAM_URL: "https://demo.nullfetch.example" }))).toThrow(/call itself/);
   });
 
+  it("keeps the choices that cost buyers money or tell the API about them off until asked", () => {
+    const plain = loadGateConfig(env());
+    expect(plain.chargeErrors).toBe(false);
+    expect(plain.identifyBuyer).toBe(false);
+    expect(plain.rewriteLinks).toBe(true);
+    expect(plain.docsUrl).toBeUndefined();
+
+    const chosen = loadGateConfig(
+      env({
+        NF_CHARGE_ERRORS: "true",
+        NF_IDENTIFY_BUYER: " True ",
+        NF_REWRITE_LINKS: "false",
+        NF_DOCS_URL: "https://docs.example.com/start",
+      }),
+    );
+    expect(chosen.chargeErrors).toBe(true);
+    expect(chosen.identifyBuyer).toBe(true);
+    expect(chosen.rewriteLinks).toBe(false);
+    expect(chosen.docsUrl).toBe("https://docs.example.com/start");
+  });
+
+  it("refuses a yes or no that is neither, rather than guessing which way it was meant", () => {
+    for (const name of ["NF_CHARGE_ERRORS", "NF_IDENTIFY_BUYER", "NF_REWRITE_LINKS"]) {
+      for (const value of ["no", "0", "yes", "off"]) {
+        expect(() => loadGateConfig(env({ [name]: value })), `${name}=${value}`).toThrow(/must be true or false/);
+      }
+    }
+  });
+
+  it("reads a price beside a route", () => {
+    const config = loadGateConfig(env({ NF_ROUTES: "GET /v1/*, POST /v1/search x5" }));
+    expect(config.routes).toEqual(["GET /v1/*", "POST /v1/search x5"]);
+    expect(() => loadGateConfig(env({ NF_ROUTES: "GET /v1/* x0" }))).toThrow(/would be free/);
+  });
+
   it("never echoes the seller's key when the headers cannot be read", () => {
     for (const bad of [
       "sk-secret-value",

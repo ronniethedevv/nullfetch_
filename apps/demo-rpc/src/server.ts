@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   GateRejection,
+  INFO_PATH,
   PayloadTooLarge,
   WHOAMI_PATH,
   pathOf,
@@ -9,6 +10,7 @@ import {
   sendJson,
   sendResult,
   serveHealth,
+  serveInfo,
   serveWhoami,
   toIncomingRequest,
 } from "@nullfetch/gate";
@@ -25,7 +27,7 @@ export interface DemoServerOptions extends SellerIdentity {
   allowedMethods?: readonly string[];
 }
 
-/** The demo seller's request handler. `/healthz` and `/nf/whoami` are ungated on purpose. */
+/** The demo seller's request handler. Everything but `/rpc` is ungated on purpose. */
 export function createDemoRequestHandler(
   options: DemoServerOptions,
 ): (request: IncomingMessage, response: ServerResponse) => void {
@@ -46,11 +48,15 @@ async function route(options: DemoServerOptions, request: IncomingMessage, respo
       serveWhoami(options, request, response);
       return;
     }
+    if (path === INFO_PATH) {
+      await serveInfo(options, request, response);
+      return;
+    }
     if (path === RPC_PATH) {
       await rpc(options, request, response);
       return;
     }
-    sendJson(response, 404, { error: "not_found", paths: [RPC_PATH, HEALTH_PATH, WHOAMI_PATH] });
+    sendJson(response, 404, { error: "not_found", paths: [RPC_PATH, HEALTH_PATH, INFO_PATH, WHOAMI_PATH] });
   } catch (error) {
     writeError(response, error);
   }

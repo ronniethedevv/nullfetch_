@@ -133,6 +133,7 @@ describe("the poll loop", () => {
       },
       session: () => undefined,
       snapshot: () => [],
+      terms: {} as Gate["terms"],
       ledger: {} as Gate["ledger"],
       nonces: {} as Gate["nonces"],
     };
