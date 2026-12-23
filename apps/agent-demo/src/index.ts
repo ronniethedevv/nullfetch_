@@ -5,5 +5,5 @@
 
 export { runAgent } from "./agent.ts";
 export type { AgentResult, RunOptions, StopReason } from "./agent.ts";
-export { USAGE, UsageError, parseOptions, readSessionFromStdin } from "./options.ts";
+export { USAGE, UsageError, parseOptions } from "./options.ts";
 export type { AgentOptions, Route } from "./options.ts";

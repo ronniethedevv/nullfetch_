@@ -9,6 +9,7 @@ export const CLIENT_ERROR_CODES = [
   "bad_signer",
   "bad_url",
   "insecure_url",
+  "wrong_origin",
   "unhashable_body",
 ] as const;
 

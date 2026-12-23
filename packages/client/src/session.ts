@@ -69,3 +69,22 @@ export function parseSessionId(value: string): bigint {
   }
   return sessionId;
 }
+
+/**
+ * The session string from stdin, when it was piped in.
+ *
+ * Reads only when stdin is not a terminal, so an interactive run is never left hanging on a read
+ * that will not finish. The value is returned, not logged, and is the caller's to hold.
+ */
+export async function readSessionFromStdin(
+  stdin: AsyncIterable<unknown> & { isTTY?: boolean },
+): Promise<string | undefined> {
+  if (stdin.isTTY === true) return undefined;
+  let text = "";
+  for await (const chunk of stdin) {
+    text += typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk as Uint8Array);
+    if (text.length > 4_096) break;
+  }
+  const value = text.trim();
+  return value.length === 0 ? undefined : value;
+}

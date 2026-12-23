@@ -77,6 +77,7 @@ export async function runAgent(run: RunOptions): Promise<AgentResult> {
 
     const client = createNullFetchClient({
       session: options.session,
+      origin: options.gate,
       chainId: options.chainId,
       vault: options.vault,
       fetch: fetchFn,

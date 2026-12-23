@@ -18,6 +18,8 @@ const CHAIN_ID = 97;
 const API_ID = 3n;
 const PRICE = 1_000n;
 
+const LISTING = { apiId: API_ID, chainId: CHAIN_ID, vault: VAULT, price: async () => 1_000n };
+
 const servers: ReturnType<typeof createServer>[] = [];
 
 afterEach(() => {
@@ -82,8 +84,8 @@ async function gateFor(origin: string, upstream: typeof globalThis.fetch, sessio
   });
 }
 
-function client(): NullFetchClient {
-  return createNullFetchClient({ session: `7:${SESSION_KEY}`, chainId: CHAIN_ID, vault: VAULT });
+function client(origin: string): NullFetchClient {
+  return createNullFetchClient({ session: `7:${SESSION_KEY}`, origin, chainId: CHAIN_ID, vault: VAULT });
 }
 
 function rpcInit(method: string): { method: "POST"; body: string } {
@@ -102,9 +104,9 @@ describe("the gated path", () => {
   it("serves a signed call and returns the upstream's answer", async () => {
     const port = await openPort();
     const gate = await gateFor(port.url, upstreamAnswering({ jsonrpc: "2.0", id: 1, result: "0x1" }));
-    port.use(createDemoRequestHandler({ gate, address: { trustedHops: 0 }, apiId: API_ID, chainId: CHAIN_ID }));
+    port.use(createDemoRequestHandler({ gate, address: { trustedHops: 0 }, ...LISTING }));
 
-    const response = await client().fetch(`${port.url}/rpc`, rpcInit("eth_blockNumber"));
+    const response = await client(port.url).fetch(`${port.url}/rpc`, rpcInit("eth_blockNumber"));
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ jsonrpc: "2.0", id: 1, result: "0x1" });
@@ -114,7 +116,7 @@ describe("the gated path", () => {
   it("refuses an unsigned call", async () => {
     const port = await openPort();
     const gate = await gateFor(port.url, upstreamAnswering({ result: "0x1" }));
-    port.use(createDemoRequestHandler({ gate, address: { trustedHops: 0 }, apiId: API_ID, chainId: CHAIN_ID }));
+    port.use(createDemoRequestHandler({ gate, address: { trustedHops: 0 }, ...LISTING }));
 
     const response = await fetch(`${port.url}/rpc`, {
       method: "POST",
@@ -132,9 +134,9 @@ describe("the gated path", () => {
     const port = await openPort();
     const upstream = vi.fn(async (_url: unknown) => new Response("{}", { status: 200 }));
     const gate = await gateFor(port.url, upstream as unknown as typeof globalThis.fetch);
-    port.use(createDemoRequestHandler({ gate, address: { trustedHops: 0 }, apiId: API_ID, chainId: CHAIN_ID }));
+    port.use(createDemoRequestHandler({ gate, address: { trustedHops: 0 }, ...LISTING }));
 
-    const response = await client().fetch(`${port.url}/rpc`, rpcInit("debug_traceTransaction"));
+    const response = await client(port.url).fetch(`${port.url}/rpc`, rpcInit("debug_traceTransaction"));
 
     expect(response.status).toBe(403);
     expect(await response.json()).toMatchObject({ error: "method_not_allowed" });
@@ -146,9 +148,9 @@ describe("the gated path", () => {
     const port = await openPort();
     const upstream = vi.fn(async (_url: unknown) => new Response("{}", { status: 200 }));
     const gate = await gateFor(port.url, upstream as unknown as typeof globalThis.fetch);
-    port.use(createDemoRequestHandler({ gate, address: { trustedHops: 0 }, apiId: API_ID, chainId: CHAIN_ID }));
+    port.use(createDemoRequestHandler({ gate, address: { trustedHops: 0 }, ...LISTING }));
 
-    const response = await client().fetch(`${port.url}/rpc`, {
+    const response = await client(port.url).fetch(`${port.url}/rpc`, {
       method: "POST",
       body: JSON.stringify([{ jsonrpc: "2.0", id: 1, method: "eth_blockNumber" }]),
     });
@@ -162,7 +164,7 @@ describe("the gated path", () => {
   it("refuses a GET on the gated path", async () => {
     const port = await openPort();
     const gate = await gateFor(port.url, upstreamAnswering({}));
-    port.use(createDemoRequestHandler({ gate, address: { trustedHops: 0 }, apiId: API_ID, chainId: CHAIN_ID }));
+    port.use(createDemoRequestHandler({ gate, address: { trustedHops: 0 }, ...LISTING }));
 
     const response = await fetch(`${port.url}/rpc`);
 
@@ -174,9 +176,9 @@ describe("the gated path", () => {
     const gate = await gateFor(port.url, (async () => {
       throw new Error("upstream is down");
     }) as unknown as typeof globalThis.fetch);
-    port.use(createDemoRequestHandler({ gate, address: { trustedHops: 0 }, apiId: API_ID, chainId: CHAIN_ID }));
+    port.use(createDemoRequestHandler({ gate, address: { trustedHops: 0 }, ...LISTING }));
 
-    const response = await client().fetch(`${port.url}/rpc`, rpcInit("eth_blockNumber"));
+    const response = await client(port.url).fetch(`${port.url}/rpc`, rpcInit("eth_blockNumber"));
 
     expect(response.status).toBe(502);
     expect(gate.ledger.usageOf(7n).unsettled).toBe(0n);
@@ -188,7 +190,7 @@ describe("the free endpoints", () => {
     const port = await openPort();
     const gate = await gateFor(port.url, upstreamAnswering({}));
     await gate.refresh();
-    port.use(createDemoRequestHandler({ gate, address: { trustedHops: 0 }, apiId: API_ID, chainId: CHAIN_ID }));
+    port.use(createDemoRequestHandler({ gate, address: { trustedHops: 0 }, ...LISTING }));
 
     const response = await fetch(`${port.url}/healthz`);
     const body = (await response.json()) as Record<string, unknown>;
@@ -204,7 +206,7 @@ describe("the free endpoints", () => {
   it("echoes the caller's own address back, truncated for a report", async () => {
     const port = await openPort();
     const gate = await gateFor(port.url, upstreamAnswering({}));
-    port.use(createDemoRequestHandler({ gate, address: { trustedHops: 0 }, apiId: API_ID, chainId: CHAIN_ID }));
+    port.use(createDemoRequestHandler({ gate, address: { trustedHops: 0 }, ...LISTING }));
 
     const response = await fetch(`${port.url}/nf/whoami`);
 
@@ -215,7 +217,7 @@ describe("the free endpoints", () => {
   it("answers unknown rather than trust a header the caller wrote", async () => {
     const port = await openPort();
     const gate = await gateFor(port.url, upstreamAnswering({}));
-    port.use(createDemoRequestHandler({ gate, address: { trustedHops: 1 }, apiId: API_ID, chainId: CHAIN_ID }));
+    port.use(createDemoRequestHandler({ gate, address: { trustedHops: 1 }, ...LISTING }));
 
     const response = await fetch(`${port.url}/nf/whoami`);
 
@@ -226,7 +228,7 @@ describe("the free endpoints", () => {
   it("serves 404 for anything else", async () => {
     const port = await openPort();
     const gate = await gateFor(port.url, upstreamAnswering({}));
-    port.use(createDemoRequestHandler({ gate, address: { trustedHops: 0 }, apiId: API_ID, chainId: CHAIN_ID }));
+    port.use(createDemoRequestHandler({ gate, address: { trustedHops: 0 }, ...LISTING }));
 
     const response = await fetch(`${port.url}/`);
 

@@ -15,9 +15,11 @@ import {
 import type { CanonicalTarget, HashableBody } from "./canonical.ts";
 import { GATE_ERROR_CODES, NullFetchClientError, isGateErrorCode } from "./errors.ts";
 import type { ClientErrorCode, GateErrorCode } from "./errors.ts";
-import { parseSessionId, parseSessionString } from "./session.ts";
+import { GATE_ERROR_HELP } from "./explain.ts";
+import { parseSessionId, parseSessionString, readSessionFromStdin } from "./session.ts";
 import type { ParsedSession } from "./session.ts";
 import {
+  CHARGED_HEADER,
   MAX_CLOCK_SKEW_SECONDS,
   MAX_REQUEST_AGE_SECONDS,
   NF_HEADERS,
@@ -42,9 +44,12 @@ export {
   EMPTY_BODY_HASH,
   NullFetchClientError,
   GATE_ERROR_CODES,
+  GATE_ERROR_HELP,
   isGateErrorCode,
   parseSessionId,
   parseSessionString,
+  readSessionFromStdin,
+  CHARGED_HEADER,
   MAX_CLOCK_SKEW_SECONDS,
   MAX_REQUEST_AGE_SECONDS,
   NF_HEADERS,
@@ -86,6 +91,14 @@ export interface NullFetchClientOptions {
   sessionId?: bigint | string;
   /** A viem account, or a wallet client bound to one. Goes with `sessionId`. */
   signer?: TypedDataSigner;
+  /**
+   * The seller's gate, as a bare origin. The client signs for this one and refuses any other.
+   *
+   * An answer can hold a link to anywhere, and a session is good at one seller. Signing for another
+   * host would not let it spend anything, but it would hand it the session's number, which leads on
+   * chain to the buyer's address.
+   */
+  origin: string | URL;
   chainId: number;
   /** The vault, which is the EIP-712 `verifyingContract`. */
   vault: Address;
@@ -116,7 +129,14 @@ export interface NullFetchClient {
   readonly sessionId: bigint;
   /** The session key's address. The vault recorded this when the session opened. */
   readonly address: Address | undefined;
-  /** Signs and sends one request. Never retries: a paid call is the caller's to repeat. */
+  /** The seller this client signs for. */
+  readonly origin: string;
+  /**
+   * Signs and sends one request, to a whole URL or to a path on the seller, such as `/v1/search`.
+   *
+   * Never retries, and hands a redirect back rather than following it: either would be another paid
+   * call, and that is the caller's to make.
+   */
   fetch(url: string | URL, init?: NullFetchRequestInit): Promise<Response>;
   /** Signs without sending, for tests, for a proxy, and for the agent's own transport. */
   sign(url: string | URL, init?: NullFetchRequestInit): Promise<SignedRequest>;
@@ -126,6 +146,7 @@ const DEFAULT_ROUTED_TIMEOUT_MS = 60_000;
 
 export function createNullFetchClient(options: NullFetchClientOptions): NullFetchClient {
   const { sessionId, signer, address } = resolveIdentity(options);
+  const origin = sellerOrigin(options.origin);
   const fetchImpl = options.fetch ?? defaultFetch();
   const routed = options.routed === true;
   const timeoutMs = options.timeoutMs ?? (routed ? DEFAULT_ROUTED_TIMEOUT_MS : undefined);
@@ -133,8 +154,15 @@ export function createNullFetchClient(options: NullFetchClientOptions): NullFetc
   const nonce = options.nonce ?? randomNonce;
 
   async function sign(url: string | URL, init: NullFetchRequestInit = {}): Promise<SignedRequest> {
-    const target = canonicalizeTarget(url, init.method ?? "GET");
-    if (routed) requireRoutableDestination(url, target);
+    const destination = resolveOn(url, origin);
+    const target = canonicalizeTarget(destination, init.method ?? "GET");
+    if (target.origin !== origin) {
+      throw new NullFetchClientError(
+        "wrong_origin",
+        `This session pays ${origin}, and the request is for ${target.origin}. Nothing was signed or sent.`,
+      );
+    }
+    if (routed) requireRoutableDestination(destination, target);
 
     const headers = new Headers(init.headers ?? {});
     rejectReservedHeaders(headers);
@@ -179,7 +207,7 @@ export function createNullFetchClient(options: NullFetchClientOptions): NullFetc
     headers.set("accept-encoding", "identity");
 
     return {
-      url: typeof url === "string" ? url : url.toString(),
+      url: destination.href,
       method: target.method,
       headers: Object.fromEntries(headers.entries()),
       message,
@@ -190,17 +218,19 @@ export function createNullFetchClient(options: NullFetchClientOptions): NullFetc
   return {
     sessionId,
     address,
+    origin,
     sign,
     async fetch(url, init = {}) {
       const signed = await sign(url, init);
       const signal = combineSignals(init.signal, timeoutMs);
 
-      // Only these reach the network. `redirect: "error"` because a redirected POST becomes a
-      // bodiless GET, which would be served against a signature that covered a body.
+      // Only these reach the network. `redirect: "manual"` because the signature covers one address:
+      // sent on to the next, it would be refused there, and the caller would see that refusal in
+      // place of where the API had pointed them.
       const request: RequestInit = {
         method: signed.method,
         headers: signed.headers,
-        redirect: "error",
+        redirect: "manual",
       };
       if (init.body !== null && init.body !== undefined) {
         request.body = init.body as BodyInit;
@@ -266,9 +296,31 @@ function defaultFetch(): typeof globalThis.fetch {
   return global.bind(globalThis);
 }
 
+/** A listing's address with a slash on the end is the same origin. One with a path is a mistake. */
+function sellerOrigin(origin: string | URL): string {
+  const problem = "The origin option must be the seller's address with no path, such as https://api.example.com.";
+  let url: URL;
+  try {
+    url = new URL(origin);
+  } catch {
+    throw new NullFetchClientError("bad_url", problem);
+  }
+  if (url.pathname !== "/" || url.search !== "" || url.hash !== "" || url.username !== "" || url.password !== "") {
+    throw new NullFetchClientError("bad_url", problem);
+  }
+  return canonicalizeTarget(url).origin;
+}
+
+function resolveOn(url: string | URL, origin: string): URL {
+  try {
+    return new URL(url, origin);
+  } catch {
+    throw new NullFetchClientError("bad_url", "The request URL could not be parsed.");
+  }
+}
+
 /** Nym's exit policy accepts port 443, and plain HTTP would be readable at the exit. */
-function requireRoutableDestination(url: string | URL, target: CanonicalTarget): void {
-  const parsed = url instanceof URL ? url : new URL(url);
+function requireRoutableDestination(parsed: URL, target: CanonicalTarget): void {
   if (parsed.protocol !== "https:") {
     throw new NullFetchClientError(
       "insecure_url",

@@ -1,7 +1,8 @@
 import { writeFile } from "node:fs/promises";
+import { readSessionFromStdin } from "@nullfetch/client";
 import { formatRoutingReport } from "@nullfetch/nym";
 import { runAgent } from "./agent.ts";
-import { USAGE, UsageError, parseOptions, readSessionFromStdin } from "./options.ts";
+import { USAGE, UsageError, parseOptions } from "./options.ts";
 
 /**
  * The agent, as a command.

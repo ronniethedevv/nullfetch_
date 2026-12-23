@@ -30,6 +30,7 @@ const NONCE = "0x0102030405060708090a0b0c0d0e0f10" as Hex;
 function client(overrides: Partial<Parameters<typeof createNullFetchClient>[0]> = {}) {
   return createNullFetchClient({
     session: SESSION,
+    origin: "https://api.example.com",
     chainId: CHAIN_ID,
     vault: VAULT,
     now: () => 1_700_000_000,

@@ -1,10 +1,4 @@
-import {
-  MAX_CLOCK_SKEW_SECONDS,
-  MAX_REQUEST_AGE_SECONDS,
-  createNullFetchClient,
-  isGateErrorCode,
-} from "@nullfetch/client";
-import type { GateErrorCode } from "@nullfetch/client";
+import { GATE_ERROR_HELP, createNullFetchClient, isGateErrorCode } from "@nullfetch/client";
 // Imported file by file rather than through `@nullfetch/nym`, whose index re-exports the Node
 // bypass detector: that pulls `node:diagnostics_channel` into a browser bundle. Types are safe to
 // take from anywhere, because they erase.
@@ -66,6 +60,7 @@ export async function sendTestCall(options: CallOptions): Promise<CallResult> {
 
   const client = createNullFetchClient({
     session: options.session,
+    origin: options.origin,
     chainId: options.chainId,
     vault: options.vault,
     fetch: options.fetchImpl,
@@ -106,23 +101,7 @@ export function gateError(status: number, body: unknown): { code?: string; messa
   const code = (body as { error?: unknown } | undefined)?.error;
   const known = isGateErrorCode(code) ? code : undefined;
 
-  // Keyed by the gate's own union rather than by `string`, so a code the gate can answer with and
-  // this map does not cover is a build error. The first version of this map was written from
-  // memory and invented two codes, `stale_timestamp` and `nonce_seen`, that no gate sends; the
-  // real ones, `stale_request` and `replay`, fell through to "The seller answered 401".
-  const messages: Record<GateErrorCode, string> = {
-    allowance_exhausted: "This app has spent its whole budget. Open another session, or raise the cap on a new one.",
-    session_revoked: "The buyer revoked this app. Nothing more can be spent on this session.",
-    session_expired: "This session has expired. Open a new one.",
-    unknown_session:
-      "The seller does not know this session. Check the id in the session string, and that this seller settles against the same vault the app was approved on.",
-    stale_request: `The seller refused the timestamp. This machine's clock is more than ${MAX_CLOCK_SKEW_SECONDS} seconds ahead of the seller's, or more than ${MAX_REQUEST_AGE_SECONDS} seconds behind it.`,
-    replay: "That request was already sent. Each signed request can be used once, and the seller remembers the nonce.",
-    bad_signature: "The signature did not match. Check the session string and the origin.",
-    route_not_served: "This seller does not sell that method and path. Nothing was charged.",
-  };
-
-  const base = known !== undefined ? messages[known] : undefined;
+  const base = known !== undefined ? GATE_ERROR_HELP[known] : undefined;
   const result: { code?: string; message: string } = {
     message: base ?? `The seller answered ${status}.`,
   };

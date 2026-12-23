@@ -63,10 +63,11 @@ export function fakeSource(sessions: SessionRecord[]): SessionSource & { session
 }
 
 export function makeClient(
-  options: { now: () => number; key?: string } = { now: () => 1_700_000_000 },
+  options: { now: () => number; key?: string; origin?: string } = { now: () => 1_700_000_000 },
 ): NullFetchClient {
   return createNullFetchClient({
     session: `7:${options.key ?? SESSION_KEY}`,
+    origin: options.origin ?? ORIGIN,
     chainId: CHAIN_ID,
     vault: VAULT,
     now: options.now,

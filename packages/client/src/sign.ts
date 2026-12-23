@@ -10,6 +10,13 @@ export const NF_HEADERS = {
   sig: "x-nf-sig",
 } as const;
 
+/**
+ * On every answer a gate passes on from the API: what the call cost, as a multiple of the listing's
+ * price, and 0 when it was not charged. A refusal by the gate does not carry it, which is how to tell
+ * the gate's 404 from the API's.
+ */
+export const CHARGED_HEADER = "x-nf-charged";
+
 /** Seconds a request may be dated into the future. There is no legitimate reason for any. */
 export const MAX_CLOCK_SKEW_SECONDS = 5;
 /** Seconds a request stays valid. The nonce window must be longer than this. */

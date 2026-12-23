@@ -563,6 +563,7 @@ async function main(): Promise<void> {
       console.log("\n7. signed calls through @nullfetch/client");
       const client = createNullFetchClient({
         session: `${sessionId}:${sessionKey}`,
+        origin,
         chainId: CHAIN_ID,
         vault: addresses.vault,
         // A direct call to a local seller answers in milliseconds; 30s is a hang, not slowness.
