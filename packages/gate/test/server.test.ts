@@ -39,7 +39,14 @@ async function seller(options: Partial<GateOptions> = {}, price: () => Promise<b
     fetch: (async (address: string) => new Response(address)) as unknown as typeof globalThis.fetch,
     ...options,
   });
-  const listing = { apiId: API_ID, chainId: CHAIN_ID, vault: VAULT, price, docsUrl: "https://docs.example.com" };
+  const listing = {
+    apiId: API_ID,
+    chainId: CHAIN_ID,
+    vault: VAULT,
+    price,
+    docsUrl: "https://docs.example.com",
+    appUrl: "https://app.example.com",
+  };
   handler = createSellerHandler({ gate, address: { trustedHops: 0 }, ...listing });
   const client = makeClient({ now: () => Math.floor(Date.now() / 1000), origin: url });
   return { url, gate, client };
@@ -118,6 +125,40 @@ describe("a gate in front of any API", () => {
 
     for (const path of ["/", "/v1/users", "/nf/other"]) {
       expect((await fetch(`${url}${path}`)).status, path).toBe(403);
+    }
+  });
+
+  // Most of these are an agent or a person trying the address out.
+  it("tells a caller that has never heard of NullFetch how to pay", async () => {
+    const { url, gate } = await seller();
+
+    const response = await fetch(`${url}/v1/users`, { method: "POST", body: "{}" });
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({
+      error: "unknown_session",
+      message: expect.stringContaining("approving an app"),
+      prices: `${url}/nf/info`,
+      approve: "https://app.example.com/#/buyer",
+      docs: "https://docs.example.com",
+      listing: { chainId: CHAIN_ID, vault: VAULT, apiId: "3" },
+    });
+    expect(gate.ledger.usageOf(7n).unsettled).toBe(0n);
+  });
+
+  it("tells a caller that claims a session the code and nothing else", async () => {
+    const { url, client } = await seller();
+    const signed = await client.sign(`${url}/v1/users`);
+
+    const claims: Record<string, string>[] = [
+      { "x-nf-session": "7" },
+      { "x-nf-session": "999" },
+      { "x-nf-sig": "0x00" },
+      { ...signed.headers, "x-nf-nonce": `0x${"00".repeat(16)}` },
+    ];
+    for (const headers of claims) {
+      const body = (await (await fetch(`${url}/v1/users`, { headers })).json()) as object;
+      expect(Object.keys(body), JSON.stringify(headers)).toEqual(["error"]);
     }
   });
 });

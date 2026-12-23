@@ -5,6 +5,7 @@ import { decodeEventLog, isAddress } from "viem";
 import type { Address, Hex } from "viem";
 import { TxState } from "../../components/Tx.tsx";
 import { CopyButton } from "../../components/Value.tsx";
+import { AgentRequest } from "./AgentRequest.tsx";
 import { formatAmount, parseAmount, shortAddress } from "../../lib/format.ts";
 import { TOKEN_DECIMALS } from "../../lib/token.ts";
 import { CHAIN } from "../../config/rpc.ts";
@@ -23,38 +24,55 @@ const EXPIRY_CHOICES = [1, 7, 30] as const;
  * is marked unverified and the endpoint is only ever a link when it is https; a `javascript:` URL
  * registered by anyone would otherwise run in this page. And a generated key is shown exactly
  * once, after the transaction, because nothing in this app stores it.
+ *
+ * A third is what a link from an agent may fill in, which is the agent's address and nothing else.
+ * The cap starts empty then, so that no amount is approved that the buyer did not type.
  */
 export function ApproveCard({
   deployment,
   account,
   apis,
+  agent,
+  onAnswered,
+  nothingToSpend,
   onOpened,
   readFailed,
 }: {
   deployment: Deployment;
   account: Address;
   apis: ApiWithId[];
+  /** From the link this page was opened with, if an agent sent one. */
+  agent: Address | "damaged" | undefined;
+  /** The buyer approved that agent or turned it away. */
+  onAnswered: () => void;
+  /** The balance is known to be zero. */
+  nothingToSpend: boolean;
   onOpened: () => void;
   /** The read failed, so an empty picker means nothing. */
   readFailed: boolean;
 }): React.ReactElement {
   const [apiId, setApiId] = useState<string>("");
   const [label, setLabel] = useState("");
-  const [capInput, setCapInput] = useState("1");
+  const [capTyped, setCapTyped] = useState<string | undefined>(undefined);
   const [days, setDays] = useState<number>(7);
   const [mode, setMode] = useState<"generate" | "address">("generate");
   const [pastedAddress, setPastedAddress] = useState("");
   const [generated, setGenerated] = useState<{ privateKey: Hex; address: Address } | null>(null);
-  const [shown, setShown] = useState<{ session: string; endpoint: string } | null>(null);
+  const [shown, setShown] = useState<{ session: string; endpoint: string; toAgent: boolean } | null>(null);
+  // The agent whose code the buyer has checked, not a yes or no: a second link brings a second agent.
+  const [checked, setChecked] = useState<Address | undefined>(undefined);
 
   const encrypt = useEncrypt();
   const open = useWriteContract();
   const receipt = useWaitForTransactionReceipt({ hash: open.data });
 
   const chosen = apis.find((api) => api.apiId.toString(10) === apiId);
+  const asking = agent === "damaged" ? undefined : agent;
+  const capInput = capTyped ?? (asking === undefined ? "1" : "");
   const cap = parseAmount(capInput, TOKEN_DECIMALS);
-  const sessionKey: Address | undefined =
-    mode === "generate" ? generated?.address : isAddress(pastedAddress) ? (pastedAddress as Address) : undefined;
+  const generates = asking === undefined && mode === "generate";
+  /** The key the app already holds. A generated one is made when Approve is pressed. */
+  const appAddress = asking ?? (isAddress(pastedAddress) ? pastedAddress : undefined);
 
   // `open.data === undefined` is what stops a second press. `open.isPending` covers the wallet
   // prompt only: it clears the moment the transaction is sent, and the receipt then takes a block or
@@ -68,6 +86,9 @@ export function ApproveCard({
     chosen.active &&
     cap !== undefined &&
     cap > 0n &&
+    !nothingToSpend &&
+    (generates || appAddress !== undefined) &&
+    (asking === undefined || checked === asking) &&
     !encrypt.isPending &&
     !open.isPending &&
     open.data === undefined;
@@ -92,15 +113,52 @@ export function ApproveCard({
     setShown({
       session: generated === null ? "" : sessionString(openedId, generated.privateKey),
       endpoint: chosen.endpoint,
+      // By the key that was sent, not by the link alone: one can arrive while a made key is being mined,
+      // and that key is only ever shown here.
+      toAgent: generated === null && asking !== undefined,
     });
     // Dropped from state as soon as it has been shown once. Nothing in this app stores it.
     setGenerated(null);
     onOpened();
-  }, [receipt.data, chosen, deployment.vault, generated, label, onOpened]);
+  }, [receipt.data, chosen, deployment.vault, generated, label, asking, onOpened]);
+
+  // Opened from a link, the card is what the buyer came for, and on a phone it is well down the page.
+  const card = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (agent !== undefined) card.current?.scrollIntoView({ block: "start" });
+  }, [agent]);
+  // The form gives way to something shorter, which leaves the page further down than the buyer was. What
+  // is off the screen then is the key that is shown once.
+  useEffect(() => {
+    if (shown !== null) card.current?.scrollIntoView({ block: "nearest" });
+  }, [shown]);
+
+  function startAgain(): void {
+    setShown(null);
+    setLabel("");
+    setCapTyped(undefined);
+    setPastedAddress("");
+    // Or the finished transaction would go on blocking the button.
+    open.reset();
+    encrypt.reset();
+    if (asking !== undefined) onAnswered();
+  }
+
+  if (shown?.toAgent === true) {
+    return (
+      <section className="card" ref={card}>
+        <h2>Your agent is approved</h2>
+        <p>Go back to it and tell it so. It finds the session by itself, and there is nothing to copy.</p>
+        <button type="button" onClick={startAgain}>
+          Done
+        </button>
+      </section>
+    );
+  }
 
   if (shown !== null) {
     return (
-      <section className="card">
+      <section className="card" ref={card}>
         <h2>Your app is approved</h2>
         {shown.session.length > 0 ? (
           <>
@@ -133,7 +191,7 @@ export function ApproveCard({
         <pre className="snippet">
           {clientSnippet({ endpoint: shown.endpoint, chainId: deployment.chainId, vault: deployment.vault })}
         </pre>
-        <button type="button" onClick={() => setShown(null)}>
+        <button type="button" onClick={startAgain}>
           Done
         </button>
       </section>
@@ -141,8 +199,27 @@ export function ApproveCard({
   }
 
   return (
-    <section className="card follow">
+    <section className="card follow" ref={card}>
       <h2>Approve an app</h2>
+
+      {agent === "damaged" && (
+        <p className="notice err">
+          The address in that link is not complete. Ask your agent for the link again, and copy all of it.
+        </p>
+      )}
+      {asking !== undefined && (
+        <AgentRequest
+          agent={asking}
+          matches={checked === asking}
+          onMatches={(matches) => setChecked(matches ? asking : undefined)}
+          onDismiss={onAnswered}
+        />
+      )}
+      {nothingToSpend && (
+        <p className="notice warn">
+          Your balance is empty, so an app approved now could spend nothing. Deposit some cUSDC first, under Top up.
+        </p>
+      )}
 
       <label>
         API
@@ -206,8 +283,8 @@ export function ApproveCard({
         <input
           inputMode="decimal"
           value={capInput}
-          onChange={(event) => setCapInput(event.target.value)}
-          aria-invalid={cap === undefined}
+          onChange={(event) => setCapTyped(event.target.value)}
+          aria-invalid={capInput.length > 0 && cap === undefined}
         />
       </label>
 
@@ -223,38 +300,40 @@ export function ApproveCard({
         </div>
       </fieldset>
 
-      <fieldset>
-        <legend>Key</legend>
-        <div className="seg">
-          <label>
-            <input type="radio" name="key" checked={mode === "generate"} onChange={() => setMode("generate")} />
-            Generate a key for this app
-          </label>
-          <label>
-            <input type="radio" name="key" checked={mode === "address"} onChange={() => setMode("address")} />
-            Use my app&apos;s address
-          </label>
-        </div>
-        {mode === "address" && (
-          <input
-            aria-label="Your app's address"
-            value={pastedAddress}
-            onChange={(event) => setPastedAddress(event.target.value)}
-            placeholder="0x…"
-            aria-invalid={pastedAddress.length > 0 && !isAddress(pastedAddress)}
-          />
-        )}
-      </fieldset>
+      {asking === undefined && (
+        <fieldset>
+          <legend>Key</legend>
+          <div className="seg">
+            <label>
+              <input type="radio" name="key" checked={mode === "generate"} onChange={() => setMode("generate")} />
+              Generate a key for this app
+            </label>
+            <label>
+              <input type="radio" name="key" checked={mode === "address"} onChange={() => setMode("address")} />
+              Use my app&apos;s address
+            </label>
+          </div>
+          {mode === "address" && (
+            <input
+              aria-label="Your app's address"
+              value={pastedAddress}
+              onChange={(event) => setPastedAddress(event.target.value)}
+              placeholder="0x…"
+              aria-invalid={pastedAddress.length > 0 && !isAddress(pastedAddress)}
+            />
+          )}
+        </fieldset>
+      )}
 
       <button
         type="button"
         className="primary wide"
-        disabled={!ready || (mode === "address" && sessionKey === undefined)}
+        disabled={!ready}
         onClick={() => {
           if (chosen === undefined || cap === undefined) return;
-          const key = mode === "generate" ? generateSessionKey() : null;
-          if (key !== null) setGenerated(key);
-          const keyAddress = key?.address ?? sessionKey;
+          const key = generates ? generateSessionKey() : null;
+          setGenerated(key);
+          const keyAddress = key?.address ?? appAddress;
           if (keyAddress === undefined) return;
 
           // Encrypted for the vault, because the vault is what imports it with `fromExternal`.

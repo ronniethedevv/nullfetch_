@@ -13,9 +13,11 @@ import {
   EMPTY_BODY_HASH,
 } from "./canonical.ts";
 import type { CanonicalTarget, HashableBody } from "./canonical.ts";
+import { isCredentialHeader } from "./credentials.ts";
 import { GATE_ERROR_CODES, NullFetchClientError, isGateErrorCode } from "./errors.ts";
 import type { ClientErrorCode, GateErrorCode } from "./errors.ts";
 import { GATE_ERROR_HELP } from "./explain.ts";
+import { pairingCode } from "./pairing.ts";
 import { parseSessionId, parseSessionString, readSessionFromStdin } from "./session.ts";
 import type { ParsedSession } from "./session.ts";
 import {
@@ -45,7 +47,9 @@ export {
   NullFetchClientError,
   GATE_ERROR_CODES,
   GATE_ERROR_HELP,
+  isCredentialHeader,
   isGateErrorCode,
+  pairingCode,
   parseSessionId,
   parseSessionString,
   readSessionFromStdin,

@@ -206,6 +206,9 @@ because your API sends http requests to https, the gate prints a line telling yo
 
 ### The gate's own pages
 
+A request that carries no session is answered with where the prices are and where a buyer approves an app,
+so a program that finds the gate by itself knows what to do next.
+
 `GET /nf/info` shows anyone what is on sale and at what price, without a session. Set `NF_DOCS_URL` to
 add a link to your documentation. `GET /nf/healthz` and `GET /nf/whoami` are free as well. An API with
 routes of its own at those three paths cannot sell them.

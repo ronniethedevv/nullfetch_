@@ -32,11 +32,13 @@ export {
   HEALTH_PATH,
   INFO_PATH,
   WHOAMI_PATH,
+  claimsSession,
   closeServer,
   createSellerHandler,
   pathOf,
   serveHealth,
   serveInfo,
+  serveNoSession,
   serveWhoami,
 } from "./server.ts";
 export type { RequestHandler, SellerIdentity } from "./server.ts";

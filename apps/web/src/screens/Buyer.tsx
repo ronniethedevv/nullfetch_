@@ -1,5 +1,6 @@
 import { useAccount } from "wagmi";
 import { useApis, useBuyerSessions, useConfidentialBalanceHandle, useGrace } from "../hooks/useVaultReads.ts";
+import { useAgentRequest } from "../hooks/useAgentRequest.ts";
 import { useReveal } from "../hooks/useReveal.ts";
 import { useVaultRefresh } from "../hooks/useVaultRefresh.ts";
 import { BalanceCard } from "./buyer/BalanceCard.tsx";
@@ -31,6 +32,7 @@ export function BuyerScreen(): React.ReactElement {
   const { apis, error: apisError } = useApis(deployment?.vault);
   const { sessions, error: sessionsError } = useBuyerSessions(deployment?.vault, address);
   const refresh = useVaultRefresh();
+  const { agent, answered } = useAgentRequest();
   // One flag for the screen: which of the two reads failed changes nothing a buyer can act on.
   const readFailed = apisError !== null || sessionsError !== null;
 
@@ -45,7 +47,9 @@ export function BuyerScreen(): React.ReactElement {
   if (!isConnected || address === undefined) {
     return (
       <ConnectCard note="Connecting reads nothing private. Your numbers stay hidden until you ask for them.">
-        Connect a wallet on BSC Testnet to see your balance, approve an app, or withdraw.
+        {agent === undefined
+          ? "Connect a wallet on BSC Testnet to see your balance, approve an app, or withdraw."
+          : "An agent is asking for a budget. Connect the wallet that would pay for it, on BSC Testnet, to look at the request."}
       </ConnectCard>
     );
   }
@@ -72,6 +76,10 @@ export function BuyerScreen(): React.ReactElement {
           deployment={deployment}
           account={address}
           apis={apis}
+          agent={agent}
+          onAnswered={answered}
+          // Known without a permit for an account that has never deposited, and after Show for the rest.
+          nothingToSpend={balanceHandle !== undefined && reveal.values[balanceHandle] === 0n}
           onOpened={refresh}
           readFailed={readFailed}
         />

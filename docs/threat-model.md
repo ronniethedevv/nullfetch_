@@ -204,6 +204,26 @@ request that names a host other than the machine itself or that a browser marks 
 the prices. What a program there could take is what is left of one session's cap, at one seller. A session
 key in a file or an environment variable is no safer from the same programs.
 
+**An approval link can come from anyone.** `#/buyer?app=<address>` asks a buyer to give a budget to the
+key at that address, and a stranger can send one with a key of theirs in it. The page fills in nothing but
+the address: no API, no amount, no label. It says who would be able to spend, works out a short code from
+the address, and keeps Approve off until the buyer ticks that their agent shows the same code. Someone who
+ticks it without looking gives the stranger that budget, and what limits the loss is the cap, the expiry
+and revoking. The code carries 60 bits, so making a key whose code matches another's takes about 2^60 tries.
+
+**An agent holds its own key, in a file.** The MCP server keeps each key it makes in a folder that only its
+user can open. An agent that can run commands is that user, so it can read the key and spend from the
+budget without the server. The server's own limits, that it calls only listed APIs at a public https
+address, never retries, and passes on no header that looks like a credential, keep a careless agent out of
+trouble and do not hold a determined one. The cap, the expiry and revoking do. The names, prices and
+answers it passes on are written by strangers, and are marked that way.
+
+**Anyone can open a session for anyone's key.** The vault does not ask the key. An agent would then make
+calls that some other wallet pays for and can count, so the MCP server follows the first wallet that
+approved a key and ignores any other, and `--wallet` names the one to accept from the start. Someone who
+sees the link before its owner uses it can still be first. `status` names the wallet, and the owner sees no
+session of theirs for the agent.
+
 **The seen-nonce set lives in one process.** Two gate processes behind one hostname do not share it,
 so running more than one instance needs a shared store before it is safe. A restart is handled: for
 65 seconds after starting, a gate refuses requests with timestamps from before it started, because it
@@ -279,8 +299,8 @@ needs the project's own buyer and seller keys, so it is a record to read rather 
 
 What is not covered: the contract has not been audited. The figures in `docs/gas-and-fhe-costs.md`
 come from testnet. There is a workflow that can test the network privacy claims against the mixnet,
-outside CI because a mixnet route cannot be made deterministic. No successful live run exists yet;
-[network-privacy.md](network-privacy.md) says what is still missing.
+outside CI because a mixnet route cannot be made deterministic. It ran three times on 2026-12-23, and
+[network-privacy.md](network-privacy.md) has what each run showed and what is still missing.
 
 Reporting a problem: open an issue in this repository. Do not include a session string, a private key
 or a signed request in it.

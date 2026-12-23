@@ -1237,6 +1237,39 @@ label.switch:has(input:disabled) {
   cursor: not-allowed;
 }
 
+/* An agent's code, large enough to compare with another screen. */
+.pairing {
+  margin-block: 14px 2px;
+  color: var(--text);
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
+.breaks {
+  overflow-wrap: anywhere;
+}
+label.check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  margin-block: 6px 10px;
+  color: var(--text);
+  font-size: 16px;
+  line-height: 1.35;
+  cursor: pointer;
+}
+label.check input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--text);
+  cursor: pointer;
+}
+
 /* ---- the agent console --------------------------------------------------- */
 
 /* The form is the tall one, so it takes two rows and the two cards beside it share them. The second

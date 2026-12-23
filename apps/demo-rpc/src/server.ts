@@ -4,6 +4,7 @@ import {
   INFO_PATH,
   PayloadTooLarge,
   WHOAMI_PATH,
+  claimsSession,
   pathOf,
   readRawBody,
   sendError,
@@ -11,6 +12,7 @@ import {
   sendResult,
   serveHealth,
   serveInfo,
+  serveNoSession,
   serveWhoami,
   toIncomingRequest,
 } from "@nullfetch/gate";
@@ -79,6 +81,10 @@ async function rpc(options: DemoServerOptions, request: IncomingMessage, respons
     return;
   }
 
+  if (!claimsSession(request)) {
+    serveNoSession(options, response);
+    return;
+  }
   await sendResult(await options.gate.handle(toIncomingRequest(request, body)), response);
 }
 

@@ -145,6 +145,7 @@ export async function startGate(
       vault: deployment.vault,
       price: remember(api.pricePerCall, async () => (await readApi()).pricePerCall),
       ...(config.docsUrl === undefined ? {} : { docsUrl: config.docsUrl }),
+      ...(deployment.app === undefined ? {} : { appUrl: deployment.app }),
     }),
   );
 

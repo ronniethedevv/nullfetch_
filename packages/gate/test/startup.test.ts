@@ -18,12 +18,14 @@ async function withFile(contents: string): Promise<string> {
 
 describe("the deployment file", () => {
   it("gives the vault and the block to start reading from", async () => {
-    const path = await withFile(JSON.stringify({ "97": { vault: VAULT, block: 143_700_000, token: VAULT } }));
+    const app = "https://app.example.com";
+    const path = await withFile(JSON.stringify({ "97": { vault: VAULT, block: 143_700_000, token: VAULT, app } }));
 
     expect(await loadDeployment(path, 97)).toEqual({
       vault: VAULT,
       deploymentBlock: 143_700_000n,
       token: VAULT,
+      app,
     });
   });
 

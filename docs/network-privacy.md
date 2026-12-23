@@ -39,6 +39,7 @@ and lowers that resistance.
 | The agent console in the web app           | Mixnet                                             |
 | The buyer dashboard's chain reads          | Mixnet, when the buyer turns the switch on         |
 | Calls through `npm run helper`             | Direct. The seller sees the buyer's address        |
+| Calls and chain reads by the MCP server    | Direct. The seller sees the agent's address        |
 | Transactions approved in a browser wallet  | Direct. The wallet uses its own connection         |
 | Calls to Zama's relayer                    | Direct                                             |
 | A seller's own gate and settlement traffic | Direct. A seller's server address is public anyway |
@@ -47,7 +48,8 @@ The wallet and the relayer are limitations, not oversights, and the app says so 
 leaving them to be discovered. The helper is for programs that cannot sign, and it does not start a
 tunnel: an agent that needs its address hidden should use the client or the agent demo. It also looks the
 session up on chain when it starts, directly, so the RPC provider sees the buyer's address next to the
-session number. `--gate` with the seller's address skips that.
+session number. `--gate` with the seller's address skips that. The MCP server starts no tunnel either, and
+reads the chain directly each time it checks what it is approved for.
 
 A browser extension's wallet sends its own transactions over its own connection. A web page cannot
 route that and should not pretend to.

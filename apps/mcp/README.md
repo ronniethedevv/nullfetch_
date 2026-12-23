@@ -1,0 +1,71 @@
+# nullfetch-mcp
+
+Lets an agent pay for APIs from a budget its owner approved. It is an MCP server that runs on your own
+machine, next to the agent.
+
+You never paste a key or a wallet into it. The agent makes a key of its own and gives you a link. You open
+the link, choose an API, a limit and an end date, and approve with your wallet. From then on the agent can
+call that API until the limit or the date is reached, or you revoke it.
+
+[NullFetch](https://github.com/ronniethedevv/nullfetch_) runs on BSC Testnet, so the money is test money.
+
+## Set it up
+
+It is not on npm yet. You need Node 22.18 or later, and a copy of the repository:
+
+```bash
+git clone https://github.com/ronniethedevv/nullfetch_.git
+```
+
+```bash
+cd nullfetch_ && npm install
+```
+
+Then add it to your agent's MCP servers. Most of them read a file like this one, with the full path to your
+copy in it:
+
+```json
+{
+  "mcpServers": {
+    "nullfetch": {
+      "command": "node",
+      "args": ["/full/path/to/nullfetch_/apps/mcp/src/cli.ts"]
+    }
+  }
+}
+```
+
+Ask the agent what it can buy on NullFetch, or tell it to connect.
+
+## What the agent gets
+
+| Tool        | What it does                                                          | Costs         |
+| ----------- | --------------------------------------------------------------------- | ------------- |
+| `list_apis` | The APIs on sale. With a number, one API's routes and prices          | Nothing       |
+| `connect`   | A link and a code for you, to approve a budget                        | Nothing       |
+| `status`    | What it is approved for, and until when                               | Nothing       |
+| `call`      | One request to an API it is approved for, sent once and never retried | The API's fee |
+
+## Settings
+
+| Flag               | What it does                                                                                             |
+| ------------------ | -------------------------------------------------------------------------------------------------------- |
+| `--home <folder>`  | Where its keys are kept. The default is `~/.nullfetch`. Two agents with a folder each have a budget each |
+| `--wallet <0x...>` | The only wallet whose approvals count. Without it, a key belongs to the wallet that approved it first    |
+| `--app <url>`      | The web app to approve on                                                                                |
+| `--allow-local`    | Also call sellers on this machine, for trying things out                                                 |
+
+`BNB_SMART_CHAIN_TESTNET_RPC_URL` changes which RPC endpoint it reads the chain through.
+
+## What to know before you approve anything
+
+- **Compare the code.** The page works out a code from the address in the link. Approve only if your agent
+  shows the same one. Anyone can send you a link with a key of theirs in it.
+- **The limit is what protects you.** The keys are files only your user can read, and an agent that can run
+  commands on your machine is your user. Give it a budget you could lose.
+- **It calls only APIs listed on NullFetch**, at a public https address, and never sends a header that looks
+  like a key for something else. Nobody checks who lists an API or under what name.
+- **What an API answers is a stranger's text.** It is marked that way for the agent, which is no guarantee
+  that the agent treats it so.
+- **It connects directly.** The seller sees your network address, and so does the RPC provider. The mixnet
+  is for now only in the [client and the agent demo](https://github.com/ronniethedevv/nullfetch_#network-privacy).

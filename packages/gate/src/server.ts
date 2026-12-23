@@ -1,4 +1,5 @@
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
+import { NF_HEADERS } from "@nullfetch/client";
 import type { Address } from "viem";
 import { createRequestHandler, sendJson } from "./adapter.ts";
 import type { RequestHandlerOptions } from "./adapter.ts";
@@ -25,6 +26,8 @@ export interface SellerIdentity {
   /** The listing's price now, in token base units. */
   price: () => Promise<bigint>;
   docsUrl?: string;
+  /** Where a buyer approves an app. */
+  appUrl?: string;
 }
 
 /**
@@ -42,6 +45,7 @@ export function createSellerHandler(
     if (path === HEALTH_PATH) serveHealth(seller, request, response);
     else if (path === WHOAMI_PATH) serveWhoami(seller, request, response);
     else if (path === INFO_PATH) void serveInfo(seller, request, response);
+    else if (!claimsSession(request)) serveNoSession(seller, response);
     else paid(request, response);
   };
 }
@@ -58,6 +62,31 @@ export function serveHealth(seller: SellerIdentity, request: IncomingMessage, re
     apiId: seller.apiId.toString(10),
     chainId: seller.chainId,
     sessions: seller.gate.snapshot().length,
+  });
+}
+
+/** Whether a request says anything at all about a session, true or not. */
+export function claimsSession(request: IncomingMessage): boolean {
+  return Object.values(NF_HEADERS).some((name) => request.headers[name] !== undefined);
+}
+
+/**
+ * Refuses a call from something that has never heard of NullFetch, and says how to pay.
+ *
+ * The same code a wrong session gets, with the way forward beside it: most callers here are an agent
+ * or a person trying the address out. All of it is on chain or at `/nf/info` for anyone to read. A
+ * request that does claim a session is answered by the gate, with the code and nothing else.
+ */
+export function serveNoSession(seller: SellerIdentity, response: ServerResponse): void {
+  const { origin } = seller.gate.terms;
+  sendJson(response, 403, {
+    error: "unknown_session",
+    message:
+      "This API is paid for by the call, from a NullFetch session. A buyer opens one by approving an app, and the app signs each request.",
+    prices: `${origin}${INFO_PATH}`,
+    approve: seller.appUrl === undefined ? null : `${seller.appUrl}/#/buyer`,
+    docs: seller.docsUrl ?? null,
+    listing: { chainId: seller.chainId, vault: seller.vault, apiId: seller.apiId.toString(10) },
   });
 }
 

@@ -1,0 +1,69 @@
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import { getAddress, isAddress } from "viem";
+import type { Address } from "viem";
+import deployments from "../../../deployments.json" with { type: "json" };
+
+export interface Settings {
+  /** Where the agent's keys are kept. */
+  home: string;
+  /** The buyers' web app, with no slash on the end. */
+  app: string;
+  /** The only wallet whose approvals count. Otherwise, whichever approved a key first. */
+  wallet: Address | undefined;
+  /** Call sellers on this machine too. */
+  allowLocal: boolean;
+  rpcUrl: string;
+  chainId: 97;
+  vault: Address;
+}
+
+/** Something the person who set this up can put right. */
+export class UsageError extends Error {
+  public constructor(message: string) {
+    super(message);
+    this.name = "UsageError";
+  }
+}
+
+const DEPLOYMENT = deployments["97"];
+const DEFAULT_RPC_URL = "https://bsc-testnet-rpc.publicnode.com";
+
+export const USAGE = `nullfetch-mcp
+
+An MCP server that runs on this machine and lets an agent pay for APIs through NullFetch. It makes
+its own keys. Nothing has to be pasted into it.
+
+  --home <folder>     where the keys are kept (default ~/.nullfetch). Two agents with a folder each
+                      have a budget each
+  --wallet <0x...>    the only wallet whose approvals count
+  --app <url>         the web app to approve on (default ${DEPLOYMENT.app})
+  --allow-local       also call sellers on this machine, for trying things out
+
+BNB_SMART_CHAIN_TESTNET_RPC_URL changes which RPC endpoint is asked.`;
+
+export function parseSettings(argv: readonly string[], env: Record<string, string | undefined>): Settings {
+  const settings: Settings = {
+    home: join(homedir(), ".nullfetch"),
+    app: DEPLOYMENT.app,
+    wallet: undefined,
+    allowLocal: false,
+    rpcUrl: env.BNB_SMART_CHAIN_TESTNET_RPC_URL?.trim() || DEFAULT_RPC_URL,
+    chainId: 97,
+    vault: DEPLOYMENT.vault as Address,
+  };
+  for (let index = 0; index < argv.length; index += 1) {
+    const name = argv[index];
+    if (name === "--allow-local") {
+      settings.allowLocal = true;
+      continue;
+    }
+    const value = argv[(index += 1)] ?? "";
+    if (name === "--home" && value !== "") settings.home = resolve(value);
+    else if (name === "--wallet" && isAddress(value)) settings.wallet = getAddress(value);
+    else if (name === "--app" && /^https?:/.test(value) && URL.canParse(value))
+      settings.app = value.replace(/\/+$/, "");
+    else throw new UsageError(`That is not something this takes.\n\n${USAGE}`);
+  }
+  return settings;
+}

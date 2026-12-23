@@ -125,6 +125,7 @@ describe("the gated path", () => {
     });
 
     expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: "unknown_session", prices: `${port.url}/nf/info` });
     expect(gate.ledger.usageOf(7n).unsettled).toBe(0n);
   });
 

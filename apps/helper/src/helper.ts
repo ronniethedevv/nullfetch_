@@ -3,6 +3,7 @@ import {
   CHARGED_HEADER,
   GATE_ERROR_HELP,
   NullFetchClientError,
+  isCredentialHeader,
   isGateErrorCode,
   isLoopbackHost,
 } from "@nullfetch/client";
@@ -18,20 +19,6 @@ const MAX_BODY_BYTES = 64 * 1_048_576;
 
 /** More than any refusal the gate writes. */
 const REFUSAL_BYTES = 4_096;
-
-/**
- * Headers that stay on this machine.
- *
- * A tool pointed here still believes it is talking to the service it was written for, and sends the
- * key it has for that service. The seller is someone else, and is paid through the session. Every
- * service has its own name for that header, so this goes by the words in it and would rather stop one
- * too many: whoever runs the helper is told the name of each one that stayed.
- */
-const OWN_CREDENTIAL =
-  /key(-|$)|token|secret|cookie|passw|credential|bearer|jwt|(^|-)auth(?!or(s|ed)?(-|$))|^openai-(organization|project)$/;
-
-/** Marks one request, so that sending it twice does it once. Dropping it would undo that. */
-const NOT_A_CREDENTIAL = /(^|-)idempotency-key$/;
 
 export interface HelperOptions {
   /** Signs, and knows the one seller it signs for. */
@@ -166,8 +153,10 @@ function forwarded(request: IncomingMessage, keepBack: (header: string) => void)
     if (value === undefined || HOP_BY_HOP.has(name)) continue;
     // Signed for afresh on every request. The client refuses to be given its own headers.
     if (name.startsWith("x-nf-")) continue;
-    const folded = name.replace(/[^a-z0-9]/g, "-");
-    if (OWN_CREDENTIAL.test(folded) && !NOT_A_CREDENTIAL.test(folded)) {
+    // A tool pointed here still believes it is talking to the service it was written for, and sends the
+    // key it has for that service. The seller is someone else. Whoever runs the helper is told the name
+    // of each header that stayed.
+    if (isCredentialHeader(name)) {
       keepBack(name);
       continue;
     }

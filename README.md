@@ -36,7 +36,8 @@ Three ways in, depending on how much time you have. The first needs nothing but 
 ### Thirty seconds: read the live vault yourself
 
 You need [Foundry](https://getfoundry.sh)'s `cast` and no keys. These calls only read. The outputs
-below were read on 22 December 2026, with these exact commands against the deployed vault.
+below were read on 22 December 2026, with these exact commands against the deployed vault. The counts
+only go up, so yours will be higher.
 
 ```sh
 V=0xA75A504Fa387087eb923911c954BEF3EfbA9B207
@@ -110,8 +111,8 @@ npm test
 npm run test:contracts
 ```
 
-`npm test` prints one `Tests` line per workspace, which on this commit read 67, 274, 72, 24, 17, 31
-and 200, for 685 in all. `npm run test:contracts` ends with:
+`npm test` prints one `Tests` line per workspace, which on this commit read 73, 276, 72, 24, 17,
+31, 41 and 204, for 738 in all. `npm run test:contracts` ends with:
 
 ```text
 Ran 15 test suites: 144 tests passed, 0 failed, 7 skipped (151 total tests)
@@ -121,7 +122,7 @@ The seven that skip are the fork tests. They print the reason and run only when
 `BNB_SMART_CHAIN_TESTNET_RPC_URL` is set; with it set the line reads 151 passed and 0 skipped, but
 that run reaches chain 97 and is no longer the no-network path. Elapsed times will not match.
 
-685 TypeScript tests and 151 contract tests. What they do not cover: on the path above, nothing
+738 TypeScript tests and 151 contract tests. What they do not cover: on the path above, nothing
 touches a live network, a wallet, or the Zama relayer. The chain side is covered by the transactions
 above and in [docs/gas-and-fhe-costs.md](docs/gas-and-fhe-costs.md).
 
@@ -333,10 +334,32 @@ by network address, because many unrelated callers share a few Nym exit addresse
 
 ## For buyers and agents
 
-A buyer approves an app in the web app and copies the session string once. There are two ways to use it.
-Neither is on npm yet, so for now both run from a clone of this repository.
+There are three ways to spend a budget you approved. None is on npm yet, so for now each runs from a clone
+of this repository.
+
+### With an agent
+
+`apps/mcp` is an MCP server that runs on your machine, for any agent that can use one. You paste no key
+into it and give it no wallet:
+
+1. Tell the agent to connect to NullFetch. It makes a key of its own, and gives you a link and a code.
+2. Open the link. Check that the page shows the same code, choose the API, a limit and an end date, and
+   approve with your wallet.
+3. Tell the agent it is done. It finds the session on chain by itself.
+
+It has four tools: `list_apis`, `connect`, `status` and `call`. [apps/mcp/README.md](apps/mcp/README.md)
+has the setup, which is one entry in the agent's list of MCP servers, and what to know before you approve
+anything. For an agent that reads skills there is
+[skills/nullfetch/SKILL.md](skills/nullfetch/SKILL.md), and the web app serves
+[llms.txt](https://nullfetch-demo.vercel.app/llms.txt).
+
+An agent that finds a gate on its own is told where to go: a call with no session is answered with where
+the prices are and where its owner can approve it. Calls go out directly, so the seller sees the address
+of the machine. For the mixnet, use `npm run agent`.
 
 ### With a program you already have
+
+Approve an app in the web app and copy the session string, which is shown once. Then start the helper:
 
 ```bash
 npm run helper
@@ -370,7 +393,7 @@ Some things to know about it:
 
 ### From your own code
 
-The string reaches a process through an environment variable or standard input, never a command-line
+This uses a session string as well. The string reaches a process through an environment variable or standard input, never a command-line
 argument, because arguments are visible to every process on the machine.
 
 ```ts
@@ -416,6 +439,14 @@ The client never retries a paid call, and hands a redirect back rather than foll
 does not cancel a request already inside the tunnel, so the gate may have served and metered it
 either way. Whether to repeat it belongs to whoever is paying.
 
+### If you know x402
+
+This is the same prepaid shape as x402's
+[batch settlement](https://github.com/x402-foundation/x402/blob/main/specs/schemes/batch-settlement/scheme_batch_settlement_evm.md):
+deposit once, sign each request off chain, settle in batches. There the balances and claims are plain
+numbers on chain. Here the balances, budgets and revenue are encrypted. The two do not work together: an
+x402 client cannot pay a NullFetch seller.
+
 ## Security and limits
 
 [docs/threat-model.md](docs/threat-model.md) is the honest version: what is public whatever else is
@@ -453,7 +484,7 @@ the batch size at 12, and why the second run is cheaper than the first.
 
 ## Run it yourself
 
-Node 22.17 or later, and Foundry.
+Node 22.18 or later, and Foundry.
 
 ```bash
 npm install
@@ -471,7 +502,7 @@ npm run test:contracts
 npm run dev:web
 ```
 
-685 TypeScript tests and 151 contract tests. Both run with no network: the one test that wants a
+738 TypeScript tests and 151 contract tests. Both run with no network: the one test that wants a
 testnet RPC skips itself unless `BNB_SMART_CHAIN_TESTNET_RPC_URL` is set. Two scanners run in CI
 alongside them, one failing the build on any plaintext amount in a public parameter, return value,
 event field or struct member except the price, and one walking the Solidity syntax tree for

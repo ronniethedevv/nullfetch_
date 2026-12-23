@@ -7,6 +7,8 @@ export interface Deployment {
   /** The block the vault was deployed in, so the gate does not scan the chain from zero. */
   deploymentBlock: bigint;
   token?: Address;
+  /** The buyers' web app for this vault. */
+  app?: string;
 }
 
 /**
@@ -58,10 +60,11 @@ export async function loadDeployment(path: string, chainId: number): Promise<Dep
     throw new GateStartupError(`The deployment block for chain ${chainId} must be positive.`);
   }
 
-  const token = record.token;
+  const { token, app } = record;
   return {
     vault: vault as Address,
     deploymentBlock,
     ...(typeof token === "string" && /^0x[0-9a-fA-F]{40}$/.test(token) ? { token: token as Address } : {}),
+    ...(typeof app === "string" && URL.canParse(app) ? { app } : {}),
   };
 }
