@@ -7,6 +7,7 @@ import { ApproveCard } from "./buyer/ApproveCard.tsx";
 import { AppsCard } from "./buyer/AppsCard.tsx";
 import { WithdrawCard } from "./buyer/WithdrawCard.tsx";
 import { RoutingCard } from "./buyer/RoutingCard.tsx";
+import { ConnectCard } from "../components/ConnectCard.tsx";
 import { ReadNotice } from "../components/ReadNotice.tsx";
 import { readDeployment } from "../lib/deployment.ts";
 import { CHAIN } from "../config/wagmi.ts";
@@ -41,11 +42,9 @@ export function BuyerScreen(): React.ReactElement {
 
   if (!isConnected || address === undefined) {
     return (
-      <section className="card">
-        <h2>Your balance and apps</h2>
-        <p>Connect a wallet on BSC Testnet to see your balance, approve an app, or withdraw.</p>
-        <p className="dim small">Connecting reads nothing private. Your numbers stay hidden until you ask for them.</p>
-      </section>
+      <ConnectCard note="Connecting reads nothing private. Your numbers stay hidden until you ask for them.">
+        Connect a wallet on BSC Testnet to see your balance, approve an app, or withdraw.
+      </ConnectCard>
     );
   }
 

@@ -19,7 +19,7 @@ export function WithdrawCard({ deployment }: { deployment: Deployment }): React.
   // money moved, and a revert has to read as a failure rather than as success.
   const receipt = useWaitForTransactionReceipt({ hash: write.data });
   return (
-    <section className="card">
+    <section className="card w6 fill">
       <h2>Withdraw</h2>
       <p className="dim">
         Withdraws your whole free balance. Money set aside for an app is not part of it until that app is revoked or

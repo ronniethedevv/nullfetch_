@@ -100,7 +100,7 @@ export function ApproveCard({
 
   if (shown !== null) {
     return (
-      <section className="card">
+      <section className="card w5">
         <h2>Your app is approved</h2>
         {shown.session.length > 0 ? (
           <>
@@ -129,7 +129,7 @@ export function ApproveCard({
   }
 
   return (
-    <section className="card">
+    <section className="card w5 follow">
       <h2>Approve an app</h2>
 
       <label>
@@ -197,26 +197,31 @@ export function ApproveCard({
 
       <fieldset>
         <legend>Expires in</legend>
-        {EXPIRY_CHOICES.map((choice) => (
-          <label key={choice} className="radio">
-            <input type="radio" checked={days === choice} onChange={() => setDays(choice)} />
-            {choice} {choice === 1 ? "day" : "days"}
-          </label>
-        ))}
+        <div className="seg">
+          {EXPIRY_CHOICES.map((choice) => (
+            <label key={choice}>
+              <input type="radio" name="expiry" checked={days === choice} onChange={() => setDays(choice)} />
+              {choice} {choice === 1 ? "day" : "days"}
+            </label>
+          ))}
+        </div>
       </fieldset>
 
       <fieldset>
         <legend>Key</legend>
-        <label className="radio">
-          <input type="radio" checked={mode === "generate"} onChange={() => setMode("generate")} />
-          Generate a key for this app
-        </label>
-        <label className="radio">
-          <input type="radio" checked={mode === "address"} onChange={() => setMode("address")} />
-          Use my app&apos;s address
-        </label>
+        <div className="seg">
+          <label>
+            <input type="radio" name="key" checked={mode === "generate"} onChange={() => setMode("generate")} />
+            Generate a key for this app
+          </label>
+          <label>
+            <input type="radio" name="key" checked={mode === "address"} onChange={() => setMode("address")} />
+            Use my app&apos;s address
+          </label>
+        </div>
         {mode === "address" && (
           <input
+            aria-label="Your app's address"
             value={pastedAddress}
             onChange={(event) => setPastedAddress(event.target.value)}
             placeholder="0x…"
@@ -227,6 +232,7 @@ export function ApproveCard({
 
       <button
         type="button"
+        className="primary wide"
         disabled={!ready || (mode === "address" && sessionKey === undefined)}
         onClick={() => {
           if (chosen === undefined || cap === undefined) return;

@@ -84,6 +84,18 @@ export function statusLabel(status: SessionStatus, when: (at: bigint) => string)
 }
 
 /**
+ * How much of a set-aside is spent, as a whole percentage from 0 to 100, for the bar on a row.
+ *
+ * `undefined` until both numbers are revealed. The length of that bar is the amount spent, so a
+ * caller with nothing to go on has to draw nothing, not zero.
+ */
+export function spentPercent(setAside: bigint | undefined, spent: bigint | undefined): number | undefined {
+  if (setAside === undefined || spent === undefined) return undefined;
+  if (setAside <= 0n) return 0;
+  return spent >= setAside ? 100 : Number((spent * 100n) / setAside);
+}
+
+/**
  * Whether an endpoint may be shown as a link.
  *
  * Anyone can register an API with any `name` and `endpoint`, so both are attacker-controlled

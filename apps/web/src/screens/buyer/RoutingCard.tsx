@@ -25,8 +25,8 @@ export function RoutingCard() {
   const on = routing.state !== "off";
 
   return (
-    <section className="card">
-      <div className="row spread">
+    <section className="card w6 fill">
+      <div className="spread">
         <h2>Private routing</h2>
         <StatusPill state={routing.state} />
       </div>

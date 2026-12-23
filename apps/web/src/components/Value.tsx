@@ -4,12 +4,12 @@ import { formatAmount } from "../lib/format.ts";
 /**
  * An encrypted number, hidden until the buyer asks for it.
  *
- * Never renders a placeholder that could be read as a figure. Before a reveal it shows a dimmed
- * block, which is the UI spec's rule: a fake number on a money screen is worse than no number.
+ * Never renders a placeholder that could be read as a figure. Before a reveal it shows dimmed dots,
+ * which is the UI spec's rule: a fake number on a money screen is worse than no number.
  */
 export function HiddenValue({ label }: { label?: string }): React.ReactElement {
   return (
-    <span className="hidden-value" aria-label={label ?? "hidden until you reveal it"}>
+    <span className="hidden-value" role="img" aria-label={label ?? "hidden until you reveal it"}>
       ••••
     </span>
   );

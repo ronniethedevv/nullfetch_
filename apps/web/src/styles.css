@@ -1,28 +1,46 @@
 /*
- * NullFetch v1's look, carried over so the product reads as one brand: one accent, flat hairline
- * borders, no glow, no gradients, corners of 0 to 2px. Mono for numbers, addresses, keys and
- * code; sans for prose.
+ * NullFetch's look, in one sheet: the tokens, the pieces every page shares, and the app's screens.
+ *
+ * The rules it holds to:
+ *   - Lime is a signal. It marks what is live, selected, readable or spent, as a dot, a line or a
+ *     light. It is never the colour of a word, a link or a button.
+ *   - Rank comes from white at a few strengths, and the one solid light button on a screen is the
+ *     thing that screen is for.
+ *   - Every raised surface is the same glass. A card inside a card is a tint and a hairline.
+ *   - Sans for words and amounts. Mono only for addresses, hashes, handles, keys and code.
+ *   - One easing curve, and all motion stops when the visitor asks for less of it.
  */
+
+/* Self-hosted, because the policy in `vercel.json` allows fonts from this origin and nowhere else.
+   Both are the latin subset. Their licences are beside the files. */
+@font-face {
+  font-family: "Manrope";
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("./fonts/manrope-latin.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-weight: 100 800;
+  font-display: swap;
+  src: url("./fonts/jetbrains-mono-latin.woff2") format("woff2");
+}
+
 :root {
+  color-scheme: dark;
+
   --bg: #0a0a0b;
   --surface-1: #0f0f11;
   --surface-2: #141417;
   --surface-3: #1a1a1e;
-  --line: #1f1f24;
-  --line-strong: #2c2c33;
   --text: #e8e8ec;
-  --text-dim: #8a8a93;
-  --text-faint: #4a4a52;
   --acc: #b8ff5c;
-  --acc-dim: #6d9c2f;
-  --acc-faint: rgba(184, 255, 92, 0.08);
   --acc-pale: rgba(184, 255, 92, 0.18);
 
-  /* Success is its own green, not the brand lime. They were the same value, so on the agent
+  /* Success is its own green, not the brand lime. They were the same value once, so on the agent
      console "the tunnel is up" and "connect to the mixnet" were the same colour and the eye could
-     not rank them. The accent means "this is the thing to press or follow"; these three mean "this
-     is the state of something". Each has a text colour, a border and a background tint, which is
-     the pattern that lets a status read at a glance without shouting. */
+     not rank them. These three mean "this is the state of something". Each has a text colour, a
+     border and a background tint, so a status reads at a glance without shouting. */
   --ok: #3ddc97;
   --ok-dim: #1f7a52;
   --ok-faint: rgba(61, 220, 151, 0.1);
@@ -33,868 +51,1676 @@
   --err-dim: #8c2d31;
   --err-faint: rgba(255, 90, 95, 0.1);
 
-  /* One spacing scale, so vertical rhythm is a choice rather than whatever each card happened to
-     use. Everything in the sheet picks from this: before it there were 8, 12, 16 and a stray 20,
-     and nothing separated one section from the next more than one paragraph from another. */
-  --s1: 4px;
-  --s2: 8px;
-  --s3: 12px;
-  --s4: 16px;
-  --s5: 24px;
-  --s6: 32px;
+  /* Text in three strengths. The quietest measures over 5.7:1 on every surface here, so there is no
+     fourth: anything dimmer is a disabled control. */
+  --text-2: rgba(232, 232, 236, 0.78);
+  --text-3: #9c9ca5;
 
-  /* How wide a line of prose may get. Measured at 1440px before this: 123 characters a line, when
-     the readable range is 45 to 75. This product explains itself in sentences on nearly every
+  /* Lines and surfaces, all of them `--text` at an opacity. */
+  --hair: rgba(232, 232, 236, 0.09);
+  --edge: rgba(232, 232, 236, 0.14);
+  --edge-hi: rgba(232, 232, 236, 0.27);
+  --glass: linear-gradient(180deg, rgba(232, 232, 236, 0.08), rgba(232, 232, 236, 0.026));
+  --sheen: radial-gradient(
+    420px circle at var(--mx, -50%) var(--my, -50%),
+    rgba(232, 232, 236, 0.075),
+    transparent 46%
+  );
+  --lip: inset 0 1px 0 rgba(232, 232, 236, 0.15);
+  --drop: 0 24px 60px -32px rgba(0, 0, 0, 0.9);
+  --blur: blur(20px) saturate(150%);
+  --lit: linear-gradient(90deg, rgba(232, 232, 236, 0.2), rgba(232, 232, 236, 0.64) 50%, rgba(232, 232, 236, 0.2));
+
+  --r-xl: 18px;
+  --r-lg: 18px;
+  --r-md: 12px;
+  --r-sm: 10px;
+  --r-pill: 999px;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+
+  --gut: 16px;
+  /* The column a section's number sits in. */
+  --num: 30px;
+  --sec: 64px;
+
+  /* How wide a line of prose may get. This product explains itself in sentences on nearly every
      card, so the measure matters more here than the column width does. `ch` is the advance of a
      zero, which in this face runs wider than the average letter, so the value is not the character
-     count. Counted by walking a range character by character and watching the line box move:
-     52ch gives a longest line of 75 and a median of 67 across every page. */
-  --measure: 52ch;
+     count: 60ch holds a line to about 75 characters. */
+  --measure: 60ch;
+  --sans: "Manrope", system-ui, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  --sans: "Inter", system-ui, sans-serif;
 }
+@media (min-width: 768px) {
+  :root {
+    --r-xl: 22px;
+    --r-md: 14px;
+  }
+}
+@media (max-width: 767px) {
+  :root {
+    --blur: blur(14px) saturate(130%);
+  }
+}
+@media (min-width: 900px) {
+  :root {
+    --gut: 40px;
+    --num: 120px;
+    --sec: 96px;
+  }
+}
+
+/* ---- base ---------------------------------------------------------------- */
 
 *,
 *::before,
 *::after {
   box-sizing: border-box;
+  min-width: 0;
 }
 
 html {
-  color-scheme: dark;
+  background: var(--bg);
+  scroll-behavior: smooth;
+  scroll-padding-top: 96px;
+  -webkit-text-size-adjust: 100%;
 }
 
 body {
   margin: 0;
-  background: var(--bg);
-  color: var(--text);
-  font: 14px/1.55 var(--sans);
+  color: var(--text-2);
+  font: 400 16px/1.6 var(--sans);
   -webkit-font-smoothing: antialiased;
 }
 
-/* Mobile first: everything has to work at 360px. Judges mostly use a desktop, so the content
-   stops rather than stretching across a wide screen. 820px, not the 960px this started at: the
-   prose inside a card stops at the measure, and at 960 that left a third of every card empty with
-   nothing to put in it. 820 keeps the figure grids whole and leaves an ordinary margin instead of
-   a hole. */
-.wrap {
-  width: 100%;
-  max-width: 820px;
-  margin: 0 auto;
-  padding: 0 16px 48px;
+/* The lines and beams that run past the content column are cut here rather than on `body`, whose
+   overflow belongs to the window: `clip` there would turn into a scroll container. */
+#root {
+  overflow-x: clip;
+}
+
+/* The room: one soft white and one lime light, fixed behind everything. Lime is far brighter than
+   most accents, so it runs at about half the strength the same light would need in another hue. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: -20vmax;
+  z-index: -2;
+  pointer-events: none;
+  background:
+    radial-gradient(40vmax 34vmax at 84% 16%, rgba(232, 232, 236, 0.1), transparent 62%),
+    radial-gradient(40vmax 36vmax at 12% 82%, rgba(184, 255, 92, 0.095), transparent 64%);
+  animation: drift 48s ease-in-out infinite alternate;
+}
+@keyframes drift {
+  to {
+    transform: translate3d(-4vmax, 3vmax, 0);
+  }
 }
 
 h1,
 h2,
-h3 {
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  margin: 0 0 8px;
+h3,
+h4,
+p,
+ul,
+ol,
+dl,
+dd,
+pre,
+figure,
+fieldset {
+  margin: 0;
+  padding: 0;
+}
+ul,
+ol {
+  list-style: none;
 }
 
+h1,
+h2,
+h3,
+h4 {
+  color: var(--text);
+  font-weight: 700;
+  text-wrap: balance;
+}
 h1 {
-  font-size: 20px;
+  font-size: clamp(30px, 3.6vw, 48px);
+  line-height: 1.15;
+  letter-spacing: -0.028em;
 }
-
 h2 {
-  font-size: 16px;
+  font-size: 20px;
+  line-height: 1.4;
+  letter-spacing: -0.012em;
 }
-
 h3 {
+  font-size: 17px;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+}
+h4 {
   font-size: 14px;
+  font-weight: 500;
+}
+strong {
+  color: var(--text);
+  font-weight: 600;
+}
+svg {
+  display: block;
 }
 
-p {
-  margin: 0 0 12px;
-  color: var(--text-dim);
-}
-
+/* A link in a sentence is text with a quiet underline. Lime links read as buttons, and there were
+   more of them on some pages than there were things to press. */
 a {
-  color: var(--acc);
-  text-decoration: none;
-  border-bottom: 1px solid var(--acc-pale);
+  color: var(--text);
+  text-decoration: underline 1px var(--edge-hi);
+  text-underline-offset: 0.22em;
+  transition: text-decoration-color 0.3s var(--ease);
 }
-
-a.btn,
-a.brand {
-  border-bottom: 0;
-}
-
 a:hover {
-  border-bottom-color: var(--acc);
+  text-decoration-color: currentColor;
 }
 
+/* Ligatures off: in an address or a snippet every character has to be the one that was typed. */
 code,
+pre,
 .mono,
-.num,
 .addr {
   font-family: var(--mono);
   font-variant-numeric: tabular-nums;
+  font-feature-settings:
+    "liga" 0,
+    "calt" 0;
+}
+code,
+.addr {
+  font-size: 0.92em;
+}
+.num,
+.amount {
+  font-variant-numeric: tabular-nums;
 }
 
-/* v1's focus ring: a 1px lime outline, always visible. A keyboard user has to be able to see
-   where they are, and on a phone a tap target is never under 44px. */
+/* Always visible, and in the text colour rather than lime, which means something else here. */
 :focus-visible {
-  outline: 1px solid var(--acc);
-  outline-offset: 2px;
+  outline: 2px solid var(--text);
+  outline-offset: 3px;
 }
 
-button,
-.btn {
-  /* inline-flex, so a link styled as a button centres its label the way a real button does. */
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 44px;
-  padding: 0 16px;
-  border: 1px solid var(--line-strong);
-  border-radius: 2px;
-  background: var(--surface-2);
-  color: var(--text);
-  font: 500 14px/1 var(--sans);
-  cursor: pointer;
+/* For a screen reader only. */
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
-/* Three states, not two: resting, hover, pressed. A border that changes colour and nothing else
-   is easy to miss on a dark surface, so the surface moves a step as well. */
-button:hover:not(:disabled),
-.btn:hover {
-  border-color: var(--acc-dim);
-  background: var(--surface-3);
+.wrap {
+  width: 100%;
+  max-width: 1440px;
+  margin-inline: auto;
+  padding-inline: var(--gut);
 }
 
-button:active:not(:disabled),
-.btn:active {
-  background: var(--line);
-}
+/* ---- surfaces ------------------------------------------------------------ */
 
-/* `button:hover:not(:disabled)` outranks `button.primary`, so without these a primary button
-   loses its accent the moment the pointer touches it. */
-button.primary:hover:not(:disabled),
-.btn.primary:hover {
-  background: var(--acc-pale);
-  border-color: var(--acc);
-}
-button.primary:active:not(:disabled),
-.btn.primary:active {
-  background: var(--acc-faint);
-}
-
-button:disabled {
-  color: var(--text-faint);
-  cursor: not-allowed;
-}
-
-button.primary,
-.btn.primary {
-  background: var(--acc-faint);
-  border-color: var(--acc-dim);
-  color: var(--acc);
-}
-
-/* `button:disabled` and `button.primary` have the same specificity, so without this the accent
-   wins by coming later in the sheet and a disabled primary button reads as the thing to press. */
-button.primary:disabled,
-button.primary:disabled:hover {
-  background: transparent;
-  border-color: var(--line-strong);
-  color: var(--text-faint);
-}
-
-button.quiet {
-  background: transparent;
+/* One recipe for every raised surface. No backdrop blur here: what sits behind a card is already a
+   smooth gradient, so blurring it changes nothing anyone can see and costs a layer per card. Only
+   the header and the landing page's panel blur, because something passes behind each of those. */
+.card,
+.glass {
+  border: 1px solid var(--edge);
+  border-radius: var(--r-lg);
+  background: var(--sheen), var(--glass);
+  box-shadow: var(--lip), var(--drop);
 }
 
 .card {
-  background: var(--surface-1);
-  border: 1px solid var(--line);
-  border-radius: 2px;
-  padding: var(--s4);
-  margin: 0 0 var(--s4);
+  display: flow-root;
+  padding: 18px 16px;
+}
+@media (min-width: 900px) {
+  .card {
+    padding: 26px 28px;
+  }
+}
+.card > * + *,
+.notice > * + * {
+  margin-top: 14px;
+}
+.card > h3:not(:first-child) {
+  margin-top: 26px;
 }
 
-/* Prose, and only prose. A figure, a row of numbers, an address or a snippet is not reading
-   matter and is left to take the width it needs.
-   This listed `.card > ul li` and `.card > ol li` first, which looked like "prose in a list" and
-   was in fact every session row and every step in the top-up card: both are lists used for layout,
-   and capping them cut each row's divider off at 70% of the card. Caught by rendering the buyer
-   screen against the deployed vault. The paragraphs inside those rows are the prose, not the rows. */
+.inset {
+  border: 1px solid var(--hair);
+  border-radius: var(--r-md);
+  background: rgba(232, 232, 236, 0.025);
+  padding: 14px 16px;
+}
+
+/* Prose, and only prose. A figure, a row of numbers, an address or a snippet is not reading matter
+   and is left to take the width it needs. */
 .card > p,
 .notice > p,
 .app-row > p,
-.steps li p {
+.title p {
   max-width: var(--measure);
 }
 
-/* The first card on a page carries the one line that says what the page is, so it gets a headline
-   rather than a label. Everything deeper stays at the dense size a dashboard wants. */
-.hero h1 {
-  font-size: 30px;
-  line-height: 1.15;
-  margin-bottom: var(--s3);
+/* The signal: one dot, and it always means live, selected or readable. Amber when it does not hold. */
+.sig {
+  flex: none;
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--acc);
+  box-shadow: 0 0 0 4px var(--acc-pale);
 }
-.hero > p:first-of-type {
-  font-size: 16px;
+.sig.warn {
+  background: var(--warn);
+  box-shadow: 0 0 0 4px rgba(255, 200, 87, 0.18);
+}
+
+/* ---- buttons ------------------------------------------------------------- */
+
+/* `:where` keeps the element rule at no specificity, so a control that is a button in markup and
+   something else to the eye (a tab, a segment, the menu) can restyle itself without a fight. */
+:where(button),
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 46px;
+  padding: 0 22px;
+  border: 1px solid transparent;
+  border-radius: var(--r-pill);
+  background:
+    linear-gradient(180deg, var(--surface-3), var(--surface-1)) padding-box,
+    var(--lit) border-box;
+  box-shadow: var(--lip);
   color: var(--text);
+  font: 500 15px/1.2 var(--sans);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.3s var(--ease),
+    border-color 0.3s var(--ease),
+    color 0.3s var(--ease),
+    opacity 0.3s var(--ease);
+}
+:where(button:hover:not(:disabled)),
+.btn:hover {
+  background:
+    linear-gradient(180deg, #232328, #17171a) padding-box,
+    linear-gradient(90deg, rgba(232, 232, 236, 0.32), rgba(232, 232, 236, 0.88) 50%, rgba(232, 232, 236, 0.32))
+      border-box;
+}
+:where(button:active:not(:disabled)),
+.btn:active {
+  background:
+    linear-gradient(180deg, var(--surface-1), var(--surface-1)) padding-box,
+    var(--lit) border-box;
 }
 
-.row {
+/* The one thing a screen is for. */
+button.primary,
+.btn.primary {
+  background: var(--text);
+  color: var(--bg);
+  font-weight: 600;
+  box-shadow: 0 18px 50px -22px rgba(232, 232, 236, 0.5);
+}
+button.primary:hover:not(:disabled),
+.btn.primary:hover {
+  background: #fff;
+}
+button.primary:active:not(:disabled),
+.btn.primary:active {
+  background: #cfcfd6;
+}
+
+button.ghost,
+button.quiet,
+button.danger {
+  border-color: var(--edge-hi);
+  background: rgba(232, 232, 236, 0.05);
+  box-shadow: none;
+}
+button.ghost:hover:not(:disabled),
+button.quiet:hover:not(:disabled) {
+  border-color: var(--text);
+  background: rgba(232, 232, 236, 0.09);
+}
+button.danger {
+  border-color: var(--err-dim);
+  background: var(--err-faint);
+  color: var(--err);
+}
+button.danger:hover:not(:disabled) {
+  border-color: var(--err);
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+/* Full width, at the foot of a form. A pill that wide stops reading as a button. */
+button.wide {
+  width: 100%;
+  min-height: 50px;
+  border-radius: var(--r-md);
+}
+
+.arrow {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.4s var(--ease);
+}
+@media (hover: hover) {
+  a:hover > .arrow {
+    transform: translateX(5px);
+  }
+}
+
+/* ---- small shared pieces ------------------------------------------------- */
+
+.row,
+.spread,
+.buttons {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
   align-items: center;
+  gap: 10px;
 }
-
 .spread {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
   justify-content: space-between;
 }
-
-.label {
-  color: var(--text-dim);
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-}
-
 .dim {
-  color: var(--text-dim);
+  color: var(--text-3);
+}
+.small {
+  font-size: 14px;
+}
+.idx {
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
 }
 
-.faint {
-  color: var(--text-faint);
-}
-
-/* An encrypted value shows as a dimmed placeholder until it is revealed. Never a fake number.
-   Not `--text-faint`, which is the colour of a disabled control: these dots say a number is there
-   and hidden, which is something to read, and at 2.2:1 they read as a rendering fault instead.
-   This value measures over 4.5:1 on a card, which is the floor for the 14px set used in a session row. */
+/* An encrypted value shows as a dimmed placeholder until it is revealed. Never a fake number. */
 .hidden-value {
   font-family: var(--mono);
-  color: #7b7b85;
+  color: var(--text-3);
   letter-spacing: 0.1em;
 }
 
 .pill {
   display: inline-block;
-  padding: 2px 8px;
-  border: 1px solid var(--line-strong);
-  border-radius: 2px;
+  padding: 1px 10px;
+  border: 1px solid var(--edge-hi);
+  border-radius: var(--r-pill);
+  color: var(--text-2);
   font-size: 12px;
-  color: var(--text-dim);
+  line-height: 1.75;
+  white-space: nowrap;
+}
+.pill.ok {
+  border-color: var(--ok-dim);
+  background: var(--ok-faint);
+  color: var(--ok);
+}
+.pill.warn {
+  border-color: var(--warn-dim);
+  background: var(--warn-faint);
+  color: var(--warn);
+}
+.pill.err {
+  border-color: var(--err-dim);
+  background: var(--err-faint);
+  color: var(--err);
 }
 
-/* A tint behind the text as well as a border. Outlined text alone sits too close to the card it
-   is on to read as a state at a glance, and a full-strength border on a 12px pill is the loudest
-   thing on the row. */
-.pill.ok {
-  color: var(--ok);
+/* A plain notice is an aside: a quiet line with a dot, for the things that are public. One that
+   carries a state is the thing the reader came for, so it gets a box, a tint and full-strength
+   text. */
+.notice {
+  position: relative;
+  padding-left: 20px;
+  color: var(--text-3);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.notice::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.5em;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--warn);
+}
+.notice.ok,
+.notice.warn,
+.notice.err {
+  padding: 14px 16px 14px 38px;
+  border: 1px solid var(--edge);
+  border-radius: var(--r-md);
+  color: var(--text);
+}
+.notice.ok::before,
+.notice.warn::before,
+.notice.err::before {
+  left: 16px;
+  top: calc(14px + 0.5em);
+}
+.notice.ok {
   border-color: var(--ok-dim);
   background: var(--ok-faint);
 }
-
-.pill.warn {
-  color: var(--warn);
+.notice.ok::before {
+  background: var(--ok);
+}
+.notice.warn {
   border-color: var(--warn-dim);
   background: var(--warn-faint);
 }
-
-.pill.err {
-  color: var(--err);
+.notice.err {
   border-color: var(--err-dim);
   background: var(--err-faint);
 }
-
-.notice {
-  border: 1px solid var(--line-strong);
-  border-left-width: 2px;
-  border-radius: 2px;
-  padding: 12px;
-  margin: 0 0 16px;
-  color: var(--text-dim);
+.notice.err::before {
+  background: var(--err);
 }
 
-.notice.warn {
-  border-left-color: var(--warn);
-  background: var(--warn-faint);
-}
+/* ---- the header ---------------------------------------------------------- */
 
-.notice.err {
-  border-left-color: var(--err);
-  background: var(--err-faint);
+/* A bar on a phone, a floating capsule once there is room for one. The blur sits on a pseudo-element
+   because a filtered box becomes the containing block of its fixed children, and the open menu on a
+   phone is one of those. */
+.bar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  isolation: isolate;
+  border-bottom: 1px solid var(--edge);
+  font-size: 14px;
 }
-
-header.top {
-  border-bottom: 1px solid var(--line);
-  background: var(--surface-1);
+.bar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: rgba(15, 15, 17, 0.9);
+  box-shadow: var(--lip);
+  -webkit-backdrop-filter: var(--blur);
+  backdrop-filter: var(--blur);
 }
-
-header.top .wrap {
+.bar-in {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
   align-items: center;
-  justify-content: space-between;
-  padding-top: 12px;
-  padding-bottom: 12px;
+  gap: 10px;
+  height: 60px;
+  padding-inline: var(--gut);
 }
-
-/* The brand is the link home, so it is a tap target and gets the same 44px as every other one.
-   Stretching it inside the header row costs no height: the connect button already sets that. */
 .brand {
   display: inline-flex;
   align-items: center;
+  gap: 10px;
   min-height: 44px;
-  font: 600 15px/1 var(--mono);
+  margin-right: auto;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 700;
   letter-spacing: -0.02em;
+  text-decoration: none;
 }
-
-.brand span {
-  color: var(--acc);
+.brand svg {
+  flex: none;
+  width: 22px;
+  height: 22px;
 }
-
-/* Wraps rather than scrolls: a tab row cut off at the right edge of a 360px screen reads as a
-   broken page, and the last tab is the one that explains what is private. */
-nav.tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 4px;
-  border-bottom: 1px solid var(--line);
-  margin: 0 0 20px;
-}
-
-nav.tabs a {
-  padding: 12px 12px 10px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  color: var(--text-dim);
-  white-space: nowrap;
+.bar .btn,
+.bar-in > button,
+.wallet button {
   min-height: 44px;
+  padding-inline: 18px;
+  font-size: 14px;
+}
+.bar nav {
+  display: none;
+}
+.bar nav a {
+  display: flex;
+  align-items: center;
+  min-height: 52px;
+  border-bottom: 1px solid var(--hair);
+  color: var(--text);
+  font-size: 22px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.bar nav a[aria-current="page"]::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  margin-left: 12px;
+  border-radius: 50%;
+  background: var(--acc);
+}
+@media (max-width: 1079px) {
+  .bar nav.open {
+    display: block;
+    position: fixed;
+    inset: 61px 0 0;
+    height: calc(100dvh - 61px);
+    padding: 12px var(--gut) 24px;
+    overflow-y: auto;
+    background: var(--bg);
+  }
+}
+.menu-end {
+  margin-top: 24px;
+}
+.bar .menu {
+  width: 44px;
+  height: 44px;
+  margin-right: -10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.menu i {
+  position: relative;
+  width: 20px;
+  height: 1.5px;
+  background: var(--text);
+}
+.menu i::before,
+.menu i::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  height: 1.5px;
+  background: var(--text);
+  transition: transform 0.4s var(--ease);
+}
+.menu i::before {
+  transform: translateY(-6px);
+}
+.menu i::after {
+  transform: translateY(6px);
+}
+.menu[aria-expanded="true"] i {
+  background: transparent;
+}
+.menu[aria-expanded="true"] i::before {
+  transform: rotate(45deg);
+}
+.menu[aria-expanded="true"] i::after {
+  transform: rotate(-45deg);
+}
+.wallet {
   display: inline-flex;
   align-items: center;
-}
-
-nav.tabs a[aria-current="page"] {
-  color: var(--text);
-  border-bottom-color: var(--acc);
-}
-
-/* A quiet skeleton line, never a spinner over the whole screen. */
-.skeleton {
-  height: 12px;
-  width: 120px;
-  background: var(--surface-3);
-  border-radius: 2px;
-}
-
-/* ---- buyer dashboard ---------------------------------------------------- */
-
-.small {
-  font-size: 13px;
-}
-
-/* This named `--accent`, which is not a token in this sheet: the variable resolved to nothing and
-   a success notice fell back to the same grey border as a neutral one. */
-.notice.ok {
-  border-left-color: var(--ok);
-  background: var(--ok-faint);
-}
-
-/* A plain notice is an aside and stays dim. One that carries a state is the thing the reader came
-   for, so it gets full-strength text: dim grey on a tint reads as something already dealt with.
-   The paragraph rule has to be named too, or `p` wins on the element and the colour set here only
-   ever reaches a notice whose text is bare. */
-.notice.ok,
-.notice.warn,
-.notice.err,
-.notice.ok > p,
-.notice.warn > p,
-.notice.err > p {
+  gap: 12px;
+  min-height: 44px;
   color: var(--text);
 }
+.wallet .pill,
+.wallet button {
+  display: none;
+}
+@media (min-width: 1080px) {
+  .bar {
+    top: 12px;
+    width: fit-content;
+    max-width: calc(100% - 80px);
+    margin: 12px auto 0;
+    border: 1px solid var(--edge);
+    border-radius: var(--r-pill);
+    box-shadow: var(--drop);
+  }
+  .bar-in {
+    height: 64px;
+    gap: 18px;
+    padding-inline: 20px 9px;
+  }
+  .bar nav {
+    display: flex;
+  }
+  .bar nav a {
+    position: relative;
+    min-height: 64px;
+    padding-inline: 13px;
+    border: 0;
+    color: var(--text-2);
+    font-size: 14px;
+    font-weight: 400;
+    white-space: nowrap;
+    transition: color 0.25s var(--ease);
+  }
+  .bar nav a:hover,
+  .bar nav a[aria-current="page"] {
+    color: var(--text);
+  }
+  .bar nav a[aria-current="page"]::after {
+    position: absolute;
+    left: 50%;
+    bottom: 14px;
+    width: 4px;
+    height: 4px;
+    margin: 0 0 0 -2px;
+  }
+  .bar .menu,
+  .menu-end {
+    display: none;
+  }
+  .wallet button {
+    display: inline-flex;
+  }
+}
+@media (min-width: 1280px) {
+  .wallet .pill {
+    display: inline-block;
+  }
+}
 
-/* The one figure a buyer looks for first, so it is the largest thing on the card. */
+/* ---- the app's pages ----------------------------------------------------- */
+
+/* One column on a phone and twelve on a wide screen. A card says how many it takes; one that says
+   nothing takes them all. */
+.screen {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+  padding-block: 40px 80px;
+}
+@media (min-width: 960px) {
+  .screen {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+  .screen > * {
+    grid-column: 1 / -1;
+  }
+  .screen > .w7 {
+    grid-column: span 7;
+  }
+  .screen > .w6 {
+    grid-column: span 6;
+  }
+  .screen > .w5 {
+    grid-column: span 5;
+  }
+  /* As tall as whatever it sits beside. */
+  .screen > .fill {
+    align-self: stretch;
+  }
+}
+/* A form beside a list that can be much longer than it. It follows the list down, but only in a
+   window tall enough to hold all of it: a form pinned with its button off the screen is worse. */
+@media (min-width: 960px) and (min-height: 960px) {
+  .screen > .follow {
+    position: sticky;
+    top: 92px;
+  }
+}
+.title {
+  margin-bottom: 14px;
+}
+.title p {
+  margin-top: 10px;
+}
+/* A heading between groups of cards on a long page. */
+.group {
+  margin-block: 42px 10px;
+}
+.group h2 {
+  font-size: clamp(24px, 2.6vw, 34px);
+  line-height: 1.2;
+  letter-spacing: -0.022em;
+}
+.group p {
+  margin-top: 8px;
+  max-width: var(--measure);
+}
+
+/* A full-width card with something to read at one end and the thing to press at the other. */
+.split {
+  display: grid;
+  gap: 22px;
+}
+.split > * + * {
+  margin-top: 0;
+}
+.split > div:first-child > * + * {
+  margin-top: 10px;
+}
+.split > div:first-child > p:not(.figure) {
+  max-width: var(--measure);
+}
+.split-side {
+  display: grid;
+  justify-items: start;
+  align-content: end;
+  gap: 14px;
+}
+.split-side p {
+  max-width: 46ch;
+}
+@media (min-width: 960px) {
+  .split {
+    grid-template-columns: 1fr auto;
+    align-items: end;
+  }
+  .split > .notice {
+    grid-column: 1 / -1;
+  }
+  .split-side {
+    justify-items: end;
+    text-align: right;
+  }
+}
+
+/* The one figure a person looks for first, so it is the largest thing on the page. */
+.lead-card {
+  border-radius: var(--r-xl);
+  border-top-color: var(--edge-hi);
+}
+.lead-card h2 {
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
 .figure {
-  font-size: 28px;
-  margin: 4px 0 2px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 14px;
+  align-content: center;
+  color: var(--text);
+  font-size: clamp(40px, 6.4vw, 92px);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.04em;
+  overflow-wrap: anywhere;
 }
 .figure .unit {
-  font-size: 15px;
-  color: var(--text-dim);
+  color: var(--text-3);
+  font-size: 17px;
+  font-weight: 400;
+  letter-spacing: 0;
 }
-.amount {
-  font-variant-numeric: tabular-nums;
+/* Four dots at the size of the figure would be the loudest thing on the page, and they are the
+   absence of one. The line keeps its height, so nothing moves when the number arrives. */
+.figure {
+  min-height: 1.1em;
+}
+.figure .hidden-value {
+  font-size: 0.42em;
+  letter-spacing: 0.04em;
+}
+/* "reading it" and "not readable by this account" are sentences, not figures. */
+.figure .dim {
+  font-size: clamp(20px, 2.4vw, 28px);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+@media (min-width: 960px) {
+  .lead-card {
+    padding: 32px 36px;
+  }
 }
 
-/* Form controls. The browser's defaults are unreadable on this background, and a 44px target is
-   the UI spec's minimum, so inputs match the buttons rather than sitting smaller than them. */
+/* A row holds a listing's name and endpoint, which are whatever the registrant typed: registration
+   is permissionless, and the contract allows 256 bytes with no space in them. Without the wrap one
+   such listing pushes a 360px page out to 2761px wide, which is a layout anyone could break for any
+   buyer who has approved an app against it. Measured at 360, not assumed. */
+.app-row,
+.api-detail {
+  overflow-wrap: anywhere;
+}
+.api-detail {
+  display: grid;
+  gap: 10px;
+}
+.app-row {
+  display: grid;
+  gap: 14px;
+  padding: 20px 0;
+  border-top: 1px solid var(--hair);
+}
+.app-row:first-child {
+  border-top: 0;
+  padding-top: 4px;
+}
+.app-row:last-child {
+  padding-bottom: 0;
+}
+.app-row > button,
+.app-row > .buttons {
+  justify-self: start;
+}
+.row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 14px;
+}
+
+/* A set-aside only means anything next to what is left, so the three stay together. Two and one
+   below 420px: a figure with six decimals does not fit a third of a phone. */
+.figures {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.figures > div {
+  padding: 10px 14px;
+  border: 1px solid var(--hair);
+  border-radius: var(--r-md);
+  background: rgba(232, 232, 236, 0.025);
+}
+.figures dt {
+  color: var(--text-3);
+  font-size: 12px;
+}
+.figures dd {
+  color: var(--text);
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.figures dd .dim,
+.figures dd.small {
+  font-size: 13px;
+  font-weight: 400;
+}
+.figures dd .unit {
+  color: var(--text-3);
+  font-size: 13px;
+  font-weight: 400;
+}
+@media (max-width: 419px) {
+  .figures {
+    grid-template-columns: 1fr 1fr;
+  }
+  .figures > div:nth-child(3):last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+/* How much of a budget is gone. The track is drawn whatever is known and the fill only once both
+   numbers are revealed: its length is the amount spent, so a bar drawn early would give away the
+   figure the dots above it are hiding. */
+.meter {
+  height: 4px;
+  border-radius: 4px;
+  background: rgba(232, 232, 236, 0.08);
+  overflow: hidden;
+}
+.meter i {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--acc);
+  transition: width 0.9s var(--ease);
+}
+
+.confirm {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--warn-dim);
+  border-radius: var(--r-md);
+  background: var(--warn-faint);
+  color: var(--text);
+}
+
+/* Three things to do in order, side by side once they fit. */
+.steps {
+  display: grid;
+  gap: 10px;
+}
+.steps > li {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.steps > li > button {
+  margin-top: auto;
+}
+@media (min-width: 960px) {
+  .steps {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 14px;
+  }
+}
+/* Two blocks of settings, beside each other when there is room. */
+.halves {
+  display: grid;
+  gap: 24px;
+}
+.halves > div {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  justify-items: start;
+}
+.halves pre {
+  width: 100%;
+}
+@media (min-width: 1100px) {
+  .halves {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* The session string and the snippets. They wrap: a horizontal scrollbar on a phone hides the end
+   of the one value a buyer has to copy in full. */
+.secret,
+.snippet {
+  padding: 14px 16px;
+  border: 1px solid var(--edge);
+  border-radius: var(--r-md);
+  background: rgba(10, 10, 11, 0.6);
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.secret {
+  border-color: var(--warn-dim);
+  color: var(--text);
+}
+
+/* ---- forms --------------------------------------------------------------- */
+
 label {
   display: block;
-  margin: 0 0 12px;
-  color: var(--text-dim);
-  font-size: 13px;
+  color: var(--text-3);
+  font-size: 14px;
 }
 input,
 select {
   display: block;
   width: 100%;
-  min-height: 44px;
-  margin-top: 4px;
-  padding: 0 12px;
-  background: var(--bg);
+  min-height: 48px;
+  margin-top: 6px;
+  padding: 0 14px;
+  border: 1px solid var(--edge);
+  border-radius: var(--r-md);
+  background: rgba(10, 10, 11, 0.55);
   color: var(--text);
-  border: 1px solid var(--line-strong);
-  border-radius: 2px;
-  font: inherit;
-  font-size: 16px; /* Anything smaller makes iOS Safari zoom the page on focus. */
+  font: 400 16px/1.2 var(--sans); /* Anything smaller makes iOS Safari zoom the page on focus. */
+  transition: border-color 0.3s var(--ease);
+}
+input:hover,
+select:hover {
+  border-color: var(--edge-hi);
+}
+input:focus-visible,
+select:focus-visible {
+  outline-offset: 0;
+}
+input::placeholder {
+  color: var(--text-3);
+  opacity: 0.75;
 }
 input[aria-invalid="true"] {
   border-color: var(--err);
 }
-fieldset {
-  border: 1px solid var(--line);
-  border-radius: 2px;
-  margin: 0 0 16px;
-  padding: 12px;
+select {
+  appearance: none;
+  padding-right: 40px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%239c9ca5' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  background-size: 16px;
+  text-overflow: ellipsis;
 }
-legend {
-  color: var(--text-dim);
-  font-size: 13px;
-  padding: 0 4px;
-}
-label.radio {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  margin: 0;
-  color: var(--text);
-}
-label.radio input {
-  width: auto;
-  min-height: 0;
-  margin: 0;
-}
-
-.steps {
-  list-style: none;
-  counter-reset: step;
-  margin: 0 0 16px;
-  padding: 0;
-}
-.steps > li {
-  counter-increment: step;
-  border-top: 1px solid var(--line);
-  padding: 16px 0 4px;
-}
-.steps > li:first-child {
-  border-top: 0;
-  padding-top: 0;
-}
-.steps > li h3::before {
-  content: counter(step) ". ";
-  color: var(--text-faint);
-}
-
-.app-rows {
-  list-style: none;
-  margin: 0 0 16px;
-  padding: 0;
-}
-.app-row {
-  border-top: 1px solid var(--line);
-  padding: var(--s4) var(--s3);
-  margin: 0 calc(var(--s3) * -1);
-}
-/* A row holds a control, so it is interactive and says so when the pointer is on it. */
-.app-row:hover {
+option {
   background: var(--surface-2);
 }
-.app-row:first-child {
-  border-top: 0;
-  padding-top: 0;
+fieldset {
+  border: 0;
 }
-/* A listing's name and endpoint are whatever the registrant typed, registration is permissionless,
-   and the contract allows 256 bytes with no space in them. Without this, one such listing pushes a
-   360px dashboard out to 2761px wide, which is a layout anyone can break for any buyer who has
-   approved an app against it. Measured at 360, not assumed. */
-.row-head,
-.api-detail {
-  overflow-wrap: anywhere;
+fieldset > input {
+  margin-top: 10px;
 }
-.row-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
-}
-
-/* Three figures across on a phone, because a set-aside only means anything next to what is left. */
-.figures {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  margin: 12px 0;
-}
-.figures dt {
-  color: var(--text-dim);
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-.figures dd {
-  margin: 2px 0 0;
-  font-variant-numeric: tabular-nums;
-}
-.status {
-  margin: 0 0 12px;
+legend {
+  padding: 0 0 6px;
+  color: var(--text-3);
   font-size: 14px;
 }
 
-/* Two buttons that belong together. Both stay reachable: a pair where one replaces the other can
-   put a thing a person needs, such as withdrawing, behind doing something else first. */
-.buttons {
+/* A choice between a few things, where the picked one is a solid block rather than a tint. In a form
+   these are real radio inputs: the input is laid over its label and made invisible, so the arrow
+   keys, the screen reader and the browser's own grouping all still work. */
+.seg {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--s2);
+  overflow: hidden;
+  border: 1px solid var(--edge);
+  border-radius: var(--r-md);
 }
-
-.confirm {
-  border: 1px solid var(--warn);
-  border-radius: 2px;
-  padding: 12px;
-  margin: 8px 0;
-}
-.confirm p {
-  margin-top: 0;
-}
-button.danger {
-  border-color: var(--err);
-  color: var(--err);
-}
-button.ghost {
+.seg > * {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 0;
   background: none;
-  border-color: var(--line-strong);
-  color: var(--text-dim);
+  box-shadow: none;
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.3;
+  text-align: center;
+  white-space: normal;
+  cursor: pointer;
+  transition:
+    background-color 0.3s var(--ease),
+    color 0.3s var(--ease);
+}
+.seg > * + * {
+  border-left: 1px solid var(--edge);
+}
+.seg > button:hover,
+.seg > label:hover {
+  background: rgba(232, 232, 236, 0.05);
+  color: var(--text);
+}
+.seg > button[aria-pressed="true"],
+.seg > label:has(input:checked) {
+  background: var(--text);
+  color: var(--bg);
+  font-weight: 600;
+}
+.seg input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.seg > button:focus-visible,
+.seg > label:has(input:focus-visible) {
+  outline: 2px solid currentColor;
+  outline-offset: -6px;
 }
 
-/* The session string and the snippet. Both wrap: a horizontal scrollbar on a phone hides the end
-   of the one value a buyer has to copy in full. */
-.secret,
-.snippet {
+/* The private routing switch. A real checkbox with `role="switch"`, not a div shaped like one: the
+   browser's own control keeps the keyboard and the screen reader. */
+label.switch {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 44px;
+  color: var(--text);
+  font-size: 16px;
+  cursor: pointer;
+}
+label.switch input {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 46px;
+  height: 28px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border-color: var(--edge-hi);
+  border-radius: var(--r-pill);
+  cursor: pointer;
+  transition: background-color 0.3s var(--ease);
+}
+label.switch input::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--text-3);
+  transition:
+    transform 0.4s var(--ease),
+    background-color 0.3s var(--ease);
+}
+label.switch input:checked {
+  background: var(--text);
+}
+label.switch input:checked::after {
   background: var(--bg);
-  border: 1px solid var(--line-strong);
-  border-radius: 2px;
-  padding: 12px;
-  margin: 0 0 12px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 13px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  transform: translateX(18px);
 }
-.secret {
-  border-left: 2px solid var(--warn);
+label.switch input:focus-visible {
+  outline-offset: 3px;
 }
-.api-detail {
-  margin: 0 0 16px;
+label.switch:has(input:disabled) {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
-/* On a wide screen a full-width input and three figures spread across 960px stop reading as a
-   group: the eye has to travel too far to tie "left" back to "set aside". The content column
-   stays wide for prose, the controls do not. */
-@media (min-width: 720px) {
-  /* 14px is right on a phone held close and small on a desktop monitor at arm's length. The
-     comparable products run 14 to 16 for body text on a wide screen; this takes the middle. */
-  body {
-    font-size: 15px;
-  }
-  /* More air between cards once there is room for it, so a page reads as sections rather than as
-     one long strip. The headline grows with the column. */
-  .card {
-    padding: var(--s5);
-    margin-bottom: var(--s5);
-  }
-  .hero h1 {
-    font-size: 40px;
-  }
-  .figures {
-    max-width: 520px;
-  }
-  /* Every control stops at the same width, so a card reads as one column of things to fill in
-     rather than a stack of boxes of different lengths. A fieldset left full width was a 770px
-     outline around two radio buttons. */
-  input,
-  select,
-  fieldset {
-    max-width: 320px;
-  }
-  .secret,
-  .snippet {
-    max-width: 640px;
-  }
-}
+/* ---- the agent console --------------------------------------------------- */
 
-.revenue {
-  border-bottom: 1px solid var(--line);
-  padding-bottom: 16px;
-  margin-bottom: 4px;
-}
-.snippet code,
-.notice code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.92em;
-}
-
-/* Three columns is too tight for "Price per call" at 360px; the label wraps and the figure drifts
-   away from it. Two columns below that, three above. */
-@media (max-width: 419px) {
-  .figures {
-    grid-template-columns: repeat(2, 1fr);
+/* The form is the tall one, so it takes two rows and the two cards beside it share them. The second
+   of those rows is the one that stretches, or the gap between the two would. */
+@media (min-width: 960px) {
+  .console {
+    grid-template-rows: auto auto 1fr auto;
+  }
+  .console > .w7 {
+    grid-row: span 2;
   }
 }
-
-/* The agent console. Two addresses side by side on a wide screen and stacked on a phone: an IPv6
-   address is 39 characters, so it needs its own line and has to wrap rather than push the card
-   sideways. */
+/* Two addresses, large, because the difference between them is the point of the page. An IPv6
+   address is 39 characters, so it wraps rather than pushing the card sideways. */
 .readouts {
   display: grid;
-  gap: 8px;
-  margin: 12px 0;
+  gap: 10px;
 }
 .readout {
-  border: 1px solid var(--line);
-  border-radius: 2px;
-  padding: 10px 12px;
+  display: grid;
+  gap: 6px;
+  align-content: start;
 }
 .readout .label {
-  display: block;
+  color: var(--text-3);
+  font-size: 13px;
 }
 .readout .value {
-  display: block;
-  margin-top: 4px;
+  color: var(--text);
   font-family: var(--mono);
-  font-size: 15px;
+  font-size: clamp(19px, 2vw, 28px);
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: -0.03em;
   overflow-wrap: anywhere;
 }
-@media (min-width: 720px) {
-  .readouts {
-    grid-template-columns: 1fr 1fr;
-    max-width: 640px;
+
+/* ---- pieces the landing page and the explainer pages share --------------- */
+
+/* The six steps. Number, who acts and the title, what happens, and what it makes public. */
+.rows {
+  display: grid;
+  gap: 10px;
+}
+.rows > li {
+  display: grid;
+  grid-template-columns: var(--num) 1fr;
+  column-gap: 8px;
+  padding: 18px 16px;
+}
+.rows .idx {
+  grid-row: 2;
+  padding-top: 6px;
+}
+.rows .pill {
+  grid-column: 2;
+  justify-self: start;
+  margin-bottom: 6px;
+}
+.rows h3 {
+  grid-column: 2;
+  font-size: 20px;
+}
+.rows p {
+  grid-column: 2;
+  margin-top: 4px;
+  color: var(--text-3);
+  font-size: 15px;
+  line-height: 1.65;
+}
+.rows .public {
+  margin-top: 10px;
+  color: var(--text-2);
+  font-size: 14px;
+}
+.rows .public span {
+  display: block;
+  color: var(--text-3);
+  font-size: 13px;
+}
+@media (min-width: 1000px) {
+  .rows > li {
+    grid-template-columns: var(--num) 1fr 1.2fr 250px;
+    column-gap: 24px;
+    align-items: center;
+    padding: 24px 28px;
+  }
+  .rows .idx {
+    grid-row: 1 / span 2;
+    padding: 0;
+  }
+  .rows .pill {
+    align-self: end;
+  }
+  .rows h3 {
+    align-self: start;
+    font-size: clamp(21px, 1.8vw, 26px);
+  }
+  .rows p {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+    margin: 0;
+  }
+  .rows .public {
+    grid-column: 4;
   }
 }
 
-/* The explainer pages.
- *
- * A bulleted list is prose, so it gets the same measure as a paragraph. It is given a class rather
- * than matched by element, because `.app-rows` and `.steps` are also `ul` and `ol`: a measure
- * applied to those cut every divider short of its card. */
+/* One call, followed along a line. The dot travels, the panels change under it, and all four are
+   laid on the same cell so the page does not jump when a taller one arrives. */
+.call-top {
+  display: grid;
+  gap: 20px;
+}
+.call-top p {
+  max-width: 54ch;
+}
+.track {
+  position: relative;
+  margin-top: 44px;
+}
+.track::before,
+.track-fill {
+  content: "";
+  position: absolute;
+  top: 5px;
+  left: -100vw;
+  width: 300vw;
+  height: 1px;
+  background: var(--edge);
+}
+.track-fill {
+  width: calc(100vw + (var(--at) + 0.5) * 25%);
+  background: rgba(232, 232, 236, 0.62);
+  transition: width 0.9s var(--ease);
+}
+/* On the landing page the line runs off both edges of the window. In a card it stops with the card. */
+.card .track::before,
+.card .track-fill {
+  left: 0;
+  width: 100%;
+}
+.card .track-fill {
+  width: calc((var(--at) + 0.5) * 25%);
+}
+.track-dot {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 0;
+  width: 25%;
+  height: 11px;
+  pointer-events: none;
+  transform: translateX(calc(var(--at) * 100%));
+  transition: transform 0.9s var(--ease);
+}
+.track-dot::after {
+  content: "";
+  position: absolute;
+  left: calc(50% - 5.5px);
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--acc);
+  box-shadow: 0 0 14px 2px rgba(184, 255, 92, 0.45);
+}
+.track-stops {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+}
+.track-stops button {
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 0;
+  min-height: 66px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--text-3);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+  white-space: normal;
+}
+.track-stops button::before {
+  content: "";
+  width: 11px;
+  height: 11px;
+  margin-bottom: 14px;
+  border: 1.5px solid rgba(232, 232, 236, 0.6);
+  border-radius: 50%;
+  background: var(--bg);
+}
+.track-stops button.past::before {
+  border-color: var(--text);
+  background: var(--text);
+}
+.track-stops button:hover,
+.track-stops button.past,
+.track-stops button[aria-selected="true"] {
+  color: var(--text);
+}
+.track-stops button[aria-selected="true"] {
+  font-weight: 600;
+}
+.stage {
+  display: grid;
+  margin-top: 32px;
+  overflow-x: clip;
+}
+.stage > div {
+  grid-area: 1 / 1;
+  display: grid;
+  gap: 14px;
+  align-content: start;
+  visibility: hidden;
+  opacity: 0;
+  transform: translateX(-24px);
+  transition:
+    opacity 0.45s var(--ease),
+    transform 0.7s var(--ease),
+    visibility 0s linear 0.7s;
+}
+.stage > div.past {
+  transform: translateX(24px);
+}
+.stage > div.on {
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 0.6s var(--ease) 0.1s,
+    transform 0.9s var(--ease),
+    visibility 0s;
+}
+.stage > div > p:first-child {
+  max-width: 46ch;
+}
+.facts {
+  padding: 6px 18px;
+}
+.facts > div {
+  display: grid;
+  grid-template-columns: 104px 1fr;
+  gap: 12px;
+  padding: 11px 0;
+  border-top: 1px solid var(--hair);
+  font-size: 14px;
+}
+.facts > div:first-child {
+  border-top: 0;
+}
+.facts dt {
+  color: var(--text-3);
+}
+.facts dd {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.toast {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-self: start;
+  gap: 2px 10px;
+  padding: 8px 14px;
+  border-radius: var(--r-sm);
+  background: var(--text);
+  color: var(--bg);
+  font-size: 13px;
+}
+.toast b {
+  font-weight: 700;
+}
+.paper {
+  padding: 22px;
+  border-radius: var(--r-md);
+  background: var(--text);
+  color: var(--bg);
+  font-size: 14px;
+}
+.paper h3 {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--bg);
+  color: var(--bg);
+}
+.paper li {
+  padding: 9px 0;
+  border-bottom: 1px solid rgba(10, 10, 11, 0.15);
+}
+.paper p {
+  padding-top: 12px;
+  color: rgba(10, 10, 11, 0.75);
+}
+@media (min-width: 900px) {
+  .call-top {
+    grid-template-columns: 1fr auto;
+    align-items: end;
+  }
+  .call-top .seg > * {
+    flex: 1 1 auto;
+    padding-inline: 22px;
+    white-space: nowrap;
+  }
+  .track {
+    margin-top: 60px;
+  }
+  .track-stops button {
+    font-size: clamp(17px, 1.5vw, 23px);
+    font-weight: 500;
+  }
+  .stage > div {
+    grid-template-columns: 5fr 7fr;
+    column-gap: 40px;
+    align-items: start;
+  }
+  .stage > div > p:first-child {
+    font-size: 17px;
+  }
+  .stage .toast {
+    grid-column: 2;
+  }
+}
+
+/* Who can read each value: a dot per reader. The words are in the cell for a screen reader, and on a
+   phone each row becomes a block with its readers named, because four columns do not fit. */
+.matrix {
+  padding: 8px 16px;
+}
+.matrix table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.matrix th,
+.matrix td {
+  padding: 18px 8px;
+  border-top: 1px solid var(--hair);
+  font-size: 14px;
+  font-weight: 400;
+  text-align: center;
+}
+.matrix thead th {
+  border: 0;
+  color: var(--text-3);
+  font-size: 13px;
+  vertical-align: bottom;
+}
+.matrix th:first-child {
+  text-align: left;
+}
+.matrix tbody th strong {
+  font-size: 17px;
+  letter-spacing: -0.01em;
+}
+.matrix tbody th span {
+  display: block;
+  max-width: var(--measure);
+  margin-top: 4px;
+  color: var(--text-3);
+}
+.dot {
+  flex: none;
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid rgba(232, 232, 236, 0.32);
+  border-radius: 50%;
+  vertical-align: middle;
+}
+.dot.yes {
+  border-color: var(--acc);
+  background: var(--acc);
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin-top: 18px;
+  color: var(--text-3);
+  font-size: 14px;
+}
+.legend span {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+@media (max-width: 767px) {
+  .matrix thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .matrix tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 12px;
+    padding: 16px 0;
+    border-top: 1px solid var(--hair);
+  }
+  .matrix tbody tr:first-child {
+    border: 0;
+  }
+  .matrix tbody th,
+  .matrix td {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 0;
+    border: 0;
+    text-align: left;
+  }
+  .matrix tbody th {
+    display: block;
+    grid-column: 1 / -1;
+    margin-bottom: 4px;
+  }
+  .matrix td::after {
+    content: attr(data-reader);
+    color: var(--text-3);
+    font-size: 13px;
+  }
+}
+@media (min-width: 900px) {
+  .matrix {
+    padding: 14px 28px;
+  }
+}
+
+/* A bulleted list is prose, so it gets the same measure as a paragraph. */
 .bullets {
-  margin: var(--s3) 0;
-  padding-left: var(--s5);
+  display: grid;
+  gap: 8px;
   max-width: var(--measure);
 }
 .bullets li {
-  margin-bottom: var(--s2);
+  position: relative;
+  padding-left: 18px;
 }
-.bullets li:last-child {
-  margin-bottom: 0;
+.bullets li::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 0.68em;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgba(232, 232, 236, 0.5);
 }
-
-/* A part of the network section: a sub-heading and its paragraph, separated by a hairline so the
-   four parts read as four answers rather than one wall. */
-.part {
-  border-top: 1px solid var(--line);
-  padding-top: var(--s4);
-  margin-top: var(--s4);
-}
-.part h3 {
-  margin-bottom: var(--s2);
-}
-.part > p,
-.part .bullets {
-  max-width: var(--measure);
-}
-
-/* The limitations: the same divided rhythm as `.steps`, without the numbering. */
-.plain {
-  list-style: none;
-  margin: var(--s4) 0 0;
-  padding: 0;
-}
+/* The limitations: a title on the left and the whole answer on the right. */
 .plain > li {
-  border-top: 1px solid var(--line);
-  padding-top: var(--s4);
-  margin-top: var(--s4);
+  display: grid;
+  gap: 4px 28px;
+  padding: 18px 0;
+  border-top: 1px solid var(--hair);
 }
 .plain > li:first-child {
   border-top: 0;
   padding-top: 0;
-  margin-top: 0;
 }
-.plain h3 {
-  margin-bottom: var(--s1);
+.plain > li:last-child {
+  padding-bottom: 0;
 }
 .plain p {
-  max-width: var(--measure);
+  max-width: 72ch;
+  color: var(--text-2);
+  font-size: 15px;
+  line-height: 1.7;
 }
-
-/* The "who can read it" table. Two columns at every width: the value on the left, everyone the
-   contract grants on the right. Borders are hairlines on the row only, never a grid, so it reads
-   as a list with a second column rather than a spreadsheet. */
-.vis {
-  width: 100%;
-  border-collapse: collapse;
-  margin: var(--s4) 0;
-  text-align: left;
-}
-.vis th,
-.vis td {
-  border-top: 1px solid var(--line);
-  padding: var(--s3) var(--s3) var(--s3) 0;
-  vertical-align: top;
-  font-weight: 400;
-}
-.vis thead th {
-  border-top: 0;
-  padding-top: 0;
-  color: var(--text-dim);
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-.vis tbody th {
-  width: 40%;
-  color: var(--text);
-}
-/* The answer is the point of the row, so it is at full contrast and only the reason behind it is
-   dimmed. Both dim made the column that matters the quietest thing on the page. */
-.vis td {
-  color: var(--text);
-  padding-right: 0;
-}
-.vis td p {
-  margin: var(--s2) 0 0;
-  max-width: 46ch;
-}
-
-/* The diagram. It keeps one size and scrolls on a narrow screen: scaled to fit 360px its labels
-   would be nine pixels, which is a picture of a diagram rather than a diagram. Nothing depends on
-   it, so a reader who does not scroll loses nothing. */
-.flow {
-  margin: var(--s5) 0 0;
-  padding: 0;
-  overflow-x: auto;
-}
-.flow svg {
-  display: block;
-  width: 520px;
-  height: auto;
-}
-.flow figcaption {
-  margin-top: var(--s3);
-  max-width: var(--measure);
-}
-.flow-box rect {
-  fill: var(--surface-2);
-  stroke: var(--line-strong);
-  stroke-width: 1;
-}
-.flow-box text {
-  fill: var(--text);
-  font-family: var(--sans);
-  font-size: 14px;
-  text-anchor: middle;
-}
-.flow-box text.flow-sub {
-  fill: var(--text-dim);
-  font-size: 12px;
-}
-.flow-line line {
-  stroke: var(--line-strong);
-  stroke-width: 1;
-}
-.flow-head {
-  fill: var(--line-strong);
-}
-/* 12px, not 11: the diagram keeps its size and scrolls on a phone rather than scaling, so these
-   are real pixels there and 11 was under the floor the rest of the app holds to. */
-.flow-label text {
-  fill: var(--text-dim);
-  font-family: var(--sans);
-  font-size: 12px;
-}
-
-/* On a phone a two-column table gives the left column about 130px, which broke "An amount while it
-   is moving between the vault and the token" into six lines of two words. Below the one breakpoint
-   this sheet uses, each row becomes a block: the value, then who can read it, both full width. The
-   header stays in the accessibility tree and only leaves the screen, because stacked rows have no
-   columns for it to sit over. */
-@media (max-width: 719px) {
-  .vis thead th {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  .vis tbody tr {
-    display: block;
-    border-top: 1px solid var(--line);
-    padding: var(--s3) 0;
-  }
-  .vis tbody tr:first-child {
-    border-top: 0;
-    padding-top: 0;
-  }
-  .vis tbody th,
-  .vis tbody td {
-    display: block;
-    width: auto;
-    border-top: 0;
-    padding: 0;
-  }
-  .vis tbody td {
-    margin-top: var(--s1);
+@media (min-width: 960px) {
+  .plain > li {
+    grid-template-columns: 280px 1fr;
   }
 }
 
-/* The private routing switch. A real checkbox with `role="switch"`, not a div shaped like one: the
-   browser's own control keeps the keyboard, the screen reader and the platform's focus ring, and
-   the shape is worth less than any of those. It follows `label.radio`, which has the same job. */
-label.switch {
-  display: flex;
-  align-items: center;
-  gap: var(--s3);
-  min-height: 44px;
-  margin: var(--s4) 0 var(--s2);
-  color: var(--text);
-  font-size: inherit;
-  cursor: pointer;
-}
-label.switch input {
-  flex: none;
-  width: 20px;
-  height: 20px;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  accent-color: var(--acc);
-}
-label.switch:has(input:disabled) {
-  color: var(--text-faint);
-  cursor: not-allowed;
-}
-
-/* A notice that offers a way out puts the button under its text rather than beside it, so the
-   sentence explaining the failure is read before the button that acts on it. */
-.notice button {
-  margin-top: var(--s2);
-}
-.notice p:last-of-type {
-  margin-bottom: 0;
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+  }
 }

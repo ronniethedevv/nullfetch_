@@ -43,13 +43,21 @@ describe("the six steps", () => {
   });
 
   it("does not promise more than the contract does", () => {
-    const copy = STEPS.map((step) => `${step.title} ${step.body} ${step.visible}`)
+    const copy = STEPS.map((step) => `${step.title} ${step.brief} ${step.body} ${step.visible}`)
       .join(" ")
       .toLowerCase();
     for (const word of ["anonymous", "untraceable", "fully private", "unstoppable", "military-grade"]) {
       expect(copy).not.toContain(word);
     }
     expect(copy).toContain("withdraw your free balance");
+  });
+
+  it("says who acts at each step, and says it shorter for the landing page", () => {
+    expect(STEPS.map((step) => step.by)).toEqual(["Buyer", "Buyer", "App", "Gate", "Buyer", "Buyer"]);
+    for (const step of STEPS) {
+      expect(step.brief.length).toBeLessThan(step.body.length);
+      expect(step.brief).toMatch(/\.$/);
+    }
   });
 
   it("keeps the house style: no em dashes", () => {

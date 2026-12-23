@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { expiryFromDays, isLinkableEndpoint, sessionEnd, sessionStatus, statusLabel } from "../src/lib/vault.ts";
+import {
+  expiryFromDays,
+  isLinkableEndpoint,
+  sessionEnd,
+  sessionStatus,
+  spentPercent,
+  statusLabel,
+} from "../src/lib/vault.ts";
 import type { Session } from "../src/lib/vault.ts";
 import { saturatingSub } from "../src/screens/buyer/AppsCard.tsx";
 
@@ -117,5 +124,24 @@ describe("what is left on a session", () => {
     // here would read as the buyer owing money.
     expect(saturatingSub(5_000n, 5_000n)).toBe(0n);
     expect(saturatingSub(5_000n, 9_000n)).toBe(0n);
+  });
+});
+
+describe("the bar that shows how much is spent", () => {
+  it("has no length until both numbers are revealed, because its length is one of them", () => {
+    expect(spentPercent(undefined, undefined)).toBeUndefined();
+    expect(spentPercent(5_000_000n, undefined)).toBeUndefined();
+    expect(spentPercent(undefined, 1n)).toBeUndefined();
+  });
+
+  it("measures spent against set aside, and stops at the end", () => {
+    expect(spentPercent(5_000_000n, 3_214_000n)).toBe(64);
+    expect(spentPercent(5_000_000n, 0n)).toBe(0);
+    expect(spentPercent(5n, 9n)).toBe(100);
+    expect(spentPercent(0n, 0n)).toBe(0);
+  });
+
+  it("keeps its precision at the top of a uint64", () => {
+    expect(spentPercent(2n ** 64n - 1n, 2n ** 63n)).toBe(50);
   });
 });

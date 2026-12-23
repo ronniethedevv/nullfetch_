@@ -6,11 +6,20 @@ import { TxState } from "../../components/Tx.tsx";
 import { formatTimestamp, shortAddress, timeUntil } from "../../lib/format.ts";
 import { TOKEN_DECIMALS } from "../../lib/token.ts";
 import { CHAIN } from "../../config/rpc.ts";
-import { VAULT_ABI, sessionStatus, statusLabel } from "../../lib/vault.ts";
+import { VAULT_ABI, sessionStatus, spentPercent, statusLabel } from "../../lib/vault.ts";
+import type { SessionStatus } from "../../lib/vault.ts";
 import { readLabels } from "../../lib/labels.ts";
 import type { ApiWithId, SessionWithId } from "../../hooks/useVaultReads.ts";
 import type { Reveal } from "../../hooks/useReveal.ts";
 import type { Deployment } from "../../lib/deployment.ts";
+
+/** Where a session is in its life, in a word. */
+const STATUS_PILL: Record<SessionStatus["kind"], { text: string; className: string }> = {
+  live: { text: "Active", className: "pill ok" },
+  settling: { text: "Settling", className: "pill warn" },
+  closeable: { text: "Ready to return", className: "pill" },
+  closed: { text: "Returned", className: "pill" },
+};
 
 /**
  * One row per app the buyer has approved.
@@ -55,19 +64,19 @@ export function AppsCard({
 
   if (sessions.length === 0) {
     return (
-      <section className="card">
+      <section className="card w7">
         <h2>Your apps</h2>
         <p className="dim">
           {readFailed
             ? "Your apps could not be read just now, so this list is unknown rather than empty."
-            : "No apps yet. Approve one below and it appears here."}
+            : "No apps yet. Approve one and it appears here."}
         </p>
       </section>
     );
   }
 
   return (
-    <section className="card">
+    <section className="card w7">
       <h2>Your apps</h2>
       <ul className="app-rows">
         {sessions.map((session) => {
@@ -78,16 +87,21 @@ export function AppsCard({
           const setAside = reveal.values[session.setAside];
           const spent = reveal.values[session.spent];
           const left = setAside !== undefined && spent !== undefined ? saturatingSub(setAside, spent) : undefined;
+          const percent = spentPercent(setAside, spent);
 
           return (
             <li key={session.sessionId.toString(10)} className="app-row">
               <div className="row-head">
-                <strong>{labels[session.sessionId.toString(10)] ?? `Session ${session.sessionId.toString(10)}`}</strong>
-                <span className="dim small">{api?.name ?? `API ${session.apiId.toString(10)}`}</span>
+                <h3>{labels[session.sessionId.toString(10)] ?? `Session ${session.sessionId.toString(10)}`}</h3>
+                {status === undefined ? (
+                  <span className="pill">{session.closed ? "Returned" : "Active"}</span>
+                ) : (
+                  <span className={STATUS_PILL[status.kind].className}>{STATUS_PILL[status.kind].text}</span>
+                )}
               </div>
 
               <p className="dim small">
-                Key {shortAddress(session.sessionKey)}.{" "}
+                {api?.name ?? `API ${session.apiId.toString(10)}`}. Key {shortAddress(session.sessionKey)}.{" "}
                 {/* Past tense once the time has passed: "Expires" beside a date three hours ago
                     reads as a session that is still running. */}
                 {session.expiresAt > now ? "Expires" : "Expired"} {formatTimestamp(session.expiresAt)}.
@@ -126,40 +140,45 @@ export function AppsCard({
                 </div>
               </dl>
 
-              <p className="status">
-                {status === undefined
-                  ? session.closed
-                    ? "Returned to your balance"
-                    : "Active"
-                  : statusLabel(status, (at) => `${formatTimestamp(at)} (${timeUntil(new Date(Number(at) * 1000))})`)}
-              </p>
+              <div className="meter" aria-hidden="true">
+                {percent === undefined ? null : <i style={{ width: `${percent}%` }} />}
+              </div>
+
+              {/* The pill says the rest. This one is waiting on someone, so it says who and until when. */}
+              {status?.kind !== "settling" ? null : (
+                <p className="small">
+                  {statusLabel(status, (at) => `${formatTimestamp(at)} (${timeUntil(new Date(Number(at) * 1000))})`)}
+                </p>
+              )}
 
               {status?.kind === "live" &&
                 (confirming === session.sessionId ? (
                   <div className="confirm">
                     <p className="small">
-                      Revoking stops the app immediately. What is left comes back to your balance once the seller&apos;s
-                      settlement window has passed.
+                      The gate stops serving the app within a few seconds of this landing on chain. What is left comes
+                      back to your balance once the seller&apos;s settlement window has passed.
                     </p>
-                    <button
-                      type="button"
-                      className="danger"
-                      onClick={() => {
-                        setConfirming(null);
-                        write.writeContract({
-                          address: deployment.vault,
-                          abi: VAULT_ABI,
-                          functionName: "revokeSession",
-                          args: [session.sessionId],
-                          chainId: CHAIN.id,
-                        });
-                      }}
-                    >
-                      Revoke it
-                    </button>
-                    <button type="button" className="ghost" onClick={() => setConfirming(null)}>
-                      Keep it
-                    </button>
+                    <div className="buttons">
+                      <button
+                        type="button"
+                        className="danger"
+                        onClick={() => {
+                          setConfirming(null);
+                          write.writeContract({
+                            address: deployment.vault,
+                            abi: VAULT_ABI,
+                            functionName: "revokeSession",
+                            args: [session.sessionId],
+                            chainId: CHAIN.id,
+                          });
+                        }}
+                      >
+                        Revoke it
+                      </button>
+                      <button type="button" className="ghost" onClick={() => setConfirming(null)}>
+                        Keep it
+                      </button>
+                    </div>
                   </div>
                 ) : (
                   <button type="button" className="ghost" onClick={() => setConfirming(session.sessionId)}>

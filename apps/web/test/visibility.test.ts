@@ -6,6 +6,8 @@ import {
   NEVER_GRANTED,
   PUBLIC_FACTS,
   TABLE_CAVEAT,
+  READER_COLUMNS,
+  readableBy,
 } from "../src/lib/visibility.ts";
 
 /**
@@ -108,5 +110,20 @@ describe("the rest of the page", () => {
       TABLE_CAVEAT,
     ].join(" ");
     expect(everything).not.toContain("\u2014");
+  });
+});
+
+describe("the table drawn as a grid", () => {
+  it("has a column for every reader a row names, so no grant can drop off the page", () => {
+    const columns = READER_COLUMNS.map((column) => column.reader);
+    for (const row of ENCRYPTED_VALUES) {
+      for (const reader of row.readers) expect(columns, `${row.what}: ${reader}`).toContain(reader);
+      expect(readableBy(row).filter(Boolean)).toHaveLength(row.readers.length);
+    }
+  });
+
+  it("gives everyone else nothing that is encrypted", () => {
+    expect(READER_COLUMNS.at(-1)).toEqual({ label: "Everyone else" });
+    for (const row of ENCRYPTED_VALUES) expect(readableBy(row).at(-1), row.what).toBe(false);
   });
 });

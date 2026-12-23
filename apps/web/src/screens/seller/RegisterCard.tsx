@@ -51,7 +51,7 @@ export function RegisterCard({
     touched ? problemFor(problems, field) : undefined;
 
   return (
-    <section className="card">
+    <section className="card w5 follow">
       <h2>Register an API</h2>
 
       <label>
@@ -88,6 +88,7 @@ export function RegisterCard({
 
       <button
         type="button"
+        className="primary wide"
         disabled={write.isPending || receipt.isLoading}
         onClick={() => {
           setTouched(true);

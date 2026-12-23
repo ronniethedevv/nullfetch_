@@ -3,37 +3,60 @@ import { CHAIN } from "../config/wagmi.ts";
 import { shortAddress } from "../lib/format.ts";
 
 /**
- * Connect, the connected address, and the wrong-network notice.
+ * Connecting, disconnecting and the wrong-network notice.
  *
  * The wrong network is the most common way this app looks broken: every encrypted read comes back
  * empty and nothing says why. So it is stated in plain words, with the button that fixes it.
  */
-export function WalletButton() {
-  const { address, isConnected, chainId } = useAccount();
+
+/** Solid where connecting is the only thing to do on the page, quieter in the header. */
+export function ConnectButton({ primary = false }: { primary?: boolean }): React.ReactElement {
   const { connect, connectors, isPending } = useConnect();
-  const { disconnect } = useDisconnect();
-
-  if (!isConnected) {
-    const injectedConnector = connectors[0];
-    return (
-      <button
-        className="primary"
-        disabled={injectedConnector === undefined || isPending}
-        onClick={() => injectedConnector !== undefined && connect({ connector: injectedConnector })}
-      >
-        {injectedConnector === undefined ? "No wallet found" : isPending ? "Connecting" : "Connect wallet"}
-      </button>
-    );
-  }
-
+  const injectedConnector = connectors[0];
   return (
-    <div className="row">
-      {chainId !== CHAIN.id ? <span className="pill warn">Wrong network</span> : null}
-      <span className="addr dim">{shortAddress(address)}</span>
-      <button className="quiet" onClick={() => disconnect()}>
-        Disconnect
-      </button>
-    </div>
+    <button
+      type="button"
+      className={primary ? "primary" : undefined}
+      disabled={injectedConnector === undefined || isPending}
+      onClick={() => injectedConnector !== undefined && connect({ connector: injectedConnector })}
+    >
+      {injectedConnector === undefined ? "No wallet found" : isPending ? "Connecting" : "Connect wallet"}
+    </button>
+  );
+}
+
+/** In the header on a wide screen and in the menu on a phone, where the bar has no room for it. */
+export function DisconnectButton(): React.ReactElement | null {
+  const { isConnected } = useAccount();
+  const { disconnect } = useDisconnect();
+  if (!isConnected) return null;
+  return (
+    <button type="button" className="quiet" onClick={() => disconnect()}>
+      Disconnect
+    </button>
+  );
+}
+
+/** The end of the header: the connect button, or who is connected and whether the network is right. */
+export function WalletStatus(): React.ReactElement {
+  const { address, isConnected, chainId } = useAccount();
+  if (!isConnected) return <ConnectButton />;
+
+  const rightNetwork = chainId === CHAIN.id;
+  return (
+    <span className="wallet">
+      <i className={rightNetwork ? "sig" : "sig warn"} aria-hidden="true" />
+      <span className="sr">{rightNetwork ? `Connected on ${CHAIN.name}` : "Connected on the wrong network"}</span>
+      {rightNetwork ? null : (
+        <span className="pill warn" aria-hidden="true">
+          Wrong network
+        </span>
+      )}
+      <span className="addr" title={address}>
+        {shortAddress(address)}
+      </span>
+      <DisconnectButton />
+    </span>
   );
 }
 

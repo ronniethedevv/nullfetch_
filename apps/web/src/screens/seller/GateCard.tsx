@@ -68,14 +68,19 @@ export function GateCard({
         </label>
       )}
 
-      <h3>Settings</h3>
       {derived.warning !== undefined && <p className="notice warn small">{derived.warning}</p>}
-      <pre className="snippet">{env}</pre>
-      <CopyButton text={env} label="Copy the settings" />
-
-      <h3>In a server you already run</h3>
-      <pre className="snippet">{snippet}</pre>
-      <CopyButton text={snippet} label="Copy the snippet" />
+      <div className="halves">
+        <div>
+          <h3>Settings</h3>
+          <pre className="snippet">{env}</pre>
+          <CopyButton text={env} label="Copy the settings" />
+        </div>
+        <div>
+          <h3>In a server you already run</h3>
+          <pre className="snippet">{snippet}</pre>
+          <CopyButton text={snippet} label="Copy the snippet" />
+        </div>
+      </div>
 
       <p className="notice">
         Set <code>NF_PUBLIC_ORIGIN</code> to the origin buyers reach, byte for byte. It is part of what they sign, so a

@@ -8,8 +8,10 @@ import {
   useMaxTextBytes,
 } from "../hooks/useVaultReads.ts";
 import { useReveal } from "../hooks/useReveal.ts";
+import { ConnectCard } from "../components/ConnectCard.tsx";
 import { ReadNotice } from "../components/ReadNotice.tsx";
 import { ApisCard } from "./seller/ApisCard.tsx";
+import { RevenueCard } from "./seller/RevenueCard.tsx";
 import { RegisterCard } from "./seller/RegisterCard.tsx";
 import { GateCard } from "./seller/GateCard.tsx";
 import { readDeployment } from "../lib/deployment.ts";
@@ -43,16 +45,14 @@ export function SellerScreen(): React.ReactElement {
   const handles: Hex[] = revenueHandle === undefined ? [] : [revenueHandle];
   const reveal = useReveal(deployment?.vault, handles);
 
-  // The red notice above the tabs already explains an undeployed chain.
+  // The red notice above already explains an undeployed chain.
   if (state.status !== "ready" || deployment === undefined) return <></>;
 
   if (!isConnected || address === undefined) {
     return (
-      <section className="card">
-        <h2>Your APIs</h2>
-        <p>Connect a wallet on BSC Testnet to register an API, see your revenue, or withdraw it.</p>
-        <p className="dim small">Your revenue stays hidden until you ask for it, and only you can read it.</p>
-      </section>
+      <ConnectCard note="Your revenue stays hidden until you ask for it, and only you can read it.">
+        Connect a wallet on BSC Testnet to register an API, see your revenue, or withdraw it.
+      </ConnectCard>
     );
   }
 
@@ -65,13 +65,12 @@ export function SellerScreen(): React.ReactElement {
   return (
     <>
       <ReadNotice failed={readFailed} />
+      <RevenueCard deployment={deployment} handle={revenueHandle} reveal={reveal} />
       <ApisCard
         deployment={deployment}
         apis={mine}
         sessions={sessions}
         grace={grace}
-        revenueHandle={revenueHandle}
-        reveal={reveal}
         onChanged={refetch}
         readFailed={readFailed}
       />

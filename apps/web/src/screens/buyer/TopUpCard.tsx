@@ -49,11 +49,15 @@ export function TopUpCard({ deployment, account }: { deployment: Deployment; acc
       <h2>Top up</h2>
 
       <ol className="steps">
-        <li>
+        <li className="inset">
+          <b className="idx" aria-hidden="true">
+            01
+          </b>
           <h3>Get test USDC</h3>
           <p className="dim small">The demo token mints on request. There is no faucet queue.</p>
           <button
             type="button"
+            className="ghost"
             disabled={mint.isPending || mintReceipt.isLoading || deployment.underlying === undefined}
             onClick={() => {
               if (deployment.underlying === undefined) return;
@@ -78,7 +82,10 @@ export function TopUpCard({ deployment, account }: { deployment: Deployment; acc
           />
         </li>
 
-        <li>
+        <li className="inset">
+          <b className="idx" aria-hidden="true">
+            02
+          </b>
           <h3>Convert to cUSDC</h3>
           <label>
             Amount
@@ -91,6 +98,7 @@ export function TopUpCard({ deployment, account }: { deployment: Deployment; acc
           </label>
           <button
             type="button"
+            className="ghost"
             disabled={wrapAmount === undefined || wrapAmount === 0n || shield.isPending}
             onClick={() => {
               if (wrapAmount === undefined) return;
@@ -109,7 +117,10 @@ export function TopUpCard({ deployment, account }: { deployment: Deployment; acc
           />
         </li>
 
-        <li>
+        <li className="inset">
+          <b className="idx" aria-hidden="true">
+            03
+          </b>
           <h3>Deposit into NullFetch</h3>
           <label>
             Amount
@@ -122,6 +133,7 @@ export function TopUpCard({ deployment, account }: { deployment: Deployment; acc
           </label>
           <button
             type="button"
+            className="ghost"
             disabled={depositAmount === undefined || depositAmount === 0n || deposit.isPending}
             onClick={() => {
               if (depositAmount === undefined) return;

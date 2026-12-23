@@ -53,6 +53,25 @@ export const ENCRYPTED_VALUES: readonly VisibilityRow[] = [
 ];
 
 /**
+ * The table's columns, when it is drawn as a grid of dots.
+ *
+ * `reader` is the exact wording a row uses for that party. The last column has none, because nobody
+ * outside the first three is ever granted a value. A test checks that every reader a row names has a
+ * column, so rewording one cannot quietly drop it off the page.
+ */
+export const READER_COLUMNS: readonly { label: string; reader?: string }[] = [
+  { label: "You", reader: "you" },
+  { label: "Seller's settler key", reader: "the settler key of the API that app pays" },
+  { label: "Seller's account", reader: "that seller" },
+  { label: "Everyone else" },
+];
+
+/** Which columns can read a row, in column order. */
+export function readableBy(row: VisibilityRow): boolean[] {
+  return READER_COLUMNS.map((column) => column.reader !== undefined && row.readers.includes(column.reader));
+}
+
+/**
  * The limit of the table above, which matters as much as the table.
  *
  * It bounds who the contract lets in. It cannot bound what someone who is let in then does.

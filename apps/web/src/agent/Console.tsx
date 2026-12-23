@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Header } from "../components/Header.tsx";
 import { CopyButton } from "../components/Value.tsx";
 import { readDeployment } from "../lib/deployment.ts";
+import { appLinks } from "../lib/nav.ts";
 // Imported file by file rather than through `@nullfetch/nym`: its index re-exports the Node bypass
 // detector, which pulls `node:diagnostics_channel` into the bundle.
 import { createNymFetch } from "../../../../packages/nym/src/fetch.ts";
@@ -35,6 +37,14 @@ import type { CallResult, DirectRefusal, Route, SourceComparison } from "./run.t
 const CHAIN_ID = 97;
 
 type TunnelPhase = "idle" | "connecting" | "ready" | "failed";
+
+/** Not connected is where everyone starts, so it is not dressed as a warning. */
+const PHASE_PILL: Record<TunnelPhase, { text: string; tone: string }> = {
+  idle: { text: "Not connected", tone: "" },
+  connecting: { text: "Connecting", tone: "warn" },
+  ready: { text: "Tunnel ready", tone: "ok" },
+  failed: { text: "Tunnel failed", tone: "err" },
+};
 
 export function Console(): React.ReactElement {
   const deployment = readDeployment(CHAIN_ID);
@@ -239,18 +249,17 @@ export function Console(): React.ReactElement {
 
   return (
     <>
-      <header className="top">
-        <div className="wrap">
-          <a className="brand" href="/">
-            null<span>fetch</span>
+      <Header
+        home="/"
+        links={appLinks("console", "/")}
+        action={
+          <a className="btn" href="/#/buyer">
+            Open the app
           </a>
-          <a className="btn" href="/">
-            Back to the app
-          </a>
-        </div>
-      </header>
-      <main className="wrap">
-        <div className="card">
+        }
+      />
+      <main className="wrap screen console">
+        <header className="title">
           <h1>Agent console</h1>
           <p>
             An agent calls a paid API with a session key and no wallet. This page does the same thing in front of you:
@@ -261,7 +270,7 @@ export function Console(): React.ReactElement {
             The page's own security policy names no host for the seller, so a request to it is refused rather than sent,
             and the only way this page reaches the seller is through the mixnet.
           </p>
-        </div>
+        </header>
 
         <TunnelCard
           phase={phase}
@@ -271,7 +280,7 @@ export function Console(): React.ReactElement {
           onConnect={() => void connect()}
         />
 
-        <div className="card">
+        <div className="card w7">
           <h2>The call</h2>
           <label>
             Seller origin
@@ -308,13 +317,16 @@ export function Console(): React.ReactElement {
 
           <fieldset>
             <legend>Route</legend>
-            <label className="radio">
-              <input type="radio" name="route" checked={route === "nym"} onChange={() => setRoute("nym")} /> Nym
-            </label>
-            <label className="radio">
-              <input type="radio" name="route" checked={route === "direct"} onChange={() => setRoute("direct")} />{" "}
-              Direct
-            </label>
+            <div className="seg">
+              <label>
+                <input type="radio" name="route" checked={route === "nym"} onChange={() => setRoute("nym")} />
+                Through Nym
+              </label>
+              <label>
+                <input type="radio" name="route" checked={route === "direct"} onChange={() => setRoute("direct")} />
+                Direct
+              </label>
+            </div>
           </fieldset>
           <p className="dim small">
             Direct is here for the comparison, and it does not work: this page refuses to open a direct connection to
@@ -334,7 +346,7 @@ export function Console(): React.ReactElement {
           <CallCard result={call} pending={calling} />
         </div>
 
-        <div className="card">
+        <div className="card w5 fill">
           <h2>Where the seller thinks you are</h2>
           <p className="dim small">
             Your own address comes from an echo service, asked directly. The seller's view comes from its own
@@ -356,7 +368,7 @@ export function Console(): React.ReactElement {
 
         <div className="card">
           <h2>Routing</h2>
-          <p className="mono">{routingLine(flows, refusals, comparison?.directCalls ?? 0)}</p>
+          <p className="mono small">{routingLine(flows, refusals, comparison?.directCalls ?? 0)}</p>
           <dl className="figures">
             <div>
               <dt>Tunnel setup</dt>
@@ -393,12 +405,10 @@ function TunnelCard(props: {
 }): React.ReactElement {
   const { phase, error, setupMs, remainingMs, onConnect } = props;
   return (
-    <div className="card">
+    <div className="card w5">
       <div className="spread">
         <h2>Mixnet</h2>
-        <span className={`pill ${phase === "ready" ? "ok" : phase === "failed" ? "err" : "warn"}`}>
-          {phase === "idle" ? "not connected" : phase}
-        </span>
+        <span className={`pill ${PHASE_PILL[phase].tone}`}>{PHASE_PILL[phase].text}</span>
       </div>
       {phase === "idle" ? (
         <>
@@ -407,7 +417,7 @@ function TunnelCard(props: {
             The first connection takes several seconds.
           </p>
           <div className="row">
-            <button type="button" className="primary" onClick={onConnect}>
+            <button type="button" onClick={onConnect}>
               Connect to the mixnet
             </button>
           </div>
@@ -514,7 +524,7 @@ function ReportCard({ report }: { report: RoutingReport }): React.ReactElement {
 /** One address, long enough to need its own line and to wrap rather than overflow on a phone. */
 function Readout({ label, value }: { label: string; value: string | undefined }): React.ReactElement {
   return (
-    <div className="readout">
+    <div className="readout inset">
       <span className="label">{label}</span>
       <span className="value">{value ?? "not known"}</span>
     </div>

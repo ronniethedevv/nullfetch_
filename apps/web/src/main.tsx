@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
+import { startPointerLight } from "./lib/pointer-light.ts";
 import { Providers } from "./providers.tsx";
 import "./styles.css";
 
@@ -14,3 +15,4 @@ createRoot(container).render(
     </Providers>
   </StrictMode>,
 );
+startPointerLight();

@@ -14,27 +14,29 @@ import type { Hex } from "viem";
 export function BalanceCard({ handle, reveal }: { handle: Hex | undefined; reveal: Reveal }): React.ReactElement {
   const value = handle === undefined ? undefined : reveal.values[handle];
   return (
-    <section className="card">
-      <h2>Your balance</h2>
-      <p className="figure">
-        <EncryptedAmount
-          value={value}
-          decimals={TOKEN_DECIMALS}
-          unreadable={reveal.unlocked && handle !== undefined}
-          loading={reveal.loading}
-        />{" "}
-        <span className="unit">cUSDC</span>
-      </p>
-      <p className="dim">Visible only to you.</p>
-      {!reveal.unlocked && (
-        <button type="button" onClick={reveal.unlock} disabled={reveal.busy || handle === undefined}>
-          {reveal.busy ? "Check your wallet" : "Show"}
-        </button>
-      )}
-      {!reveal.unlocked && (
-        <p className="dim small">
-          One signature unlocks your numbers for 24 hours. It approves nothing and spends nothing.
+    <section className="card split lead-card">
+      <div>
+        <h2>Your balance</h2>
+        <p className="figure">
+          <EncryptedAmount
+            value={value}
+            decimals={TOKEN_DECIMALS}
+            unreadable={reveal.unlocked && handle !== undefined}
+            loading={reveal.loading}
+          />{" "}
+          <span className="unit">cUSDC</span>
         </p>
+        <p className="dim small">Visible only to you.</p>
+      </div>
+      {!reveal.unlocked && (
+        <div className="split-side">
+          <button type="button" onClick={reveal.unlock} disabled={reveal.busy || handle === undefined}>
+            {reveal.busy ? "Check your wallet" : "Show"}
+          </button>
+          <p className="dim small">
+            One signature unlocks your numbers for 24 hours. It approves nothing and spends nothing.
+          </p>
+        </div>
       )}
       {reveal.error !== null && <p className="notice err">{reveal.error.message.split("\n")[0]}</p>}
     </section>
