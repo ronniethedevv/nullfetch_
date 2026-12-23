@@ -42,6 +42,11 @@ on:
         description: "With page_url: the exit gateway for the first tunnel only, to try a silent one (optional)"
         required: false
         type: string
+      recover:
+        description: "With page_url: after a failure, turn on the slow-connection switch and try again on the same page"
+        required: false
+        default: false
+        type: boolean
       visits:
         description: "With page_url: how many times to visit in one browser profile"
         required: false
@@ -78,6 +83,7 @@ jobs:
           SLOW_LINK: ${{ inputs.slow_link }}
           SETUP_OPTIONS: ${{ inputs.setup_options }}
           FIRST_EXIT: ${{ inputs.first_exit }}
+          RECOVER: ${{ inputs.recover }}
           VISITS: ${{ inputs.visits }}
           CHROME_CHANNEL: chrome
         run: PLAYWRIGHT_FROM="$RUNNER_TEMP/pw/" node scripts/console-smoke.mjs

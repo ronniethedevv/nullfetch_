@@ -41,6 +41,21 @@ if (injected) {
   });
 }
 
+/** Waits for the tunnel, sends, and returns what the page said. The tunnel has been asked for already. */
+async function connectAndSend(page) {
+  const notice = page
+    .locator(".notice.ok, .notice.err")
+    .filter({ hasText: /tunnel is up|did not come up|sent nothing back/i });
+  await notice.first().waitFor({ timeout: 200_000 });
+  log(await notice.first().innerText());
+  const send = page.getByRole("button", { name: "Send a test call" });
+  await send.click();
+  await send.waitFor({ timeout: 200_000 });
+  const answer = await page.locator(".notice").last().innerText();
+  log(answer);
+  return answer;
+}
+
 /** One visit: connect, send, and say whether the gate's answer came back. */
 async function visit() {
   const page = await context.newPage();
@@ -54,14 +69,13 @@ async function visit() {
       .getByRole("button", { name: /connect/i })
       .first()
       .click();
-    const notice = page.locator(".notice.ok, .notice.err").filter({ hasText: /tunnel/i });
-    await notice.first().waitFor({ timeout: 200_000 });
-    log(await notice.first().innerText());
-    const send = page.getByRole("button", { name: "Send a test call" });
-    await send.click();
-    await send.waitFor({ timeout: 200_000 });
-    const answer = await page.locator(".notice").last().innerText();
-    log(answer);
+    let answer = await connectAndSend(page);
+    // What a person with a slow line would do next: turn the switch on and try again, on the same page.
+    if (process.env.RECOVER === "true" && !/unknown_session/.test(answer)) {
+      await page.getByLabel("My connection is slow").check();
+      await page.getByRole("button", { name: "Try again" }).click();
+      answer = await connectAndSend(page);
+    }
     log((await page.getByText(/through the mixnet,/).allInnerTexts()).join(" "));
     log((await page.locator("dl.figures").innerText()).replaceAll("\n", " "));
     return /unknown_session/.test(answer);
