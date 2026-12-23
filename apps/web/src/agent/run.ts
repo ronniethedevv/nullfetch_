@@ -11,6 +11,7 @@ import {
   truncate,
 } from "../../../../packages/nym/src/source-check.ts";
 import { destinationOf } from "../../../../packages/nym/src/routable.ts";
+import { openRoute } from "../../../../packages/nym/src/route.ts";
 import type { DirectConnection } from "../../../../packages/nym/src/detect.ts";
 import type { RoutedFlow } from "../../../../packages/nym/src/fetch.ts";
 import type { RoutingReport } from "../../../../packages/nym/src/report.ts";
@@ -45,8 +46,13 @@ export interface CallOptions {
   vault: Address;
   route: Route;
   fetchImpl: typeof globalThis.fetch;
+  /** Told where the call has got to, because the first part can take most of a minute. */
+  onStage?: (stage: CallStage) => void;
   now?: () => number;
 }
+
+/** Finding the seller is free and is repeated when it fails. Sending is paid for, and is not. */
+export type CallStage = "finding" | "sending";
 
 /**
  * One signed `eth_blockNumber` through the gate.
@@ -56,7 +62,7 @@ export interface CallOptions {
  */
 export async function sendTestCall(options: CallOptions): Promise<CallResult> {
   const now = options.now ?? (() => Date.now());
-  const started = now();
+  let started = now();
 
   const client = createNullFetchClient({
     session: options.session,
@@ -70,6 +76,12 @@ export async function sendTestCall(options: CallOptions): Promise<CallResult> {
   const url = `${options.origin.replace(/\/$/, "")}/rpc`;
 
   try {
+    if (options.route === "nym") {
+      options.onStage?.("finding");
+      await openRoute(options.fetchImpl, options.origin);
+    }
+    options.onStage?.("sending");
+    started = now();
     const response = await client.fetch(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -120,6 +132,9 @@ export function callFailure(error: unknown, route: Route): string {
   }
   if (/Content Security Policy|Refused to connect|violates the following/i.test(message)) {
     return "This page's security policy refused the connection. That is the point of it: the console cannot reach the seller directly, only through the mixnet.";
+  }
+  if (route === "nym" && /^The routed (request|call)\b/.test(message)) {
+    return `${message} The seller may still have received it and charged for it, so look at what this app has spent on the buyer page before you send it again.`;
   }
   if (route === "nym" && /tunnel/i.test(message)) {
     return `${message} In Nym mode a call is never retried directly, so nothing was sent.`;
@@ -194,8 +209,13 @@ export async function compareSourceAddress(options: CompareOptions): Promise<Sou
     break;
   }
 
+  // The first request to a host is slow and may fail, so it is not the one that is timed or relied on.
+  const reached = await openRoute(options.routedFetch, options.sellerOrigin).then(
+    () => true,
+    () => false,
+  );
   const routedStarted = now();
-  const sellerSaw = await askSeller(options.routedFetch, options.sellerOrigin);
+  const sellerSaw = reached ? await askSeller(options.routedFetch, options.sellerOrigin) : undefined;
   const routedMs = sellerSaw === undefined ? undefined : now() - routedStarted;
 
   if (yourAddress === undefined || sellerSaw === undefined) {
@@ -338,7 +358,7 @@ export function routingLine(
   const head =
     total === 0
       ? `No paid requests have left this page through the mixnet${declaredDirect === 0 ? "." : `, and ${direct}.`}`
-      : `${routed} of ${total} request${total === 1 ? "" : "s"} left through the mixnet, ${direct}.`;
+      : `${routed} of ${total} request${total === 1 ? "" : "s"} got an answer through the mixnet, ${direct}.`;
   if (refusals.length === 0) return head;
   const leaks = refusals.filter((refusal) => !refusal.deliberate).length;
   const tail =

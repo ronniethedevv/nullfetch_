@@ -57,7 +57,7 @@ jobs:
             tee /tmp/agent.log || true
           grep -q 'call 1: the gate refused with' /tmp/agent.log
       - name: Routing report
-        if: always()
+        if: ${{ !cancelled() }}
         env:
           DEMO_SELLER_URL: ${{ inputs.demo_seller_url }}
           NYM_DISABLE_COVER_TRAFFIC: ${{ inputs.disable_cover_traffic }}
@@ -67,7 +67,7 @@ jobs:
           NYM_REPORT_PATH: ${{ github.workspace }}/routing-report.json
         run: npm run nym:smoke
       - name: Upload the report
-        if: always()
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: routing-report${{ inputs.disable_cover_traffic && '-no-cover-traffic' || '' }}

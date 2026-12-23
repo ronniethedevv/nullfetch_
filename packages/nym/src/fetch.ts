@@ -16,7 +16,15 @@ export interface RoutedFlow {
   route: "nym";
   /** Milliseconds, measured around the routed call. */
   ms: number;
+  /** An answer came back, whatever its status: a refusal from the seller went there and back too. */
   ok: boolean;
+}
+
+/** How the tunnel's own time limits read. It gives no error a type, so its words are all there is. */
+const TIMED_OUT = /timed out/i;
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 /**
@@ -51,7 +59,7 @@ export function createNymFetch(tunnel: Tunnel, options: NymFetchOptions = {}): t
         redirect: init?.redirect ?? "error",
         signal: controller.signal,
       });
-      options.onFlow?.({ destination, route: "nym", ms: Date.now() - started, ok: response.ok });
+      options.onFlow?.({ destination, route: "nym", ms: Date.now() - started, ok: true });
       return response;
     } catch (error) {
       options.onFlow?.({ destination, route: "nym", ms: Date.now() - started, ok: false });
@@ -60,7 +68,7 @@ export function createNymFetch(tunnel: Tunnel, options: NymFetchOptions = {}): t
       if (error instanceof NymError) throw error;
       throw new NymError(
         "tunnel_not_ready",
-        `The routed request to ${destination} failed. Nothing was retried.`,
+        `The routed request to ${destination} ${TIMED_OUT.test(messageOf(error)) ? "timed out inside the mixnet" : "failed"}. It was not repeated.`,
         destination,
       );
     } finally {

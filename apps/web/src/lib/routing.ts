@@ -167,7 +167,7 @@ export function createRoutingStore(options: RoutingStoreOptions): RoutingStore {
       tunnel ??= makeTunnel();
       routed = createNymFetch(tunnel, {
         onFlow: (flow) => {
-          times.push(flow.ms);
+          if (flow.ok) times.push(flow.ms);
           publish();
         },
       });

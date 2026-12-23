@@ -21,7 +21,7 @@ import {
   routingLine,
   sendTestCall,
 } from "./run.ts";
-import type { CallResult, DirectRefusal, Route, SourceComparison } from "./run.ts";
+import type { CallResult, CallStage, DirectRefusal, Route, SourceComparison } from "./run.ts";
 
 /**
  * The agent console.
@@ -65,7 +65,8 @@ export function Console(): React.ReactElement {
 
   const [flows, setFlows] = useState<RoutedFlow[]>([]);
   const [call, setCall] = useState<CallResult | undefined>(undefined);
-  const [calling, setCalling] = useState(false);
+  const [stage, setStage] = useState<CallStage | undefined>(undefined);
+  const calling = stage !== undefined;
   const [comparison, setComparison] = useState<SourceComparison | undefined>(undefined);
   const [comparing, setComparing] = useState(false);
   const [report, setReport] = useState<RoutingReport | undefined>(undefined);
@@ -170,7 +171,7 @@ export function Console(): React.ReactElement {
 
   const onSend = useCallback(async (): Promise<void> => {
     if (vault === undefined || sellerHost === undefined) return;
-    setCalling(true);
+    setStage(route === "nym" ? "finding" : "sending");
     setCall(undefined);
     try {
       if (route === "direct") {
@@ -178,11 +179,21 @@ export function Console(): React.ReactElement {
         deliberateRef.current.set(sellerHost, seen + 1);
       }
       const fetchImpl = route === "nym" ? routedFetch() : window.fetch.bind(window);
-      setCall(await sendTestCall({ session, origin: sellerOrigin, chainId: CHAIN_ID, vault, route, fetchImpl }));
+      setCall(
+        await sendTestCall({
+          session,
+          origin: sellerOrigin,
+          chainId: CHAIN_ID,
+          vault,
+          route,
+          fetchImpl,
+          onStage: setStage,
+        }),
+      );
     } catch (error) {
       setCall({ ok: false, ms: 0, message: error instanceof Error ? error.message : "The call could not be sent." });
     } finally {
-      setCalling(false);
+      setStage(undefined);
       readRefusals();
     }
   }, [vault, sellerHost, route, session, sellerOrigin, routedFetch, readRefusals]);
@@ -351,7 +362,7 @@ export function Console(): React.ReactElement {
 
           <div className="row">
             <button type="button" className="primary" disabled={!canSend} onClick={() => void onSend()}>
-              {calling ? "Sending" : "Send a test call"}
+              {stage === "finding" ? "Finding the seller" : calling ? "Sending" : "Send a test call"}
             </button>
           </div>
           {vault === undefined ? (
@@ -359,7 +370,7 @@ export function Console(): React.ReactElement {
               This build has no vault address for chain {CHAIN_ID}, so nothing can be signed.
             </p>
           ) : null}
-          <CallCard result={call} pending={calling} />
+          <CallCard result={call} stage={stage} />
         </div>
 
         <div className="card w5 fill">
@@ -392,7 +403,7 @@ export function Console(): React.ReactElement {
             </div>
             <div>
               <dt>Routed median</dt>
-              <dd>{msOf(medianOf(flows.map((flow) => flow.ms)))}</dd>
+              <dd>{msOf(medianOf(flows.filter((flow) => flow.ok).map((flow) => flow.ms)))}</dd>
             </div>
             <div>
               <dt>Direct echo</dt>
@@ -469,12 +480,20 @@ function TunnelCard(props: {
 
 function CallCard({
   result,
-  pending,
+  stage,
 }: {
   result: CallResult | undefined;
-  pending: boolean;
+  stage: CallStage | undefined;
 }): React.ReactElement | null {
-  if (pending) return <p className="dim">Signing and sending. A first routed request can take several seconds.</p>;
+  if (stage === "finding") {
+    return (
+      <p className="dim">
+        Finding the seller through the mixnet. The first time takes a few seconds, or up to three minutes on a slow
+        connection. This part is free, and nothing is signed until the seller answers.
+      </p>
+    );
+  }
+  if (stage === "sending") return <p className="dim">Signing and sending the paid call.</p>;
   if (result === undefined) return null;
   if (result.ok) {
     return (

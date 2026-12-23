@@ -16,7 +16,9 @@ function answering(responses: Array<() => Response>): MixDriver & { calls: numbe
   const driver = {
     calls: 0,
     async setupMixTunnel() {},
-    async mixFetch() {
+    async mixFetch(input: string | URL | Request) {
+      // The free request that opens the way, which only its own test is about.
+      if (String(input).endsWith("/nf/whoami")) return new Response("{}");
       const make = responses[Math.min(driver.calls, responses.length - 1)];
       driver.calls += 1;
       if (make === undefined) throw new Error("no response configured");
@@ -70,6 +72,24 @@ describe("an agent run", () => {
     expect(result.stopped).toEqual({ kind: "finished" });
     expect(result.ok).toBe(true);
     expect(driver.calls).toBe(3);
+  });
+
+  it("reaches the seller for free before it pays for anything", async () => {
+    const paths: string[] = [];
+    const driver = answering([ok("0x10")]);
+    const send = driver.mixFetch.bind(driver);
+    driver.mixFetch = async (input, init) => {
+      paths.push(new URL(String(input)).pathname);
+      return send(input, init);
+    };
+    await runAgent({
+      options: options(["--calls", "2"]),
+      driver,
+      detector: CLEAN_DETECTOR,
+      sourceCheck: GOOD_SOURCE,
+      log: () => {},
+    });
+    expect(paths).toEqual(["/nf/whoami", "/rpc", "/rpc"]);
   });
 
   // A spent prepaid session is the expected ending, not a failure.

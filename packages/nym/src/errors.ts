@@ -12,6 +12,8 @@ export const NYM_ERROR_CODES = [
   "tunnel_setup_failed",
   /** A routed request was made before the tunnel was ready. */
   "tunnel_not_ready",
+  /** The tunnel is up and a free request to the seller got no answer, so no paid one was sent. */
+  "seller_not_reached",
   /** The tunnel was shut down, or a request was made after `disconnect`. */
   "tunnel_closed",
   /** The destination cannot be routed: not HTTPS, or not port 443. */

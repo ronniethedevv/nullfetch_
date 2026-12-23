@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { GATE_ERROR_CODES } from "@nullfetch/client";
+import { NymError } from "../../../packages/nym/src/errors.ts";
 import type { RoutedFlow } from "../../../packages/nym/src/fetch.ts";
 import {
   buildPageReport,
@@ -52,6 +53,67 @@ describe("sending a test call", () => {
     expect(Object.keys(seen.headers ?? {})).toEqual(
       expect.arrayContaining(["x-nf-session", "x-nf-ts", "x-nf-nonce", "x-nf-sig"]),
     );
+  });
+
+  it("finds the seller with a free request before it signs a paid one", async () => {
+    const urls: string[] = [];
+    const stages: string[] = [];
+    const result = await sendTestCall({
+      session: SESSION,
+      origin: "https://demo.example",
+      chainId: 97,
+      vault: VAULT,
+      route: "nym",
+      onStage: (stage) => stages.push(stage),
+      fetchImpl: (async (input: string | URL | Request, init?: RequestInit) => {
+        urls.push(String(input));
+        // The free one carries nothing that names the session.
+        if (urls.length === 1) expect(JSON.stringify(init?.headers ?? {})).not.toMatch(/x-nf-/i);
+        return json({ jsonrpc: "2.0", id: 1, result: "0x1" });
+      }) as typeof globalThis.fetch,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(urls).toEqual(["https://demo.example/nf/whoami", "https://demo.example/rpc"]);
+    expect(stages).toEqual(["finding", "sending"]);
+  });
+
+  it("sends no paid call when the seller cannot be found", async () => {
+    const urls: string[] = [];
+    const result = await sendTestCall({
+      session: SESSION,
+      origin: "https://demo.example",
+      chainId: 97,
+      vault: VAULT,
+      route: "nym",
+      fetchImpl: (async (input: string | URL | Request) => {
+        urls.push(String(input));
+        throw new Error("no answer");
+      }) as typeof globalThis.fetch,
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.message).toMatch(/was not sent and nothing was charged/);
+    expect(urls.some((url) => url.endsWith("/rpc"))).toBe(false);
+  });
+
+  it("sends a paid call once, and says it may have been charged for when no answer comes", async () => {
+    let paid = 0;
+    const result = await sendTestCall({
+      session: SESSION,
+      origin: "https://demo.example",
+      chainId: 97,
+      vault: VAULT,
+      route: "nym",
+      fetchImpl: (async (input: string | URL | Request) => {
+        if (String(input).endsWith("/nf/whoami")) return json({});
+        paid += 1;
+        throw new NymError("tunnel_not_ready", "The routed request to demo.example:443 failed. It was not repeated.");
+      }) as typeof globalThis.fetch,
+    });
+
+    expect(paid).toBe(1);
+    expect(result.message).toMatch(/may still have received it and charged/);
   });
 
   it("refuses to route a call to plain http, which would be readable at the exit", async () => {
@@ -141,13 +203,13 @@ describe("telling a deliberate refusal from a leak", () => {
 
 describe("the routing line", () => {
   it("counts routed requests and says plainly that none went direct", () => {
-    expect(routingLine([FLOW(900), FLOW(850)], [])).toBe("2 of 2 requests left through the mixnet, 0 direct.");
+    expect(routingLine([FLOW(900), FLOW(850)], [])).toBe("2 of 2 requests got an answer through the mixnet, 0 direct.");
   });
 
   it("counts a refusal separately, because nothing left the machine", () => {
     const refusals: DirectRefusal[] = [{ host: "demo.example", deliberate: true }];
     expect(routingLine([FLOW(900)], refusals)).toBe(
-      "1 of 1 request left through the mixnet, 0 direct. 1 direct attempt was refused.",
+      "1 of 1 request got an answer through the mixnet, 0 direct. 1 direct attempt was refused.",
     );
   });
 
@@ -167,7 +229,7 @@ describe("the routing line", () => {
   // used to say "0 direct" while that was true, which read as a claim the report contradicted.
   it("counts the direct calls the comparison made rather than claiming none", () => {
     expect(routingLine([FLOW(900)], [], 2)).toBe(
-      "1 of 1 request left through the mixnet, 2 direct on purpose, as the comparison's control.",
+      "1 of 1 request got an answer through the mixnet, 2 direct on purpose, as the comparison's control.",
     );
   });
 

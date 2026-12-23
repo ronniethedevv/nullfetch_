@@ -7,6 +7,8 @@ export interface SetupOptions {
   preferredGateway?: string;
   preferredIpr?: string;
   connectTimeoutMs?: number;
+  /** How long each of the three DNS servers gets to answer. Defaults to `DNS_TIMEOUT_MS`. */
+  dnsTimeoutMs?: number;
   /** Cover traffic and Poisson timing are on by default and should stay on. */
   disableCoverTraffic?: boolean;
   disablePoissonTraffic?: boolean;
@@ -54,6 +56,13 @@ export interface TunnelOptions {
 
 /** How long a routed call waits by default. The first request to a host can take seconds. */
 export const ROUTED_TIMEOUT_MS = 60_000;
+/**
+ * How long one DNS server is given to answer a lookup inside the tunnel.
+ *
+ * The library's own limit is 8 seconds for each of three servers, set to fit a lookup measured at 7. On a slower link
+ * all three run out, and the first request to a host fails after 24 seconds without having left for it.
+ */
+export const DNS_TIMEOUT_MS = 20_000;
 /** How long tunnel setup is given before it is called a failure. */
 export const SETUP_TIMEOUT_MS = 60_000;
 
@@ -108,7 +117,7 @@ export function createTunnel(options: TunnelOptions = {}): Tunnel {
     });
 
     try {
-      await Promise.race([mix.setupMixTunnel(options.setup), deadline]);
+      await Promise.race([mix.setupMixTunnel({ dnsTimeoutMs: DNS_TIMEOUT_MS, ...options.setup }), deadline]);
       state = "ready";
       setupMs = now() - started;
     } catch (error) {

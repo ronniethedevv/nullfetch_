@@ -142,6 +142,29 @@ describe("the routed fetch", () => {
     expect(flows[0]?.ok).toBe(false);
   });
 
+  it("counts a refusal as an answer, because it went there and back", async () => {
+    const flows: RoutedFlow[] = [];
+    const nymFetch = createNymFetch(
+      createTunnel({ driver: driver({ mixFetch: async () => new Response("no", { status: 402 }) }) }),
+      { onFlow: (flow) => flows.push(flow) },
+    );
+    await nymFetch("https://gate.example.com/rpc");
+    expect(flows[0]?.ok).toBe(true);
+  });
+
+  it("says when it was the mixnet that ran out of time", async () => {
+    const nymFetch = createNymFetch(
+      createTunnel({
+        driver: driver({
+          async mixFetch() {
+            throw new Error("operation timed out");
+          },
+        }),
+      }),
+    );
+    await expect(nymFetch("https://gate.example.com/rpc")).rejects.toThrow(/timed out inside the mixnet/);
+  });
+
   it("does not pass the driver's own error text on", async () => {
     const nymFetch = createNymFetch(
       createTunnel({

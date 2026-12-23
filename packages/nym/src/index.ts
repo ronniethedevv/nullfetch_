@@ -14,6 +14,7 @@ export { installLeakGuard } from "./guard.ts";
 export type { LeakGuard, LeakGuardTarget } from "./guard.ts";
 export { REPORT_CAVEAT, buildRoutingReport, formatRoutingReport } from "./report.ts";
 export type { BuildReportOptions, LatencySummary, OutboundFlow, RoutingReport } from "./report.ts";
+export { openRoute } from "./route.ts";
 export { assertRoutable, destinationOf, isRoutable } from "./routable.ts";
 export {
   ECHO_SERVICES,
@@ -24,7 +25,7 @@ export {
   truncate,
 } from "./source-check.ts";
 export type { SourceCheck, SourceCheckOptions } from "./source-check.ts";
-export { ROUTED_TIMEOUT_MS, SETUP_TIMEOUT_MS, createTunnel } from "./tunnel.ts";
+export { DNS_TIMEOUT_MS, ROUTED_TIMEOUT_MS, SETUP_TIMEOUT_MS, createTunnel } from "./tunnel.ts";
 export type { MixDriver, SetupOptions, Tunnel, TunnelOptions, TunnelStateName } from "./tunnel.ts";
 export { nymHttpTransport } from "./transport.ts";
 export type { NymTransportOptions } from "./transport.ts";

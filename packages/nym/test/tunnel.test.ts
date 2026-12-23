@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { isNymError } from "../src/errors.ts";
-import { createTunnel } from "../src/tunnel.ts";
+import { DNS_TIMEOUT_MS, createTunnel } from "../src/tunnel.ts";
 import type { MixDriver } from "../src/tunnel.ts";
 
 function fakeDriver(overrides: Partial<MixDriver> = {}): MixDriver & { setups: number } {
@@ -34,6 +34,16 @@ describe("the tunnel", () => {
 
   // A cached rejection would hand every later call the first failure's error, leaving a process
   // unable to recover from one bad gateway.
+  // The library's own eight seconds a server runs out on a slow link, and then nothing can be found.
+  it("gives a name lookup longer than the library does, unless told otherwise", async () => {
+    const seen: unknown[] = [];
+    const recording = fakeDriver({ setupMixTunnel: async (options) => void seen.push(options) });
+    await createTunnel({ driver: recording }).ready();
+    await createTunnel({ driver: recording, setup: { dnsTimeoutMs: 5_000 } }).ready();
+    expect(seen).toEqual([{ dnsTimeoutMs: DNS_TIMEOUT_MS }, { dnsTimeoutMs: 5_000 }]);
+    expect(DNS_TIMEOUT_MS).toBeGreaterThan(8_000);
+  });
+
   it("clears the memoized promise on failure, so the next attempt is a real one", async () => {
     let attempt = 0;
     const driver = fakeDriver({

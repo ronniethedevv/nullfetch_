@@ -116,6 +116,21 @@ describe("the report", () => {
     expect(report.pass).toBe(false);
   });
 
+  it("leaves a call that got no answer out of the median, and still counts it", () => {
+    const report = buildRoutingReport({
+      routed: [
+        { destination: "gate.example.com:443", route: "nym", ms: 24_000, ok: false },
+        { destination: "gate.example.com:443", route: "nym", ms: 700, ok: true },
+      ],
+      sourceAddress: PASSING_SOURCE,
+      bypass: PASSING_BYPASS,
+      now: NOW,
+    });
+
+    expect(report.flows[0]).toEqual({ destination: "gate.example.com:443", route: "nym", calls: 2, medianMs: 700 });
+    expect(report.latency.routedMedianMs).toBe(700);
+  });
+
   it("groups flows by destination with a median", () => {
     const report = buildRoutingReport({
       routed: [

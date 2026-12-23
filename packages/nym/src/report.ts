@@ -122,17 +122,17 @@ export interface BuildReportOptions {
  * comparisons and truncated networks.
  */
 export function buildRoutingReport(options: BuildReportOptions): RoutingReport {
-  const byDestination = new Map<string, number[]>();
+  const byDestination = new Map<string, RoutedFlow[]>();
   for (const flow of options.routed) {
     const list = byDestination.get(flow.destination) ?? [];
-    list.push(flow.ms);
+    list.push(flow);
     byDestination.set(flow.destination, list);
   }
 
   const flows: OutboundFlow[] = [];
-  for (const [destination, times] of byDestination) {
-    const flow: OutboundFlow = { destination, route: "nym", calls: times.length };
-    const median = medianOf(times);
+  for (const [destination, calls] of byDestination) {
+    const flow: OutboundFlow = { destination, route: "nym", calls: calls.length };
+    const median = medianOf(answered(calls));
     if (median !== undefined) flow.medianMs = median;
     flows.push(flow);
   }
@@ -149,7 +149,7 @@ export function buildRoutingReport(options: BuildReportOptions): RoutingReport {
 
   const latency: LatencySummary = {};
   if (options.tunnelSetupMs !== undefined) latency.tunnelSetupMs = options.tunnelSetupMs;
-  const routedMedian = medianOf(options.routed.map((flow) => flow.ms));
+  const routedMedian = medianOf(answered(options.routed));
   if (routedMedian !== undefined) latency.routedMedianMs = routedMedian;
   // The declared direct flows are what a run has to compare routed latency against: there is no
   // other direct traffic to measure, because a direct call to a routed host is the one thing this
@@ -220,6 +220,11 @@ function describe(connection: DirectConnection): string {
   const host = connection.host ?? "(no DNS lookup: connected straight to an address)";
   const port = connection.port === undefined ? "" : `:${connection.port}`;
   return `${host}${port} ${connection.address ?? ""}`.trim();
+}
+
+/** How long the answers took. A call that got none took as long as someone was willing to wait. */
+function answered(flows: readonly RoutedFlow[]): number[] {
+  return flows.filter((flow) => flow.ok).map((flow) => flow.ms);
 }
 
 function medianOf(values: readonly number[]): number | undefined {

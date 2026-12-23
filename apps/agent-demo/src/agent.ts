@@ -8,6 +8,7 @@ import {
   createBypassDetector,
   createNymFetch,
   createTunnel,
+  openRoute,
 } from "@nullfetch/nym";
 import type { BypassDetector, MixDriver, RoutedFlow, RoutingReport, SourceCheck } from "@nullfetch/nym";
 import type { AgentOptions } from "./options.ts";
@@ -74,6 +75,12 @@ export async function runAgent(run: RunOptions): Promise<AgentResult> {
     detector?.enterAppPhase();
 
     const fetchFn = tunnel === undefined ? direct : createNymFetch(tunnel, { onFlow: (flow) => flows.push(flow) });
+
+    if (tunnel !== undefined) {
+      const started = Date.now();
+      await openRoute(fetchFn, options.gate);
+      log(`reached the seller through the mixnet in ${Date.now() - started}ms`);
+    }
 
     const client = createNullFetchClient({
       session: options.session,

@@ -43,7 +43,11 @@ async function main(): Promise<number> {
   return result.ok ? 0 : 1;
 }
 
-process.exitCode = await main().catch((error: unknown) => {
+const code = await main().catch((error: unknown) => {
   process.stderr.write(`${error instanceof Error ? error.message : "the agent failed"}\n`);
   return 1;
 });
+
+// Exit rather than fall off the end: the mixnet client keeps the process alive after its tunnel is shut down, and
+// by this line the report is written.
+process.exit(code);
