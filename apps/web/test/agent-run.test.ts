@@ -94,6 +94,7 @@ describe("sending a test call", () => {
 
     expect(result.ok).toBe(false);
     expect(result.message).toMatch(/was not sent and nothing was charged/);
+    expect(result.unreached).toBe(true);
     expect(urls.some((url) => url.endsWith("/rpc"))).toBe(false);
   });
 
@@ -113,6 +114,7 @@ describe("sending a test call", () => {
     });
 
     expect(paid).toBe(1);
+    expect(result.unreached).toBeUndefined();
     expect(result.message).toMatch(/may still have received it and charged/);
   });
 

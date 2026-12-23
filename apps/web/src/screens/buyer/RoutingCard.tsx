@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { SlowLink } from "../../components/SlowLink.tsx";
 import { routingStore } from "../../config/routing.ts";
 import { useRouting } from "../../hooks/useRouting.ts";
 import type { RoutingSnapshot } from "../../lib/routing.ts";
@@ -23,6 +25,7 @@ function StatusPill({ state }: { state: RoutingSnapshot["state"] }) {
 export function RoutingCard() {
   const routing = useRouting();
   const on = routing.state !== "off";
+  const [slowLink, setSlowLink] = useState(false);
 
   return (
     <section className="card w6 fill">
@@ -37,7 +40,7 @@ export function RoutingCard() {
           role="switch"
           checked={on}
           disabled={!routingStore.routable}
-          onChange={() => (on ? routingStore.disable() : routingStore.enable())}
+          onChange={() => (on ? routingStore.disable() : routingStore.enable(slowLink))}
         />
         <span>Send this app's chain reads through the Nym mixnet</span>
       </label>
@@ -47,6 +50,13 @@ export function RoutingCard() {
         several seconds. Transactions you approve in your wallet use the wallet's own connection, and so do Zama's
         relayer calls, so neither is routed. <a href="#/privacy">Who can see what</a> lists both.
       </p>
+
+      {routingStore.routable ? (
+        <SlowLink checked={slowLink} disabled={routing.tunnelMade} onChange={setSlowLink} />
+      ) : null}
+      {routing.tunnelMade ? (
+        <p className="dim small">To change that, reload the page and set it before you turn private routing on.</p>
+      ) : null}
 
       {!routingStore.routable ? (
         <p className="dim small">

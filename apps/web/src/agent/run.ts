@@ -14,7 +14,8 @@ import { destinationOf } from "../../../../packages/nym/src/routable.ts";
 import { openRoute } from "../../../../packages/nym/src/route.ts";
 import type { DirectConnection } from "../../../../packages/nym/src/detect.ts";
 import type { RoutedFlow } from "../../../../packages/nym/src/fetch.ts";
-import type { RoutingReport } from "../../../../packages/nym/src/report.ts";
+import { isNymError } from "../../../../packages/nym/src/errors.ts";
+import type { CoverTraffic, RoutingReport } from "../../../../packages/nym/src/report.ts";
 import type { SourceCheck } from "../../../../packages/nym/src/source-check.ts";
 import type { Address } from "viem";
 
@@ -37,6 +38,8 @@ export interface CallResult {
   /** The gate's own code, when it refused. */
   code?: string;
   message?: string;
+  /** The tunnel was up and no answer came through it, so nothing was signed or paid for. */
+  unreached?: true;
 }
 
 export interface CallOptions {
@@ -99,7 +102,9 @@ export async function sendTestCall(options: CallOptions): Promise<CallResult> {
     if (typeof result === "string" && /^0x[0-9a-fA-F]+$/.test(result)) call.blockNumber = BigInt(result);
     return call;
   } catch (error) {
-    return { ok: false, ms: now() - started, message: callFailure(error, options.route) };
+    const failed: CallResult = { ok: false, ms: now() - started, message: callFailure(error, options.route) };
+    if (isNymError(error, "seller_not_reached")) failed.unreached = true;
+    return failed;
   }
 }
 
@@ -434,6 +439,7 @@ export function buildPageReport(options: {
   echoService?: string;
   /** True when the comparison fetched Nym's exit set, which is a direct request of its own. */
   exitSetFetched?: boolean;
+  coverTraffic?: CoverTraffic;
   now?: () => Date;
 }): RoutingReport {
   // No `reason` key at all, which is what marks a connection as a bypass. Under
@@ -471,6 +477,7 @@ export function buildPageReport(options: {
   }
 
   return buildRoutingReport({
+    ...(options.coverTraffic === undefined ? {} : { coverTraffic: options.coverTraffic }),
     routed: options.flows,
     declaredDirect,
     sourceAddress: options.source,

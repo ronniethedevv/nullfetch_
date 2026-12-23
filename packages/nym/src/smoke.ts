@@ -21,6 +21,7 @@ import type { SetupOptions } from "./tunnel.ts";
 
 /** How many timed calls each leg makes, so the medians mean something without being slow. */
 const SAMPLES = 3;
+const COVER_TRAFFIC = process.env.NYM_DISABLE_COVER_TRAFFIC === "true" ? "off" : "full";
 
 async function main(): Promise<number> {
   const reportPath = process.env.NYM_REPORT_PATH ?? "routing-report.json";
@@ -56,6 +57,7 @@ async function main(): Promise<number> {
       // A tunnel that will not come up is the common failure here, and the run still owes the
       // workflow an artifact: "it did not come up" is a result, and silence is not.
       const failed = buildRoutingReport({
+        coverTraffic: COVER_TRAFFIC,
         routed: [],
         sourceAddress: {
           routedSourceDiffersFromDirect: false,
@@ -88,6 +90,7 @@ async function main(): Promise<number> {
 
     const setupMs = tunnel.setupMs();
     const report = buildRoutingReport({
+      coverTraffic: COVER_TRAFFIC,
       routed: flows,
       declaredDirect: [
         ...declaredDirect.map((flow) => ({ destination: `${flow.host}:443`, reason: flow.reason })),

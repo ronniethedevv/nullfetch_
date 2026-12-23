@@ -4,7 +4,7 @@ import { NymError, isNymError } from "../../../../packages/nym/src/errors.ts";
 import { createNymFetch } from "../../../../packages/nym/src/fetch.ts";
 import { installLeakGuard } from "../../../../packages/nym/src/guard.ts";
 import { isRoutable } from "../../../../packages/nym/src/routable.ts";
-import { createTunnel as createRealTunnel } from "../../../../packages/nym/src/tunnel.ts";
+import { SLOW_LINK, createTunnel as createRealTunnel } from "../../../../packages/nym/src/tunnel.ts";
 import type { LeakGuard, LeakGuardTarget } from "../../../../packages/nym/src/guard.ts";
 import type { Tunnel } from "../../../../packages/nym/src/tunnel.ts";
 
@@ -41,13 +41,15 @@ export interface RoutingSnapshot {
    * while something slips past is the one failure this feature cannot have.
    */
   readonly refused: readonly string[];
+  /** The page has its one tunnel, so how it was set up can no longer change without a reload. */
+  readonly tunnelMade: boolean;
 }
 
 export interface RoutingStoreOptions {
   /** The endpoint whose reads are routed. Its host is the only one the guard protects. */
   rpcUrl: string;
   /** Replaced in tests, where there is no mixnet. */
-  createTunnel?: () => Tunnel;
+  createTunnel?: (slowLink: boolean) => Tunnel;
   /** Where the guard is installed. `window` in a page, a fake in tests. */
   guardTarget?: LeakGuardTarget;
   /** The fetch used while the switch is off. */
@@ -65,7 +67,8 @@ export interface RoutingStore {
   readonly host: string;
   subscribe(listener: () => void): () => void;
   snapshot(): RoutingSnapshot;
-  enable(): void;
+  /** `slowLink` counts only when this builds the page's tunnel, which is the first time. */
+  enable(slowLink?: boolean): void;
   retry(): void;
   disable(): void;
   /** Re-reads the guard's refusal list, which the guard itself does not announce. */
@@ -77,7 +80,7 @@ export interface RoutingStore {
 export function createRoutingStore(options: RoutingStoreOptions): RoutingStore {
   const routable = isRoutable(options.rpcUrl);
   const host = hostOf(options.rpcUrl);
-  const makeTunnel = options.createTunnel ?? (() => createRealTunnel());
+  const makeTunnel = options.createTunnel ?? ((slowLink) => createRealTunnel(slowLink ? { setup: SLOW_LINK } : {}));
   const direct = options.directFetch ?? ((input, init) => globalThis.fetch(input, init));
 
   const listeners = new Set<() => void>();
@@ -86,7 +89,7 @@ export function createRoutingStore(options: RoutingStoreOptions): RoutingStore {
   let setupMs: number | undefined;
   let refused: readonly string[] = [];
   let times: number[] = [];
-  let snapshot: RoutingSnapshot = { state: "off", routedReads: 0, refused: [] };
+  let snapshot: RoutingSnapshot = { state: "off", routedReads: 0, refused: [], tunnelMade: false };
   let tunnel: Tunnel | undefined;
   let guard: LeakGuard | undefined;
   let routed: typeof globalThis.fetch | undefined;
@@ -105,7 +108,8 @@ export function createRoutingStore(options: RoutingStoreOptions): RoutingStore {
       reason?: string;
       setupMs?: number;
       medianMs?: number;
-    } = { state, routedReads: times.length, refused };
+      tunnelMade: boolean;
+    } = { state, routedReads: times.length, refused, tunnelMade: tunnel !== undefined };
     if (reason !== undefined) next.reason = reason;
     if (setupMs !== undefined) next.setupMs = setupMs;
     const middle = median(times);
@@ -143,7 +147,7 @@ export function createRoutingStore(options: RoutingStoreOptions): RoutingStore {
     },
     snapshot: () => snapshot,
 
-    enable() {
+    enable(slowLink = false) {
       if (state !== "off") return;
       if (!routable) {
         state = "failed";
@@ -164,7 +168,7 @@ export function createRoutingStore(options: RoutingStoreOptions): RoutingStore {
       // its wasm unusable until the page reloads, so building a new one per switch-on would work
       // once and fail every time after. Reusing it also makes a second switch-on instant, because
       // the setup promise inside it has already resolved.
-      tunnel ??= makeTunnel();
+      tunnel ??= makeTunnel(slowLink);
       routed = createNymFetch(tunnel, {
         onFlow: (flow) => {
           if (flow.ok) times.push(flow.ms);

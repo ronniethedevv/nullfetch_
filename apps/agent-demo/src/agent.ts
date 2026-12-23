@@ -146,6 +146,7 @@ export async function runAgent(run: RunOptions): Promise<AgentResult> {
       const setupMs = tunnel.setupMs();
       result.report = buildRoutingReport({
         routed: flows,
+        coverTraffic: "full",
         declaredDirect: declaredDirect().map((flow) => ({ destination: `${flow.host}:443`, reason: flow.reason })),
         sourceAddress: source,
         bypass: detector.check(),

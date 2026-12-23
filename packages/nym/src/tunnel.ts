@@ -1,4 +1,5 @@
 import { NymError } from "./errors.ts";
+import { dropOldIdentities, newClientId } from "./identity.ts";
 
 /** Nym's tunnel states, as `@nymproject/mix-tunnel` reports them. */
 export type TunnelStateName = "connecting" | "ready" | "shutting_down" | "shutdown" | "failed";
@@ -6,10 +7,12 @@ export type TunnelStateName = "connecting" | "ready" | "shutting_down" | "shutdo
 export interface SetupOptions {
   preferredGateway?: string;
   preferredIpr?: string;
+  /** The name the client's identity is kept under. A new one for every connection unless set. */
+  clientId?: string;
   connectTimeoutMs?: number;
   /** How long each of the three DNS servers gets to answer. Defaults to `DNS_TIMEOUT_MS`. */
   dnsTimeoutMs?: number;
-  /** Cover traffic and Poisson timing are on by default and should stay on. */
+  /** Cover traffic and Poisson timing are on by default and should stay on. See `SLOW_LINK` for the exception. */
   disableCoverTraffic?: boolean;
   disablePoissonTraffic?: boolean;
   debug?: boolean;
@@ -63,6 +66,15 @@ export const ROUTED_TIMEOUT_MS = 60_000;
  * all three run out, and the first request to a host fails after 24 seconds without having left for it.
  */
 export const DNS_TIMEOUT_MS = 20_000;
+/**
+ * Setup for a connection that cannot carry the filler, chosen by a person and never by this code.
+ *
+ * With everything on, the client sends a packet at a steady rate whether or not there is anything to say, about a
+ * megabit a second of upload. That hides from someone watching the line when a real request goes out. On a link with
+ * less than that to give, the packets queue up and real requests wait behind them until they time out. This stops the
+ * steady stream and keeps the slower one of cover messages. What the seller and the exit see is unchanged.
+ */
+export const SLOW_LINK: SetupOptions = { disablePoissonTraffic: true };
 /** How long tunnel setup is given before it is called a failure. */
 export const SETUP_TIMEOUT_MS = 60_000;
 
@@ -117,7 +129,9 @@ export function createTunnel(options: TunnelOptions = {}): Tunnel {
     });
 
     try {
-      await Promise.race([mix.setupMixTunnel({ dnsTimeoutMs: DNS_TIMEOUT_MS, ...options.setup }), deadline]);
+      await dropOldIdentities(globalThis.indexedDB);
+      const setupOptions = { dnsTimeoutMs: DNS_TIMEOUT_MS, clientId: newClientId(), ...options.setup };
+      await Promise.race([mix.setupMixTunnel(setupOptions), deadline]);
       state = "ready";
       setupMs = now() - started;
     } catch (error) {

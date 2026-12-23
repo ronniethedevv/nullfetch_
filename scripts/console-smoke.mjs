@@ -43,6 +43,7 @@ async function visit() {
   try {
     await page.goto(pageUrl, { waitUntil: "load", timeout: 120_000 });
     await page.locator("input[type=password]").fill(`999999999:0x${randomBytes(32).toString("hex")}`);
+    if (process.env.SLOW_LINK === "true") await page.getByLabel("My connection is slow").check();
     await page
       .getByRole("button", { name: /connect/i })
       .first()

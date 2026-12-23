@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { isNymError } from "../src/errors.ts";
-import { DNS_TIMEOUT_MS, createTunnel } from "../src/tunnel.ts";
-import type { MixDriver } from "../src/tunnel.ts";
+import { DNS_TIMEOUT_MS, SLOW_LINK, createTunnel } from "../src/tunnel.ts";
+import type { MixDriver, SetupOptions } from "../src/tunnel.ts";
 
 function fakeDriver(overrides: Partial<MixDriver> = {}): MixDriver & { setups: number } {
   const driver = {
@@ -40,8 +40,29 @@ describe("the tunnel", () => {
     const recording = fakeDriver({ setupMixTunnel: async (options) => void seen.push(options) });
     await createTunnel({ driver: recording }).ready();
     await createTunnel({ driver: recording, setup: { dnsTimeoutMs: 5_000 } }).ready();
-    expect(seen).toEqual([{ dnsTimeoutMs: DNS_TIMEOUT_MS }, { dnsTimeoutMs: 5_000 }]);
+    expect(seen).toMatchObject([{ dnsTimeoutMs: DNS_TIMEOUT_MS }, { dnsTimeoutMs: 5_000 }]);
     expect(DNS_TIMEOUT_MS).toBeGreaterThan(8_000);
+  });
+
+  // The library keeps its identity and its gateway under one fixed name unless told otherwise.
+  it("gives every connection an identity of its own", async () => {
+    const ids: unknown[] = [];
+    const recording = fakeDriver({ setupMixTunnel: async (options) => void ids.push(options?.clientId) });
+    await createTunnel({ driver: recording }).ready();
+    await createTunnel({ driver: recording }).ready();
+    expect(ids[0]).toMatch(/^nullfetch-/);
+    expect(ids[1]).not.toBe(ids[0]);
+  });
+
+  it("sends all of the cover traffic unless a caller asks for less, and then keeps the slower part", async () => {
+    const seen: Array<SetupOptions | undefined> = [];
+    const recording = fakeDriver({ setupMixTunnel: async (options) => void seen.push(options) });
+    await createTunnel({ driver: recording }).ready();
+    await createTunnel({ driver: recording, setup: SLOW_LINK }).ready();
+    expect(seen[0]?.disablePoissonTraffic).toBeUndefined();
+    expect(seen[0]?.disableCoverTraffic).toBeUndefined();
+    expect(seen[1]?.disablePoissonTraffic).toBe(true);
+    expect(seen[1]?.disableCoverTraffic).toBeUndefined();
   });
 
   it("clears the memoized promise on failure, so the next attempt is a real one", async () => {

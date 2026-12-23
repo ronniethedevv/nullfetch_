@@ -160,6 +160,27 @@ describe("the routing store", () => {
     expect(routing.snapshot().state).toBe("ready");
   });
 
+  it("builds the page's tunnel for a slow link only when asked, and says when it can no longer change", async () => {
+    const asked: boolean[] = [];
+    const routing = createRoutingStore({
+      rpcUrl: RPC,
+      createTunnel: (slowLink) => {
+        asked.push(slowLink);
+        return tunnel.tunnel;
+      },
+      guardTarget: target,
+      directFetch: direct as unknown as typeof globalThis.fetch,
+    });
+    expect(routing.snapshot().tunnelMade).toBe(false);
+    routing.enable(true);
+    expect(routing.snapshot().tunnelMade).toBe(true);
+    routing.disable();
+    expect(routing.snapshot().tunnelMade).toBe(true);
+    routing.enable();
+    expect(asked).toEqual([true]);
+    routing.disable();
+  });
+
   it("counts routed reads and reports the median", async () => {
     const routing = store();
     routing.enable();
@@ -199,7 +220,7 @@ describe("the routing store", () => {
 
     routing.disable();
     expect(target.fetch).toBe(target.original);
-    expect(routing.snapshot()).toEqual({ state: "off", routedReads: 0, refused: [] });
+    expect(routing.snapshot()).toEqual({ state: "off", routedReads: 0, refused: [], tunnelMade: true });
 
     await routing.fetch(RPC);
     expect(direct).toHaveBeenCalledTimes(1);

@@ -22,13 +22,18 @@ on:
         required: false
         type: string
       page_url:
-        description: "Drive this agent console page in Chrome instead of running the report (optional)"
+        description: "Drive this agent console page in Chrome instead of running the report. 'local' builds this branch's (optional)"
         required: false
         type: string
       upload_kbit:
         description: "With page_url: narrow the runner's upload to this many kilobits a second (optional)"
         required: false
         type: string
+      slow_link:
+        description: "With page_url: tick 'My connection is slow' first"
+        required: false
+        default: false
+        type: boolean
       setup_options:
         description: "With page_url: extra tunnel options as JSON, to compare settings (optional)"
         required: false
@@ -49,6 +54,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
+      - name: Build and serve this branch's page
+        if: inputs.page_url == 'local'
+        run: |
+          npm ci
+          npm run build --workspace apps/web
+          (cd apps/web && nohup npx vite preview --port 4173 --strictPort > /tmp/preview.log 2>&1 &)
       - run: npm install --no-save --prefix "$RUNNER_TEMP/pw" playwright-core@1.56.1
       - name: Narrow the runner's upload
         if: inputs.upload_kbit != ''
@@ -59,7 +70,8 @@ jobs:
           sudo tc qdisc add dev "$(ip route show default | awk '{print $5; exit}')" root netem rate "${RATE}kbit" limit 100000
       - name: A signed call from the page reaches the gate and its answer comes back
         env:
-          PAGE_URL: ${{ inputs.page_url }}
+          PAGE_URL: ${{ inputs.page_url == 'local' && 'http://localhost:4173/agent.html' || inputs.page_url }}
+          SLOW_LINK: ${{ inputs.slow_link }}
           SETUP_OPTIONS: ${{ inputs.setup_options }}
           VISITS: ${{ inputs.visits }}
           CHROME_CHANNEL: chrome

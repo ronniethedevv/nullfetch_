@@ -102,8 +102,12 @@ export interface RoutingReport {
   flows: OutboundFlow[];
   sourceAddress: SourceCheck;
   bypass: BypassCheck;
+  /** "reduced" when the client's steady stream of filler was stopped, "off" when all of it was. */
+  coverTraffic?: CoverTraffic;
   latency: LatencySummary;
 }
+
+export type CoverTraffic = "full" | "reduced" | "off";
 
 export interface BuildReportOptions {
   routed: readonly RoutedFlow[];
@@ -111,6 +115,7 @@ export interface BuildReportOptions {
   declaredDirect?: readonly { destination: string; reason: string; calls?: number; medianMs?: number }[];
   sourceAddress: SourceCheck;
   bypass: BypassCheck;
+  coverTraffic?: CoverTraffic;
   tunnelSetupMs?: number;
   now?: () => Date;
 }
@@ -179,6 +184,7 @@ export function buildRoutingReport(options: BuildReportOptions): RoutingReport {
     flows,
     sourceAddress: options.sourceAddress,
     bypass: options.bypass,
+    ...(options.coverTraffic === undefined ? {} : { coverTraffic: options.coverTraffic }),
     latency,
   };
 }
@@ -203,6 +209,10 @@ export function formatRoutingReport(report: RoutingReport): string {
   lines.push(`Bypass check  ${report.bypass.pass ? "PASS" : "FAIL"}`);
   lines.push(`  direct connections: ${report.bypass.counts.setup} in setup, ${report.bypass.counts.app} in the app`);
   for (const bypass of report.bypass.bypasses) lines.push(`  BYPASS ${describe(bypass)}`);
+  if (report.coverTraffic !== undefined) {
+    lines.push("");
+    lines.push(`Cover traffic  ${report.coverTraffic}`);
+  }
   if (report.latency.tunnelSetupMs !== undefined) {
     lines.push("");
     lines.push(`Tunnel setup  ${report.latency.tunnelSetupMs}ms`);

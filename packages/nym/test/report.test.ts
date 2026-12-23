@@ -116,6 +116,14 @@ describe("the report", () => {
     expect(report.pass).toBe(false);
   });
 
+  it("says when the run sent less cover traffic", () => {
+    const base = { routed: [], sourceAddress: PASSING_SOURCE, bypass: PASSING_BYPASS, now: NOW };
+    const reduced = buildRoutingReport({ ...base, coverTraffic: "reduced" });
+    expect(reduced.coverTraffic).toBe("reduced");
+    expect(formatRoutingReport(reduced)).toMatch(/Cover traffic {2}reduced/);
+    expect("coverTraffic" in buildRoutingReport(base)).toBe(false);
+  });
+
   it("leaves a call that got no answer out of the median, and still counts it", () => {
     const report = buildRoutingReport({
       routed: [

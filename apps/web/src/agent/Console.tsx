@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Header } from "../components/Header.tsx";
+import { SlowLink } from "../components/SlowLink.tsx";
 import { CopyButton } from "../components/Value.tsx";
 import { readDeployment } from "../lib/deployment.ts";
 import { appLinks } from "../lib/nav.ts";
@@ -7,7 +8,7 @@ import { appLinks } from "../lib/nav.ts";
 // detector, which pulls `node:diagnostics_channel` into the bundle.
 import { createNymFetch } from "../../../../packages/nym/src/fetch.ts";
 import { installLeakGuard } from "../../../../packages/nym/src/guard.ts";
-import { SETUP_TIMEOUT_MS, createTunnel } from "../../../../packages/nym/src/tunnel.ts";
+import { SETUP_TIMEOUT_MS, SLOW_LINK, createTunnel } from "../../../../packages/nym/src/tunnel.ts";
 import type { LeakGuard } from "../../../../packages/nym/src/guard.ts";
 import type { RoutedFlow } from "../../../../packages/nym/src/fetch.ts";
 import type { RoutingReport } from "../../../../packages/nym/src/report.ts";
@@ -61,6 +62,8 @@ export function Console(): React.ReactElement {
   const [phase, setPhase] = useState<TunnelPhase>("idle");
   const [tunnelError, setTunnelError] = useState<string | undefined>(undefined);
   const [setupMs, setSetupMs] = useState<number | undefined>(undefined);
+  // Asked before connecting and fixed after: the client takes its settings once per tunnel.
+  const [slowLink, setSlowLink] = useState(false);
   const [remainingMs, setRemainingMs] = useState<number>(SETUP_TIMEOUT_MS);
 
   const [flows, setFlows] = useState<RoutedFlow[]>([]);
@@ -112,7 +115,7 @@ export function Console(): React.ReactElement {
     setRemainingMs(SETUP_TIMEOUT_MS);
     // A fresh tunnel each attempt. The old one memoized its own setup, and a retry has to be a
     // real attempt rather than the first failure handed back again.
-    const tunnel = createTunnel();
+    const tunnel = createTunnel(slowLink ? { setup: SLOW_LINK } : {});
     tunnelRef.current = tunnel;
     try {
       await tunnel.ready();
@@ -122,7 +125,7 @@ export function Console(): React.ReactElement {
       setPhase("failed");
       setTunnelError(error instanceof Error ? error.message : "The tunnel did not come up.");
     }
-  }, []);
+  }, [slowLink]);
 
   useEffect(() => {
     return () => {
@@ -236,6 +239,7 @@ export function Console(): React.ReactElement {
         flows,
         refusals,
         source,
+        coverTraffic: slowLink ? "reduced" : "full",
         ...(setupMs === undefined ? {} : { tunnelSetupMs: setupMs }),
         ...(comparison?.directMs === undefined ? {} : { directEchoMs: comparison.directMs }),
         ...(comparison?.check.service === undefined ? {} : { echoService: comparison.check.service }),
@@ -244,7 +248,7 @@ export function Console(): React.ReactElement {
         ...(comparison?.check.routedSource === undefined ? {} : { exitSetFetched: true }),
       }),
     );
-  }, [comparison, flows, refusals, setupMs]);
+  }, [comparison, flows, refusals, setupMs, slowLink]);
 
   /*
    * Deliberately not gated on `phase`, which is where "Compare the two" differs.
@@ -279,9 +283,10 @@ export function Console(): React.ReactElement {
             it signs one request, sends it through the Nym mixnet, and then asks the seller what address it saw.
           </p>
           <p className="dim small">
-            Nothing on this page is stored. The session string stays in this tab's memory and is gone when you close it.
-            The page's own security policy names no host for the seller, so a request to it is refused rather than sent,
-            and the only way this page reaches the seller is through the mixnet.
+            The session string stays in this tab's memory and is gone when you close it. Nym's client keeps a throwaway
+            key in this browser for the connection. Every connection makes a new one, and old ones are cleared. The
+            page's own security policy names no host for the seller, so a request to it is refused rather than sent, and
+            the only way this page reaches the seller is through the mixnet.
           </p>
         </header>
 
@@ -290,6 +295,8 @@ export function Console(): React.ReactElement {
           error={tunnelError}
           setupMs={setupMs}
           remainingMs={remainingMs}
+          slowLink={slowLink}
+          onSlowLink={setSlowLink}
           onConnect={() => void connect()}
         />
 
@@ -370,7 +377,7 @@ export function Console(): React.ReactElement {
               This build has no vault address for chain {CHAIN_ID}, so nothing can be signed.
             </p>
           ) : null}
-          <CallCard result={call} stage={stage} />
+          <CallCard result={call} stage={stage} slowLink={slowLink} />
         </div>
 
         <div className="card w5 fill">
@@ -428,9 +435,11 @@ function TunnelCard(props: {
   error: string | undefined;
   setupMs: number | undefined;
   remainingMs: number;
+  slowLink: boolean;
+  onSlowLink: (slow: boolean) => void;
   onConnect: () => void;
 }): React.ReactElement {
-  const { phase, error, setupMs, remainingMs, onConnect } = props;
+  const { phase, error, setupMs, remainingMs, slowLink, onSlowLink, onConnect } = props;
   return (
     <div className="card w5">
       <div className="spread">
@@ -443,6 +452,7 @@ function TunnelCard(props: {
             Connecting downloads Nym's client as WebAssembly, around 28 MB, and then builds a route through the mixnet.
             The first connection takes several seconds.
           </p>
+          <SlowLink checked={slowLink} disabled={false} onChange={onSlowLink} />
           <div className="row">
             <button type="button" onClick={onConnect}>
               Connect to the mixnet
@@ -459,6 +469,7 @@ function TunnelCard(props: {
         <p className="notice ok">
           The tunnel is up{setupMs === undefined ? "" : `, after ${(setupMs / 1000).toFixed(1)}s`}. Routed calls leave
           through it, and nothing falls back to a direct connection.
+          {slowLink ? " It is sending less filler, because you said your connection is slow." : ""}
         </p>
       ) : null}
       {phase === "failed" ? (
@@ -467,6 +478,7 @@ function TunnelCard(props: {
               @nullfetch/nym already ends with it, so appending it here read "Nothing was sent.
               Nothing was sent." for the one case a reader most needs to trust. */}
           <p className="notice err">{error ?? "The tunnel did not come up. Nothing was sent."}</p>
+          <SlowLink checked={slowLink} disabled={false} onChange={onSlowLink} />
           <div className="row">
             <button type="button" onClick={onConnect}>
               Try again
@@ -481,9 +493,11 @@ function TunnelCard(props: {
 function CallCard({
   result,
   stage,
+  slowLink,
 }: {
   result: CallResult | undefined;
   stage: CallStage | undefined;
+  slowLink: boolean;
 }): React.ReactElement | null {
   if (stage === "finding") {
     return (
@@ -504,10 +518,18 @@ function CallCard({
     );
   }
   return (
-    <p className="notice err">
-      {result.message ?? "The call failed."}
-      {result.code === undefined ? "" : ` (${result.code})`}
-    </p>
+    <>
+      <p className="notice err">
+        {result.message ?? "The call failed."}
+        {result.code === undefined ? "" : ` (${result.code})`}
+      </p>
+      {result.unreached === true && !slowLink ? (
+        <p>
+          If it keeps happening, your upload may be too slow for the filler Nym's client sends. Reload this page, tick
+          "My connection is slow" and connect again.
+        </p>
+      ) : null}
+    </>
   );
 }
 
