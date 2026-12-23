@@ -150,11 +150,19 @@ nothing retries a paid call by itself.
 
 ### What a Routing Report proves
 
-A run can produce a report listing routed flows, any direct connection observed, and a comparison
+A run produces a report listing routed flows, any direct connection observed, and a comparison
 between the address an echo service saw directly and the address the seller reported seeing. A PASS
 means no direct connection of the observed class was seen during that run. It does not mean nothing
 could have reached a routed host. The detector watches a specific set of outbound paths, and a path
 it does not watch would not appear.
+
+[docs/routing-report.json](routing-report.json) is a real one, from the `nym-smoke` workflow on
+2026-12-23. Read it for what it says rather than for the PASS: the two addresses differed, the
+routed one was a published Nym node, and no undeclared direct connection was made. It does not say
+the node was an advertised exit gateway, because it was not, and the report distinguishes the two
+rather than reporting a bare yes. It says nothing about mixing, nothing about an observer watching
+both ends, and nothing about any run but that one. In Node it is also self-attestation: the same
+codebase audits itself.
 
 In the browser, a leak guard wraps `fetch` and `XMLHttpRequest` and refuses a direct request to a
 routed host rather than sending it. It does not see `WebSocket`, `sendBeacon` or `EventSource`, so

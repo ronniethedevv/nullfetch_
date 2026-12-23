@@ -105,9 +105,16 @@ checks.
 
 **A positive check.** Fetch an echo service directly and through the mixnet. If the two legs report
 different addresses, the routed request did not leave from this machine's own address. Then look the
-routed address up in Nym's published set of active exit gateways. That turns "the two differ" into
-"the destination saw a Nym exit". The exit set endpoint is marked unstable by Nym, so a lookup that
-fails reads as `unknown` rather than as a failed check.
+routed address up in Nym's published lists. That turns "the two differ" into a statement about
+where it came out.
+
+The lookup reports which list held it, not a yes or no, because two of the answers are different
+facts. An address in the set of active exit gateways is the strongest finding. An address that is a
+published Nym node but not in that subset still shows a Nym node relayed the call, and in practice
+this is the common answer: of the three runs recorded below, two came out of nodes Nym was not
+advertising as exit gateways at the time. Only an address in neither list fails a run, and only
+once both lists were read, since these endpoints are marked unstable by Nym and a list that will
+not load reads as `unknown` rather than as a failure.
 
 **A negative check.** Watch for direct connections for the whole run and record every one. The rule
 is deny by default rather than matching on a hostname, because matching a name would miss a
@@ -143,7 +150,7 @@ placeholders, not a live run: see the gap at the end of this document.
   "sourceAddress": {
     "service": "https://api.ipify.org",
     "routedSourceDiffersFromDirect": true,
-    "routedSourceIsKnownNymExit": true,
+    "routedSourceRole": "active-exit-gateway",
     "directSource": "203.0.113.x",
     "routedSource": "198.51.100.x"
   },
@@ -166,16 +173,19 @@ phone would otherwise carry that person's home or mobile address, and the report
 workflow artifact. Recording one would also contradict this project's own rule never to log a
 caller's address.
 
-So the fields are a boolean for whether the two legs differed, `true`, `false` or `unknown` for
-whether the routed address is a known exit, and at most a truncated form of each address. The
-seller's own answer gets the same treatment.
+So the fields are a boolean for whether the two legs differed, one of `active-exit-gateway`,
+`published-node`, `not-published` or `unknown` for where Nym's lists place the routed address, and
+at most a truncated form of each address. The seller's own answer gets the same treatment.
 
 ### What a passing report does not prove
 
 It proves that an intermediary relayed the traffic, that the address the destination saw belongs to
-Nym's published set of active exit gateways, and that no direct connection of the observed class was
-made during that run. Where the exit set could not be read, the middle one of those is not proven,
-and both the report's own `about` text and the console's verdict say so rather than claiming it.
+one of Nym's published lists, and that no direct connection of the observed class was made during
+that run. Which list is part of the finding, not a detail: a run whose address was a published node
+rather than an advertised exit gateway proves a Nym node carried the traffic and nothing about that
+node's advertised role. Where a list could not be read, the middle claim is not proven at all. The
+report's own `about` text carries a different sentence for each of the four cases, and the
+console's verdict follows it, so neither can state more than the run established.
 
 It proves nothing about mixing. Nothing about timing correlation by an observer watching both ends.
 Nothing about any run but its own. And in Node it is self-attestation: the same codebase audits
@@ -198,18 +208,44 @@ does check is that the routed path is the only path: unit tests assert that ever
 goes through the injected fetch, and that a rejecting mixnet fetch surfaces an error rather than
 falling back to the global one.
 
-## The gap
+## The live runs
 
-There is no live Routing Report in this repository yet, and no latency measured against a real
-mixnet. Every figure in this document is Nym's own published figure, and the report above is a
-schema with placeholder values.
+[docs/routing-report.json](routing-report.json) is a real report from a real mixnet, not the schema
+above. It came from the `nym-smoke` workflow on a GitHub Actions runner on 2026-12-23, and these
+are measurements rather than Nym's published figures.
 
-The reason is specific rather than general: in the cloud environment this was built in, the tunnel
-reaches an entry gateway and opens its websocket but never becomes ready, across four different
-option sets. The routed code paths are tested against fakes and against real failures, and the
-fail-closed behaviour has been checked in a browser by counting requests at the network layer: with
+| run | tunnel setup | routed median | direct median | where the address was                 | what the run recorded |
+| --- | ------------ | ------------- | ------------- | ------------------------------------- | --------------------- |
+| 1   | 7,818 ms     | 1,000 ms      | 100 ms        | an active exit gateway                | PASS, but no artifact |
+| 2   | 5,886 ms     | 672 ms        | 114 ms        | a published node, not an exit gateway | FAIL                  |
+| 3   | 8,019 ms     | 1,550 ms      | 117 ms        | a published node, not an exit gateway | PASS                  |
+
+Every run compared the two addresses and found them different, and every bypass check was clean:
+no undeclared direct connection in any of them. Routed calls cost roughly six to thirteen times a
+direct one here, which is the honest spread from three runs rather than a figure to quote as
+typical.
+
+Two of the three came out of nodes that were not in the active exit-gateway list. Those addresses
+were checked against the full node set by hand afterwards: run 2's `137.74.0.0/16` holds exactly
+two published Nym nodes and no exit gateway, and run 3's `185.175.0.0/16` the same. The lists move
+underneath this as well, going 180 to 177 active exits and 893 to 891 nodes between two reads
+minutes apart.
+
+The verdict column is what each run actually wrote, not what today's code would say, so two of the
+rows need their history. Runs 1 and 2 ran under the earlier check, which asked only whether the
+address was an active exit gateway. Run 2's FAIL is that check being too narrow rather than
+anything going wrong: the traffic left through a Nym node, as the run's own report records. Run 1
+passed and produced no artifact, because the process did not exit after writing its report and the
+job was cancelled at its twenty minute timeout, which cancelled the upload with it. Only run 3 ran
+under the check described above, and its report is the one committed here. Each defect was found by
+the run that hit it, and fixed before the next.
+
+**What still has no live run** is a paid call over the mixnet, end to end, because that needs a
+seller reachable on the public internet and this project does not host one. A call routed through
+the mixnet leaves at a gateway elsewhere, so a seller on a developer's own machine cannot stand in:
+a local address means that gateway's own machine by the time the call arrives. The chain side of
+the same flow is covered separately by the testnet smoke run.
+
+The fail-closed behaviour is checked in a browser by counting requests at the network layer: with
 the switch off, six requests to the RPC host; with it on and the tunnel down, zero, including after
 a remount that refetches everything.
-
-What is missing is the run that produces a real report. When it happens, the report and the measured
-latency replace the placeholders here, and this section says so instead.
