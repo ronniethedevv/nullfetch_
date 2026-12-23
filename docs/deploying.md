@@ -12,16 +12,15 @@ policy in a meta tag cannot carry `frame-ancestors`.
 Build command `npm run build --workspace apps/web`, output `apps/web/dist`, root directory the
 repository root rather than `apps/web`, because the build reads `deployments.json` at the root.
 
-Two variables are read at build time, not at run time. Set both before the first build:
+Two variables are read at build time, not at run time:
 
 | Variable                  | What it is                                                 |
 | ------------------------- | ---------------------------------------------------------- |
 | `VITE_RPC_URL`            | A BSC testnet JSON-RPC endpoint the browser may call       |
 | `VITE_DEMO_SELLER_ORIGIN` | The seller's bare origin, which prefills the agent console |
 
-Leaving `VITE_DEMO_SELLER_ORIGIN` unset does not fail the build. It produces an agent console with
-an empty seller field and a send button that stays disabled, which reads as a broken page rather
-than a missing setting.
+`VITE_DEMO_SELLER_ORIGIN` is for a seller of your own. Without it the console uses `demoSeller` in
+`deployments.json`, which is the seller this project runs and the listing it serves.
 
 ## A seller's gate
 

@@ -105,6 +105,8 @@ if (BigInt(receipt.status) !== 1n) fail(`the deployment transaction reverted: ${
 // here means every doc and fixture gets corrected by hand after a deploy.
 entry.vault = getAddress(created.contractAddress);
 entry.deploymentBlock = Number(BigInt(receipt.blockNumber));
+// A listing belongs to the vault it was registered in.
+delete entry.demoSeller;
 writeFileSync(DEPLOYMENTS, `${JSON.stringify(deployments, null, 2)}\n`);
 
 console.log(`deploy: vault ${entry.vault} at block ${entry.deploymentBlock}`);

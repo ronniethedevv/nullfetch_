@@ -14,6 +14,8 @@ export interface Deployment {
   token: Address;
   underlying?: Address;
   explorer: string;
+  /** A seller that is running, and the listing it serves. */
+  demoSeller?: { apiId: number; origin: string };
 }
 
 export type DeploymentState =
@@ -50,7 +52,16 @@ export function readDeployment(chainId: number, source: unknown = deployments): 
     explorer: explorer ?? "",
   };
   if (isAddress(record.underlying)) deployment.underlying = record.underlying;
+  const demoSeller = readDemoSeller(record.demoSeller);
+  if (demoSeller !== undefined) deployment.demoSeller = demoSeller;
   return { status: "ready", deployment };
+}
+
+function readDemoSeller(value: unknown): Deployment["demoSeller"] {
+  if (typeof value !== "object" || value === null) return undefined;
+  const { apiId, origin } = value as Record<string, unknown>;
+  if (typeof apiId !== "number" || typeof origin !== "string") return undefined;
+  return { apiId, origin };
 }
 
 function isAddress(value: unknown): value is Address {

@@ -9,7 +9,7 @@ import { AgentRequest } from "./AgentRequest.tsx";
 import { formatAmount, parseAmount, shortAddress } from "../../lib/format.ts";
 import { TOKEN_DECIMALS } from "../../lib/token.ts";
 import { CHAIN } from "../../config/rpc.ts";
-import { VAULT_ABI, expiryFromDays, isLinkableEndpoint } from "../../lib/vault.ts";
+import { VAULT_ABI, expiryFromDays, inOfferOrder, isLinkableEndpoint, isLocalEndpoint } from "../../lib/vault.ts";
 import { HELPER_COMMANDS, clientSnippet, generateSessionKey, sessionString } from "../../lib/session-key.ts";
 import { writeLabel } from "../../lib/labels.ts";
 import type { ApiWithId } from "../../hooks/useVaultReads.ts";
@@ -225,12 +225,13 @@ export function ApproveCard({
         API
         <select value={apiId} onChange={(event) => setApiId(event.target.value)}>
           <option value="">Choose one</option>
-          {apis.map((api) => (
+          {inOfferOrder(apis).map((api) => (
             // The id is in the label because a name is whatever the registrant typed: two
             // listings can carry the same name and the same owner, and a buyer picking between
             // them needs something that is actually unique.
             <option key={api.apiId.toString(10)} value={api.apiId.toString(10)}>
               #{api.apiId.toString(10)} {api.name} ({shortAddress(api.owner)}){api.active ? "" : " (paused)"}
+              {isLocalEndpoint(api.endpoint) ? " (local address)" : ""}
             </option>
           ))}
         </select>
@@ -264,6 +265,11 @@ export function ApproveCard({
             Not verified by NullFetch. Anyone can register a listing under any name. Check the owner address against the
             provider you mean to pay.
           </p>
+          {isLocalEndpoint(chosen.endpoint) && (
+            <p className="notice warn small">
+              That address means the seller&apos;s own machine, so an app anywhere else cannot call it.
+            </p>
+          )}
           {chosen.active ? null : (
             <p className="notice err small">
               This listing is paused by its owner. The vault refuses a new app on it, so there is nothing to approve.

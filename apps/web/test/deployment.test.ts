@@ -46,6 +46,20 @@ describe("reading deployments.json", () => {
     expect(state.status === "ready" && state.deployment.underlying).toBe("0x3333333333333333333333333333333333333333");
   });
 
+  it("reads the demo seller, and leaves out one that is not complete", () => {
+    const read = (demoSeller: unknown) => {
+      const state = readDeployment(97, { "97": { vault: VAULT, token: TOKEN, demoSeller } });
+      return state.status === "ready" ? state.deployment.demoSeller : "no deployment";
+    };
+    expect(read({ apiId: 10, origin: "https://seller.example" })).toEqual({
+      apiId: 10,
+      origin: "https://seller.example",
+    });
+    for (const bad of [undefined, null, "https://seller.example", {}, { apiId: 10 }, { apiId: "10", origin: "x" }]) {
+      expect(read(bad)).toBeUndefined();
+    }
+  });
+
   it("reads the repository's own file without throwing", () => {
     // Today that file has no vault, so this is the not-deployed path and the app must survive it.
     expect(["ready", "not_deployed"]).toContain(readDeployment(97).status);

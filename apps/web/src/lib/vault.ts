@@ -1,3 +1,4 @@
+import { isLoopbackHost } from "@nullfetch/client";
 import type { Address, Hex } from "viem";
 // The ABI is generated from the Foundry build by `npm run abi:gate` and checked in CI by
 // `npm run abi:gate:check`. Importing the generated file rather than copying it keeps the app from
@@ -109,6 +110,26 @@ export function isLinkableEndpoint(endpoint: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Whether a listing's address means "this machine", so that only a program on the seller's own can call it.
+ * An endpoint that is no URL at all cannot be called from anywhere, and counts the same.
+ */
+export function isLocalEndpoint(endpoint: string): boolean {
+  try {
+    return isLoopbackHost(new URL(endpoint).hostname);
+  } catch {
+    return true;
+  }
+}
+
+/** The order to offer listings in: the ones an app can reach, newest first, and then the rest. */
+export function inOfferOrder<T extends { apiId: bigint; endpoint: string }>(apis: readonly T[]): T[] {
+  return [...apis].sort((a, b) => {
+    const local = Number(isLocalEndpoint(a.endpoint)) - Number(isLocalEndpoint(b.endpoint));
+    return local !== 0 ? local : a.apiId < b.apiId ? 1 : -1;
+  });
 }
 
 /** Seconds since the epoch for an expiry the buyer picked in days. */

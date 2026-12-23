@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   expiryFromDays,
+  inOfferOrder,
   isLinkableEndpoint,
+  isLocalEndpoint,
   sessionEnd,
   sessionStatus,
   spentPercent,
@@ -99,6 +101,28 @@ describe("linking an endpoint", () => {
     expect(isLinkableEndpoint("http://seller.example")).toBe(false);
     expect(isLinkableEndpoint("not a url")).toBe(false);
     expect(isLinkableEndpoint("")).toBe(false);
+  });
+});
+
+describe("which listings an app can reach", () => {
+  it("knows an address that means the seller's own machine", () => {
+    for (const local of ["http://127.0.0.1:8787/rpc", "http://localhost:3000", "http://[::1]:8787", "not a url"]) {
+      expect(isLocalEndpoint(local), local).toBe(true);
+    }
+    expect(isLocalEndpoint("https://nullfetch-seller.fly.dev/rpc")).toBe(false);
+    expect(isLocalEndpoint("https://localhost.example")).toBe(false);
+  });
+
+  it("offers the reachable ones first, newest first, and leaves none out", () => {
+    const local = "http://127.0.0.1:8787/rpc";
+    const apis = [
+      { apiId: 1n, endpoint: local },
+      { apiId: 2n, endpoint: "https://a.example" },
+      { apiId: 3n, endpoint: local },
+      { apiId: 10n, endpoint: "https://b.example" },
+    ];
+    expect(inOfferOrder(apis).map((api) => api.apiId)).toEqual([10n, 2n, 3n, 1n]);
+    expect(apis[0]?.apiId).toBe(1n);
   });
 });
 

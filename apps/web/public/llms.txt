@@ -8,6 +8,7 @@ An agent cannot approve itself. A person has to open the web app and approve it 
 - Every seller answers `GET /nf/info` for free, with its routes and prices.
 - A request with no session gets a 403 that says where the prices are and where to approve.
 - An x402 client cannot pay a NullFetch seller.
+- The demo seller is listing 10, JSON-RPC for BSC testnet at `https://nullfetch-seller.fly.dev/rpc`, 0.001 cUSDC a call.
 
 ## For agents
 
