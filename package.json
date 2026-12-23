@@ -31,7 +31,7 @@
     "dev:web": "npm run dev --workspace apps/web",
     "gate": "node --env-file-if-exists=.env packages/gate/src/cli.ts",
     "dev:demo-rpc": "node --env-file-if-exists=.env apps/demo-rpc/src/cli.ts",
-    "agent": "npm run start --workspace apps/agent-demo",
+    "agent": "node --env-file-if-exists=.env apps/agent-demo/src/cli.ts",
     "helper": "node --env-file-if-exists=.env apps/helper/src/cli.ts",
     "nym:smoke": "npm run smoke --workspace packages/nym",
     "scan:abi": "node scripts/abi-amount-scan.mjs",
