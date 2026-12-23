@@ -37,40 +37,23 @@ const wallets = {
 const HANDLE = "0x0000000000000000000000000000000000000000000000000000000000000000";
 const now = () => BigInt(Math.floor(Date.now() / 1000));
 
-// The key of a session that is still live, read from the chain rather than written down here. The
-// attack that matters is opening a second session on a key that already has one, and a key pinned
-// in this file stops being live the moment the vault is redeployed, which turns that attack into a
-// test of nothing without saying so.
-const LIVE_KEY = await (async () => {
+// The sessions to aim at are read from the chain rather than written down here. An id pinned in this
+// file goes stale when its session is closed or the vault is redeployed, and the attack is then refused
+// for being too late instead of for the rule it tries to break. Newest first.
+const SESSIONS = await (async () => {
   const count = await publicClient.readContract({ address: VAULT, abi: ABI, functionName: "sessionCount" });
-  for (let id = count; id >= 1n; id -= 1n) {
-    const session = await publicClient.readContract({
-      address: VAULT,
-      abi: ABI,
-      functionName: "getSession",
-      args: [id],
-    });
-    if (session.revokedAt === 0n && session.closed !== true && BigInt(session.expiresAt) > now()) {
-      return session.sessionKey;
-    }
-  }
-  throw new Error("No live session to aim the one-session-per-key attack at. Run the smoke loop first.");
+  const all = Array.from({ length: Number(count) }, (_, i) => count - BigInt(i)).map(async (id) => ({
+    ...(await publicClient.readContract({ address: VAULT, abi: ABI, functionName: "getSession", args: [id] })),
+    id,
+  }));
+  return Promise.all(all);
 })();
-
-/** A session that is already revoked, for the double-revoke attack, or undefined if there is none. */
-const REVOKED_SESSION = await (async () => {
-  const count = await publicClient.readContract({ address: VAULT, abi: ABI, functionName: "sessionCount" });
-  for (let id = 1n; id <= count; id += 1n) {
-    const session = await publicClient.readContract({
-      address: VAULT,
-      abi: ABI,
-      functionName: "getSession",
-      args: [id],
-    });
-    if (BigInt(session.revokedAt) !== 0n) return id;
-  }
-  return undefined;
-})();
+/** Not closed yet, so its key is still taken and its access list can still be refreshed. */
+const OPEN = SESSIONS.find((session) => !session.closed && session.buyer === buyer.address);
+/** Revoked and not closed yet, for the double-revoke attack. */
+const REVOKED = SESSIONS.find(
+  (session) => !session.closed && session.revokedAt !== 0n && session.buyer === buyer.address,
+);
 const ids = (n) => Array.from({ length: n }, (_, i) => BigInt(i + 1));
 const handles = (n) => Array.from({ length: n }, () => HANDLE);
 const long = "x".repeat(257);
@@ -102,7 +85,9 @@ const attacks = [
     what: "refresh the ACL of a session whose API you do not own",
     expect: "NotApiOwner",
     fn: "refreshAcl",
-    args: [2n],
+    args: [OPEN?.id ?? 0n],
+    skipWhen: OPEN === undefined,
+    skipReason: "every session on this vault is closed, so there is no access list to refresh",
   },
   {
     id: "A4",
@@ -152,9 +137,9 @@ const attacks = [
     // Whichever session is already revoked, read from the chain. Hard-coding an id meant that on a
     // freshly deployed vault, where nothing is revoked yet, this attack revoked a live session and
     // reported itself as having broken a rule. The precondition was missing, not the guard.
-    args: [REVOKED_SESSION ?? 0n],
-    skipWhen: REVOKED_SESSION === undefined,
-    skipReason: "no revoked session on this vault yet, so there is nothing to revoke twice",
+    args: [REVOKED?.id ?? 0n],
+    skipWhen: REVOKED === undefined,
+    skipReason: "no session on this vault is revoked and still open, so there is nothing to revoke twice",
   },
   {
     id: "A9",
@@ -230,7 +215,9 @@ const attacks = [
     what: "open a second live session on a key that already has one",
     expect: "KeyInUse",
     fn: "openSession",
-    args: [2n, LIVE_KEY, HANDLE, "0x00", now() + 86400n],
+    args: [OPEN?.apiId ?? 0n, OPEN?.sessionKey ?? OUTSIDER, HANDLE, "0x00", now() + 86400n],
+    skipWhen: OPEN === undefined,
+    skipReason: "every session on this vault is closed, so no key is taken",
   },
 
   // Registry and parameter guards.
