@@ -401,7 +401,7 @@ To run the whole thing locally, start the demo seller with `npm run dev:demo-rpc
 
 ## Prior work
 
-NullFetch v1 (github.com/ronniethedevv/private-api-market) was built for Zama's Builder Program
+NullFetch v1 (github.com/ronniethedevv/nullfetch) was built for Zama's Builder Program
 Season 3 on Sepolia. It verified encrypted API keys with on-chain attestations. This version is a
 new codebase written during the hackathon: the vault contract with encrypted balances and
 set-asides, signed sessions, encrypted batch settlement, the gate and client packages, Nym routing
