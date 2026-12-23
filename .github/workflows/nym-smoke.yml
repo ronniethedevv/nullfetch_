@@ -21,12 +21,52 @@ on:
         description: "Hold back everything the runner sends by this many milliseconds, to see what a slow link does (optional)"
         required: false
         type: string
+      page_url:
+        description: "Drive this agent console page in Chrome instead of running the report (optional)"
+        required: false
+        type: string
+      upload_kbit:
+        description: "With page_url: narrow the runner's upload to this many kilobits a second (optional)"
+        required: false
+        type: string
+      setup_options:
+        description: "With page_url: extra tunnel options as JSON, to compare settings (optional)"
+        required: false
+        type: string
+      visits:
+        description: "With page_url: how many times to visit in one browser profile"
+        required: false
+        default: "2"
+        type: string
 
 # The comparison is two runs of this workflow and two artifacts, not one run that measures both:
 # a second tunnel in the same process cannot be relied on, and a half-finished comparison would be
 # worse than none.
 jobs:
+  console:
+    if: inputs.page_url != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - run: npm install --no-save --prefix "$RUNNER_TEMP/pw" playwright-core@1.56.1
+      - name: Narrow the runner's upload
+        if: inputs.upload_kbit != ''
+        env:
+          RATE: ${{ inputs.upload_kbit }}
+        run: |
+          [[ "$RATE" =~ ^[0-9]{2,6}$ ]] || { echo "::error::upload_kbit is a number"; exit 1; }
+          sudo tc qdisc add dev "$(ip route show default | awk '{print $5; exit}')" root netem rate "${RATE}kbit" limit 100000
+      - name: A signed call from the page reaches the gate and its answer comes back
+        env:
+          PAGE_URL: ${{ inputs.page_url }}
+          SETUP_OPTIONS: ${{ inputs.setup_options }}
+          VISITS: ${{ inputs.visits }}
+          CHROME_CHANNEL: chrome
+        run: PLAYWRIGHT_FROM="$RUNNER_TEMP/pw/" node scripts/console-smoke.mjs
+
   smoke:
+    if: inputs.page_url == ''
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
