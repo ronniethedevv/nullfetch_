@@ -30,12 +30,16 @@ on:
         required: false
         type: string
       slow_link:
-        description: "With page_url: tick 'My connection is slow' first"
+        description: "With page_url: turn on 'My connection is slow' first"
         required: false
         default: false
         type: boolean
       setup_options:
         description: "With page_url: extra tunnel options as JSON, to compare settings (optional)"
+        required: false
+        type: string
+      first_exit:
+        description: "With page_url: the exit gateway for the first tunnel only, to try a silent one (optional)"
         required: false
         type: string
       visits:
@@ -73,6 +77,7 @@ jobs:
           PAGE_URL: ${{ inputs.page_url == 'local' && 'http://localhost:4173/agent.html' || inputs.page_url }}
           SLOW_LINK: ${{ inputs.slow_link }}
           SETUP_OPTIONS: ${{ inputs.setup_options }}
+          FIRST_EXIT: ${{ inputs.first_exit }}
           VISITS: ${{ inputs.visits }}
           CHROME_CHANNEL: chrome
         run: PLAYWRIGHT_FROM="$RUNNER_TEMP/pw/" node scripts/console-smoke.mjs

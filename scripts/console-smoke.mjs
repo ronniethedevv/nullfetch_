@@ -17,6 +17,12 @@ if (!pageUrl) throw new Error("PAGE_URL is not set.");
 // Options for the tunnel's setup that the page itself does not offer, to compare one setting with another.
 const extra = process.env.SETUP_OPTIONS ? JSON.stringify(JSON.parse(process.env.SETUP_OPTIONS)).slice(1, -1) : "";
 
+// The exit gateway for the first tunnel only. Given one that is known to be silent, the page should notice and move on.
+const firstExit = process.env.FIRST_EXIT
+  ? `...((globalThis.tunnels=(globalThis.tunnels??0)+1)===1?{preferredIpr:${JSON.stringify(process.env.FIRST_EXIT)}}:{}),`
+  : "";
+const injected = `${firstExit}${extra ? `${extra},` : ""}`;
+
 const started = Date.now();
 const log = (line) => console.log(`${((Date.now() - started) / 1000).toFixed(1).padStart(6)}s  ${line}`);
 
@@ -27,11 +33,11 @@ const context = await chromium.launchPersistentContext(await mkdtemp(join(tmpdir
   args: ["--no-sandbox"],
   viewport: { width: 1280, height: 1400 },
 });
-if (extra) {
+if (injected) {
   await context.route("**/assets/*.js", async (route) => {
     const response = await route.fetch();
     const body = await response.text();
-    await route.fulfill({ response, body: body.replaceAll(/\{(?=dnsTimeoutMs:)/g, `{${extra},`) });
+    await route.fulfill({ response, body: body.replaceAll(/\{(?=dnsTimeoutMs:)/g, () => `{${injected}`) });
   });
 }
 
@@ -49,7 +55,7 @@ async function visit() {
       .first()
       .click();
     const notice = page.locator(".notice.ok, .notice.err").filter({ hasText: /tunnel/i });
-    await notice.first().waitFor({ timeout: 90_000 });
+    await notice.first().waitFor({ timeout: 200_000 });
     log(await notice.first().innerText());
     const send = page.getByRole("button", { name: "Send a test call" });
     await send.click();
