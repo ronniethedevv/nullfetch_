@@ -22,11 +22,9 @@ gate-state*.json
 
 .context/
 
-# Local editor and agent state. .claude/settings.json is tracked on purpose until cleanup
-# (an agent reads it from the clone); everything else here, including
-# settings.local.json with its permission rules, must never be committed.
-.claude/*
-!.claude/settings.json
+# Local editor and tool state.
+.claude/
+.mcp.json
 
 # Produced by npm run nym:smoke and the agent; uploaded as a workflow artifact, never committed.
 routing-report.json
