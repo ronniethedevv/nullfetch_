@@ -426,7 +426,10 @@ function TunnelCard(props: {
       ) : null}
       {phase === "failed" ? (
         <>
-          <p className="notice err">{error ?? "The tunnel did not come up."} Nothing was sent.</p>
+          {/* The sentence belongs to the fallback, not to both. Every tunnel error from
+              @nullfetch/nym already ends with it, so appending it here read "Nothing was sent.
+              Nothing was sent." for the one case a reader most needs to trust. */}
+          <p className="notice err">{error ?? "The tunnel did not come up. Nothing was sent."}</p>
           <div className="row">
             <button type="button" onClick={onConnect}>
               Try again
