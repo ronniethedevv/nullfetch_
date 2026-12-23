@@ -258,6 +258,7 @@ app.use(`}
                 const client = <b>createNullFetchClient</b>
                 {`({
   session: process.env.NULLFETCH_SESSION,
+  origin: "https://api.example.com",
   chainId: ${CHAIN_ID},
   vault: "${vault}",
 });
@@ -265,7 +266,7 @@ app.use(`}
 const response = await `}
                 <b>client.fetch</b>
                 {`(
-  "https://api.example.com/rpc",
+  "/v1/search",
   { method: "POST", body },
 );`}
               </pre>

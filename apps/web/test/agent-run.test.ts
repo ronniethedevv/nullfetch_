@@ -87,7 +87,7 @@ describe("sending a test call", () => {
 
 describe("the gate's refusals in words", () => {
   it("says what to do about an exhausted allowance", () => {
-    expect(gateError(402, { error: "allowance_exhausted" }).message).toMatch(/spent its whole budget/);
+    expect(gateError(402, { error: "allowance_exhausted" }).message).toMatch(/does not have enough of its budget left/);
   });
 
   it("keeps the status for a code it does not know", () => {

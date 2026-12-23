@@ -110,8 +110,8 @@ npm test
 npm run test:contracts
 ```
 
-`npm test` prints one `Tests` line per workspace, which on this commit read 63, 211, 72, 24, 17 and
-195, for 582 in all. `npm run test:contracts` ends with:
+`npm test` prints one `Tests` line per workspace, which on this commit read 67, 253, 72, 24, 17, 27
+and 198, for 658 in all. `npm run test:contracts` ends with:
 
 ```text
 Ran 15 test suites: 144 tests passed, 0 failed, 7 skipped (151 total tests)
@@ -121,7 +121,7 @@ The seven that skip are the fork tests. They print the reason and run only when
 `BNB_SMART_CHAIN_TESTNET_RPC_URL` is set; with it set the line reads 151 passed and 0 skipped, but
 that run reaches chain 97 and is no longer the no-network path. Elapsed times will not match.
 
-582 TypeScript tests and 151 contract tests. What they do not cover: on the path above, nothing
+658 TypeScript tests and 151 contract tests. What they do not cover: on the path above, nothing
 touches a live network, a wallet, or the Zama relayer. The chain side is covered by the transactions
 above and in [docs/gas-and-fhe-costs.md](docs/gas-and-fhe-costs.md).
 
@@ -281,19 +281,24 @@ What it does with a request it has verified:
 
 - **Forwards it** to the same path and query on `NF_UPSTREAM_URL`, with the same method and body. The
   answer is passed back as it arrives, so streamed answers stream.
-- **Serves only what `NF_ROUTES` lists**, such as `GET /v1/*, POST /v1/search`. There is no default,
-  because anything a buyer can reach through the gate is reached with your key.
+- **Serves only what `NF_ROUTES` lists**, such as `GET /v1/*, POST /v1/search x5`. There is no default,
+  because anything a buyer can reach through the gate is reached with your key. `x5` makes a route
+  cost five times the listing's price. Buyers can read the list and the prices, free, at `/nf/info`.
 - **Adds your API's own key**, if it needs one, from `NF_UPSTREAM_HEADERS`. Buyers never see it.
-- **Charges one call** when the API answers. A 5xx, a 401 and an answer that breaks off partway are
-  not charged.
+- **Charges only for answers.** A 4xx, a 5xx and an answer that breaks off partway are not charged. A
+  setting brings back the charge for a 4xx.
+- **Keeps the buyer on the gate.** Links in an answer that point at your API's own address, such as the
+  next page of a list, are changed to the gate's.
 
-What it does not do. A listing has one price per call, whichever route is called and however long the
-answer, so it suits data and search better than anything billed by size. Your API is not told which
-customer is calling. Request bodies stop at 1 MiB unless you raise it, WebSockets are not carried,
-and an API that answers with a redirect reads as unavailable. The buyer's side needs the client
-below, which is TypeScript only.
+**If your API stores anything for its callers, read this first.** Every buyer reaches it with the same
+key, so it sees one customer, and one buyer could read what another left there. `NF_IDENTIFY_BUYER=true`
+sends the buyer's address and session number with each request, so your API can keep them apart.
 
-[docs/deploying.md](docs/deploying.md) has every setting, a Dockerfile, and the ones that catch
+What it does not do. The price of a call is fixed before it is made, so it suits data and search better
+than anything billed by tokens or by size. Request bodies stop at 1 MiB unless you raise it. WebSockets
+and gRPC are not carried, and a web page cannot call the gate directly.
+
+[docs/deploying.md](docs/deploying.md) has every setting, a Dockerfile, and the things that catch
 people: the origin the gate compares byte for byte, the loopback default that a container has to
 change, and the state file that holds metered usage and wants a volume.
 
@@ -328,10 +333,44 @@ by network address, because many unrelated callers share a few Nym exit addresse
 
 ## For buyers and agents
 
-A buyer approves an app in the web app and copies the session string once. The string reaches a
-process through an environment variable or standard input, never a command-line argument, because
-arguments are visible to every process on the machine. Like the gate, the client is not on npm yet, so
-for now this runs from a workspace in a clone of this repository.
+A buyer approves an app in the web app and copies the session string once. There are two ways to use it.
+Neither is on npm yet, so for now both run from a clone of this repository.
+
+### With a program you already have
+
+```bash
+npm run helper
+```
+
+It asks for the session string, finds the seller on chain, and gives you an address on your own machine,
+`http://127.0.0.1:8402`. Use that in place of the seller's address and nothing else changes: it signs each
+request on the way out. curl, Python, axios and the OpenAI SDK all work this way.
+
+```bash
+curl http://127.0.0.1:8402/nf/info
+```
+
+shows what is on sale and what each call costs. A chat library takes the address as its base URL:
+
+```python
+client = OpenAI(base_url="http://127.0.0.1:8402/v1", api_key="not used")
+```
+
+Some things to know about it:
+
+- **Any program on the same machine can spend from the session** while it runs. It answers only on the
+  machine it runs on, and refuses requests that come from a web page.
+- **Your own keys stay with you.** A program often sends the key it has for the service it was written
+  for. The helper drops the `Authorization`, `Cookie` and API key headers rather than hand them to this
+  seller. A key written into the address itself is not caught.
+- **It never sends a call twice.** The program using it might, if it retries by itself.
+- **It connects directly**, so the seller sees your network address. For the mixnet, use the client or
+  the agent demo.
+
+### From your own code
+
+The string reaches a process through an environment variable or standard input, never a command-line
+argument, because arguments are visible to every process on the machine.
 
 ```ts
 import { createNullFetchClient } from "@nullfetch/client";
@@ -341,11 +380,12 @@ if (session === undefined) throw new Error("NULLFETCH_SESSION is not set.");
 
 const client = createNullFetchClient({
   session,
+  origin: "https://api.example.com",
   chainId: 97,
   vault: "0xA75A504Fa387087eb923911c954BEF3EfbA9B207",
 });
 
-const response = await client.fetch("https://api.example.com/rpc", {
+const response = await client.fetch("/rpc", {
   method: "POST",
   body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_blockNumber", params: [] }),
 });
@@ -353,7 +393,7 @@ const response = await client.fetch("https://api.example.com/rpc", {
 
 Each request is signed over its origin, chain id, vault, session, method, canonical path and body,
 and carries a timestamp and a nonce. A signature is good for one request, at one hostname, for up
-to a minute.
+to a minute. The client signs for the one seller it was given and refuses every other address.
 
 To route through the mixnet, pass a routed fetch:
 
@@ -363,6 +403,7 @@ import { createNymFetch, createTunnel } from "@nullfetch/nym";
 const tunnel = createTunnel();
 const client = createNullFetchClient({
   session,
+  origin: "https://api.example.com",
   chainId: 97,
   vault: "0xA75A504Fa387087eb923911c954BEF3EfbA9B207",
   fetch: createNymFetch(tunnel),
@@ -370,7 +411,7 @@ const client = createNullFetchClient({
 });
 ```
 
-The client never retries a paid call. Aborting does not cancel a request already inside the tunnel,
+The client never retries a paid call, and hands a redirect back rather than following it. Aborting does not cancel a request already inside the tunnel,
 so the gate may have served and metered it either way. Whether to repeat it belongs to whoever is
 paying.
 
@@ -429,7 +470,7 @@ npm run test:contracts
 npm run dev:web
 ```
 
-582 TypeScript tests and 151 contract tests. Both run with no network: the one test that wants a
+658 TypeScript tests and 151 contract tests. Both run with no network: the one test that wants a
 testnet RPC skips itself unless `BNB_SMART_CHAIN_TESTNET_RPC_URL` is set. Two scanners run in CI
 alongside them, one failing the build on any plaintext amount in a public parameter, return value,
 event field or struct member except the price, and one walking the Solidity syntax tree for

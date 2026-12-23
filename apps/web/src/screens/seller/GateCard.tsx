@@ -68,8 +68,14 @@ export function GateCard({ apis, rpcUrl }: { apis: ApiWithId[]; rpcUrl: string }
       </div>
 
       <p className="notice">
-        Only what <code>NF_ROUTES</code> lists is for sale. Anything else is refused before it reaches your API, and is
-        not charged. Every call costs the listing&apos;s one price, so leave out routes that are worth more.
+        Only what <code>NF_ROUTES</code> lists is for sale. Anything else is refused before it reaches your API. A call
+        costs the listing&apos;s price, or a multiple of it: <code>POST /v1/search x5</code> costs five times as much.
+        Buyers can see the list at <code>/nf/info</code>, and do not pay for a call that fails.
+      </p>
+      <p className="notice warn">
+        Every buyer reaches your API with your one key. If it stores anything for its callers, add{" "}
+        <code>NF_IDENTIFY_BUYER=true</code> and have it keep them apart by <code>x-nf-buyer</code>. Otherwise one buyer
+        can read what another left there.
       </p>
       <p className="notice">
         Set <code>NF_PUBLIC_ORIGIN</code> to the origin buyers reach, byte for byte. It is part of what they sign, so a

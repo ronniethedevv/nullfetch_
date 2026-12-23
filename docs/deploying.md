@@ -67,7 +67,7 @@ And what is behind it. The first two are for the gate, the last for the demo sel
 | Variable                | What it is                                                                   |
 | ----------------------- | ---------------------------------------------------------------------------- |
 | `NF_UPSTREAM_URL`       | Your API's base address. The path and query a buyer asks for are added to it |
-| `NF_ROUTES`             | What buyers may call: `GET /v1/*, POST /v1/search`                           |
+| `NF_ROUTES`             | What buyers may call, and its price: `GET /v1/*, POST /v1/search x5`         |
 | `DEMO_UPSTREAM_RPC_URL` | The one JSON-RPC endpoint the demo seller sends every call to                |
 
 `NF_PUBLIC_ORIGIN` is the one that catches people. The gate compares it byte for byte against the
@@ -98,6 +98,10 @@ The rest have defaults, and the image sets the three that a container has to cha
 | `NF_CHAIN_ID`           | `97`           | unchanged    |
 | `NF_UPSTREAM_HEADERS`   | `{}`           | unchanged    |
 | `NF_MAX_BODY_BYTES`     | `1048576`      | unchanged    |
+| `NF_CHARGE_ERRORS`      | `false`        | unchanged    |
+| `NF_IDENTIFY_BUYER`     | `false`        | unchanged    |
+| `NF_REWRITE_LINKS`      | `true`         | unchanged    |
+| `NF_DOCS_URL`           | none           | unchanged    |
 
 `NF_HOST` defaults to loopback so that running it on a laptop does not put it on the local network.
 In a container that default means the host cannot reach it at all.
@@ -127,23 +131,77 @@ request, such as `{"x-api-key":"..."}`. They replace whatever a buyer sent under
 as a secret. If your API answers 401, the gate passes that on, charges nobody, and prints a line telling
 you to check this setting.
 
-**No customer, and no address.** The session id and signature are removed, and so is every header that
-names a network address, including any your host adds. A buyer cannot claim to be calling from
-`127.0.0.1`, and an API that keeps its own per-customer limits will see one customer: the gate.
-`x-forwarded-host` and `x-forwarded-proto` are set from `NF_PUBLIC_ORIGIN`.
+**One customer, unless you ask for more.** Every buyer reaches your API with the same key, yours, so to
+your API they are all one customer: the gate.
 
-**One request, one price.** The gate charges a call when your API answers with anything but a 5xx or a 401. That includes a 404 and a 429. If the connection to your API breaks partway through an answer,
-the charge is given back, unless the call was already settled on chain by then, which can only happen
-to an answer longer than the settlement interval. If the buyer hangs up, it is not given back. A
-stream is one call however long it stays open, and one that is already open is not cut off by a
-revoke, so end long streams in your API.
+> If your API stores anything for whoever is calling, such as notes, files, orders or a chat history,
+> one buyer can read and change what another left there. Sell only routes that give everyone the same
+> answer, or turn on the setting below and have your API keep buyers apart.
 
-**What does not pass through.** WebSockets, and redirects: an API that answers with one reads as
-unavailable, and nothing is charged. A page in a browser cannot call the gate from another origin
-directly either, because the browser's preflight request is unsigned and is refused.
+With `NF_IDENTIFY_BUYER=true` the gate adds two headers to each request: `x-nf-buyer`, the address that
+opened the session, and `x-nf-session`, the session's number. Both come from the session whose key
+signed the request. Whatever a buyer sends under any name that starts with `x-nf-` is removed, so your
+API can rely on them, as long as nothing but the gate can reach it. One buyer can hold several sessions,
+one for each app. It is off by default because the API behind a gate can belong to another company, and
+an address is enough to look up everything its owner has done on chain.
 
-`GET /nf/healthz` and `GET /nf/whoami` are answered by the gate itself, free, so an API with routes of
-its own at those two paths cannot sell them.
+**No network address.** Every header that names one is removed, including any your host adds, so a buyer
+cannot claim to be calling from `127.0.0.1`. `x-forwarded-host` and `x-forwarded-proto` are set from
+`NF_PUBLIC_ORIGIN`.
+
+### What a call costs
+
+**A price for each route.** A call costs the listing's price, times whatever is written after its route.
+With `GET /v1/*, POST /v1/search x5` a search costs five times what the rest does. The number is whole
+and at least 1, so list the cheapest route's price and multiply up from it. When several entries match,
+the most specific one sets the price, whatever order they are in. `/v1/Search/` costs what
+`/v1/search` does, because most servers would run the same thing for both.
+
+You can change these numbers and restart, and they apply to sessions that are already open. A buyer is
+protected by the limit they set, which nothing here can raise.
+
+**What is not charged.** A 4xx or a 5xx, so a buyer does not pay for a mistyped request or for your
+outage. Set `NF_CHARGE_ERRORS=true` if "not found" is an answer people come to you for, or if failed
+requests cost you real money: nothing else stops a buyer from sending bad ones all day. A 401 is never
+charged, because the key it refused was yours. An API that answers 200 and puts the error in the body,
+as GraphQL does, is charged for.
+
+**What is.** Anything else. If the connection to your API breaks partway through an answer, the charge
+is given back, unless the call was already settled on chain by then, which can only happen to an answer
+longer than the settlement interval. If the buyer hangs up, it is not given back. A stream is one call
+however long it stays open, and one that is already open is not cut off by a revoke, so end long streams
+in your API.
+
+Each answer from your API carries `x-nf-charged` with what it cost, as a multiple of the listing's price,
+and `0` if it was free. A refusal by the gate itself has no such header.
+
+### Links and redirects
+
+An API often writes its own address into its answers: the `next` page of a list, a `Link` header, the
+`Location` of something just created. The gate changes those to its own address, or a buyer who followed
+one would leave the gate and be asked for a key. It does so in the three headers that carry links and in
+JSON bodies, and in a body only for links to routes that are on sale. Set `NF_REWRITE_LINKS=false` to
+leave bodies alone. A body that comes with a checksum or a signature is never changed.
+
+Redirects are handed to the buyer, not followed. One that leads to another route on sale is free, since
+the buyer pays when they get there. One that leads elsewhere, such as to a file on a storage service, is
+charged as the answer it is. If every call fails because your API sends http requests to https, the
+gate prints a line telling you to put https in `NF_UPSTREAM_URL`.
+
+### What does not work
+
+- **Prices that depend on the answer**, such as per token, per row or per megabyte. A call has to have a
+  price before it is made.
+- **WebSockets and gRPC.** Neither is carried.
+- **Calls from a web page.** The browser asks permission first with an unsigned request, which is
+  refused. A server of your own, or a program, can call.
+- **Free trials.** Every route on the list costs something.
+
+### The gate's own pages
+
+`GET /nf/info` shows anyone what is on sale and at what price, without a session. Set `NF_DOCS_URL` to
+add a link to your documentation. `GET /nf/healthz` and `GET /nf/whoami` are free as well. An API with
+routes of its own at those three paths cannot sell them.
 
 ### The state file needs a volume
 

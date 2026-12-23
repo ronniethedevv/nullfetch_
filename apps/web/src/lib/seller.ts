@@ -117,7 +117,7 @@ export function gateEnv(options: { apiId: bigint; origin: string; upstream: stri
     "",
     "# Where your API listens, and what buyers may call on it.",
     `NF_UPSTREAM_URL=${options.upstream}`,
-    "NF_ROUTES=GET /v1/*   # add more after a comma: POST /v1/search",
+    "NF_ROUTES=GET /v1/*   # add more after a comma: POST /v1/search x5",
     "",
     "# Secrets. Never commit them, and never put one on a command",
     "# line, which is world-readable in /proc.",

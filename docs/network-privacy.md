@@ -38,12 +38,14 @@ and lowers that resistance.
 | An agent's chain reads and transactions    | Mixnet                                             |
 | The agent console in the web app           | Mixnet                                             |
 | The buyer dashboard's chain reads          | Mixnet, when the buyer turns the switch on         |
+| Calls through `npm run helper`             | Direct. The seller sees the buyer's address        |
 | Transactions approved in a browser wallet  | Direct. The wallet uses its own connection         |
 | Calls to Zama's relayer                    | Direct                                             |
 | A seller's own gate and settlement traffic | Direct. A seller's server address is public anyway |
 
-The two direct rows are limitations, not oversights, and the app says so on screen rather than
-leaving them to be discovered.
+The wallet and the relayer are limitations, not oversights, and the app says so on screen rather than
+leaving them to be discovered. The helper is for programs that cannot sign, and it does not start a
+tunnel: an agent that needs its address hidden should use the client or the agent demo.
 
 A browser extension's wallet sends its own transactions over its own connection. A web page cannot
 route that and should not pretend to.

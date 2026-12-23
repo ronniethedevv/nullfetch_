@@ -38,8 +38,10 @@ If it is down you cannot read your balance. You can still deposit, approve, revo
 because none of those needs a decryption.
 
 **The seller's metering, up to the cap you set.** There is no dispute process. Inside the amount you
-set aside, the seller's count of your calls is what settles. What the contract guarantees is that it
-can never take more than that figure, and the cap is yours to choose.
+set aside, the seller's count of your calls is what settles, and so is what they say each route costs. A
+seller can price a route at several times the listing's price, shows those prices at `/nf/info`, and can
+change them while your session is open. What the contract guarantees is that it can never take more than
+the figure you set aside, and that figure is yours to choose.
 
 **The seller's custody of the settler key.** That key can settle usage for sessions on its own API,
 and it can read the set-aside and spending of those sessions. Whoever holds it can do both. It
@@ -185,10 +187,20 @@ is decoded, and drops the headers some servers read as a different path or metho
 other way to turn an allowed request into a forbidden one, such as a `_method` field in the body, is
 outside what the gate can see.
 
-**The seller's API cannot tell buyers apart.** The gate removes the session id, the signature and
-every header that names an address. That keeps a buyer from being tracked by the API behind the gate,
-or from posing as an internal address to it, and it also means the API cannot rate limit one buyer.
-The seller's gate can still tell sessions apart, because it has to count them.
+**By default, the seller's API cannot tell buyers apart.** The gate removes the session id, the signature
+and every header that names an address, and every buyer arrives with the seller's own key. That keeps a
+buyer from being tracked by the API behind the gate, or from posing as an internal address to it. It also
+means that an API which stores anything for its callers will show one buyer what another left there, and
+that it cannot rate limit one buyer. A seller can turn on `NF_IDENTIFY_BUYER`, which tells the API the
+buyer's address and session number, and it is then the API's work to keep them apart. `/nf/info` says
+whether it is on. The seller's gate can always tell sessions apart, because it has to count them.
+
+**The helper signs for anything on the same machine.** `npm run helper` gives a session to programs that
+cannot sign, so every program that can open a connection on that machine can spend from it while it
+runs, including those of other users of the machine. It listens on the loopback address only, and refuses
+any request a browser marks as coming from a web page, or that names a host other than the machine
+itself. What a program there could take is what is left of one session's cap, at one seller. A session
+key in a file or an environment variable is no safer from the same programs.
 
 **The seen-nonce set lives in one process.** Two gate processes behind one hostname do not share it,
 so running more than one instance needs a shared store before it is safe. A restart is handled: for
@@ -209,7 +221,7 @@ URL in a page with a connected wallet would otherwise be a live link. Check the 
 the provider you mean to pay.
 
 **An app learns its own limit.** Whoever holds a session key can spend until the gate refuses, and
-the price per call is public, so they learn the cap to within one call. Any metered service tells the
+the price of each call is public, so they learn the cap to within one call. Any metered service tells the
 party using it where its limit is.
 
 **Settlement timing narrows a guess.** Each batch names which sessions had usage. With a public price

@@ -9,7 +9,7 @@ import { parseAmount, shortAddress } from "../../lib/format.ts";
 import { TOKEN_DECIMALS } from "../../lib/token.ts";
 import { CHAIN } from "../../config/rpc.ts";
 import { VAULT_ABI, expiryFromDays, isLinkableEndpoint } from "../../lib/vault.ts";
-import { clientSnippet, generateSessionKey, sessionString } from "../../lib/session-key.ts";
+import { HELPER_COMMANDS, clientSnippet, generateSessionKey, sessionString } from "../../lib/session-key.ts";
 import { writeLabel } from "../../lib/labels.ts";
 import type { ApiWithId } from "../../hooks/useVaultReads.ts";
 import type { Deployment } from "../../lib/deployment.ts";
@@ -117,7 +117,19 @@ export function ApproveCard({
             nothing here to copy.
           </p>
         )}
-        <h3>Using it</h3>
+        {shown.session.length > 0 && (
+          <>
+            <h3>With a program you already have</h3>
+            <p>
+              The helper runs on your machine and signs what other programs send. Use its address,{" "}
+              <code>http://127.0.0.1:8402</code>, in place of the seller&apos;s. It works with curl, Python and most
+              SDKs.
+            </p>
+            <pre className="snippet">{HELPER_COMMANDS}</pre>
+            <CopyButton text={HELPER_COMMANDS} label="Copy the commands" />
+          </>
+        )}
+        <h3>From your own code</h3>
         <pre className="snippet">
           {clientSnippet({ endpoint: shown.endpoint, chainId: deployment.chainId, vault: deployment.vault })}
         </pre>
