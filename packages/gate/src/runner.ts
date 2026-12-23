@@ -61,7 +61,6 @@ export async function startGate(
     client: publicClient,
     vault: deployment.vault,
     apiId: config.apiId,
-    deploymentBlock: deployment.deploymentBlock,
     decryptor,
   });
 

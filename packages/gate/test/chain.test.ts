@@ -11,13 +11,17 @@ const NEW_SPENT_HANDLE = "0xcc00000000000000000000000000000000000000000000000000
 const ZERO_HANDLE = `0x${"0".repeat(64)}` as Hex;
 
 interface FakeLog {
-  event: "SessionOpened" | "SessionRevoked" | "SessionClosed" | "Settled";
+  event: "SessionRevoked" | "SessionClosed" | "Settled";
   args: Record<string, unknown>;
   blockNumber: bigint;
 }
 
 interface FakeChain {
   head: bigint;
+  /** The oldest block the provider still has events for. */
+  oldest: bigint;
+  /** How many sessions the vault has. Session 7 is this API's and the rest are another seller's. */
+  count: bigint;
   logs: FakeLog[];
   session: {
     buyer: Address;
@@ -35,6 +39,7 @@ interface FakeChain {
 
 function fakeClient(chain: FakeChain) {
   const getLogs = vi.fn(async (params: { event: { name: string }; fromBlock: bigint; toBlock: bigint }) => {
+    if (params.fromBlock < chain.oldest) throw new Error("pruned history unavailable");
     return chain.logs
       .filter(
         (log) =>
@@ -42,7 +47,12 @@ function fakeClient(chain: FakeChain) {
       )
       .map((log) => ({ args: log.args, blockNumber: log.blockNumber }));
   });
-  const readContract = vi.fn(async () => chain.session);
+  const readContract = vi.fn(async (params: { functionName: string; args?: readonly [bigint] }) => {
+    if (params.functionName === "sessionCount") return chain.count;
+    const id = params.args?.[0] ?? 0n;
+    if (id > chain.count) throw new Error("UnknownSession");
+    return id === 7n ? chain.session : { ...chain.session, apiId: API_ID + 1n };
+  });
   const getBlock = vi.fn(async (params: { blockNumber: bigint }) => ({
     timestamp: chain.timestamps[params.blockNumber.toString(10)] ?? 0n,
   }));
@@ -71,20 +81,9 @@ function fakeDecryptor(values: Record<string, bigint>): Decryptor & { calls: Hex
 function baseChain(overrides: Partial<FakeChain> = {}): FakeChain {
   return {
     head: 100n,
-    logs: [
-      {
-        event: "SessionOpened",
-        blockNumber: 50n,
-        args: {
-          sessionId: 7n,
-          buyer: BUYER,
-          apiId: API_ID,
-          sessionKey: SESSION_ACCOUNT.address,
-          pricePerCall: PRICE,
-          expiresAt: 2_000_000_000n,
-        },
-      },
-    ],
+    oldest: 0n,
+    count: 7n,
+    logs: [],
     session: {
       buyer: BUYER,
       apiId: API_ID,
@@ -107,7 +106,6 @@ async function sourceFor(chain: FakeChain, decryptor: Decryptor, logWindow?: big
     client: fake.client,
     vault: VAULT,
     apiId: API_ID,
-    deploymentBlock: 10n,
     decryptor,
     ...(logWindow === undefined ? {} : { logWindow }),
   });
@@ -136,15 +134,56 @@ describe("reading sessions off the chain", () => {
     });
   });
 
-  it("asks only for this API's open events", async () => {
-    const chain = baseChain();
-    const { source, getLogs } = await sourceFor(chain, fakeDecryptor({}));
+  it("leaves out sessions that belong to another seller", async () => {
+    const { source, readContract } = await sourceFor(baseChain({ count: 60n }), fakeDecryptor({}));
+    const sessions = await source.snapshot();
+
+    expect(sessions.map((entry) => entry.sessionId)).toEqual([7n]);
+    // All sixty were looked at, over more than one round.
+    const asked = readContract.mock.calls.map((call) => call[0].args?.[0]).filter((id) => id !== undefined);
+    expect(new Set(asked).size).toBe(60);
+  });
+
+  // What stopped the first hosted seller from starting: its provider had dropped the vault's early blocks.
+  it("starts on a provider that no longer has the vault's early events", async () => {
+    const chain = baseChain({ head: 1_000_000n, oldest: 999_000n });
+    const { source } = await sourceFor(chain, fakeDecryptor({ [SET_ASIDE_HANDLE]: 5n, [SPENT_HANDLE]: 0n }));
+
+    expect((await source.snapshot())[0]?.setAside).toBe(5n);
+  });
+
+  it("picks up a session opened while it runs, and reads each only once", async () => {
+    const chain = baseChain({ count: 6n });
+    const { source, readContract } = await sourceFor(
+      chain,
+      fakeDecryptor({ [SET_ASIDE_HANDLE]: 5n, [SPENT_HANDLE]: 0n }),
+    );
+    expect(await source.snapshot()).toEqual([]);
+
+    chain.count = 7n;
+    expect((await source.snapshot()).map((entry) => entry.sessionId)).toEqual([7n]);
+    readContract.mockClear();
     await source.snapshot();
 
-    const openedCall = getLogs.mock.calls.find(
-      (call) => (call[0] as { event: { name: string } }).event.name === "SessionOpened",
-    );
-    expect((openedCall?.[0] as { args?: { apiId?: bigint } }).args?.apiId).toBe(API_ID);
+    expect(readContract.mock.calls.map((call) => call[0].functionName)).toEqual(["sessionCount"]);
+  });
+
+  it("goes on from where it was when a read fails part of the way", async () => {
+    const chain = baseChain({ count: 30n });
+    const { source, readContract } = await sourceFor(chain, fakeDecryptor({}));
+    const answer = readContract.getMockImplementation();
+    readContract.mockImplementation(async (params) => {
+      if (params.args?.[0] === 30n) throw new Error("rate limited");
+      return answer?.(params) as never;
+    });
+    await expect(source.snapshot()).rejects.toThrow("rate limited");
+
+    if (answer !== undefined) readContract.mockImplementation(answer);
+    readContract.mockClear();
+    expect((await source.snapshot()).map((entry) => entry.sessionId)).toEqual([7n]);
+    const asked = readContract.mock.calls.map((call) => call[0].args?.[0]).filter((id) => id !== undefined);
+    expect(asked).not.toContain(1n);
+    expect(asked).toContain(30n);
   });
 
   it("reads the log range in windows, because public endpoints cap it", async () => {
@@ -152,13 +191,11 @@ describe("reading sessions off the chain", () => {
     const { source, getLogs } = await sourceFor(chain, fakeDecryptor({}), 20n);
     await source.snapshot();
 
-    // Blocks 10 to 70 in windows of 20: four windows, four events each.
-    const windows = getLogs.mock.calls.filter(
-      (call) => (call[0] as { event: { name: string } }).event.name === "SessionOpened",
-    );
-    expect(windows.length).toBe(4);
-    expect(windows[0]?.[0]).toMatchObject({ fromBlock: 10n, toBlock: 29n });
-    expect(windows[3]?.[0]).toMatchObject({ fromBlock: 70n, toBlock: 70n });
+    // Fifty blocks before the head, so 20 to 70 in windows of 20.
+    const windows = getLogs.mock.calls.filter((call) => call[0].event.name === "Settled");
+    expect(windows.length).toBe(3);
+    expect(windows[0]?.[0]).toMatchObject({ fromBlock: 20n, toBlock: 39n });
+    expect(windows[2]?.[0]).toMatchObject({ fromBlock: 60n, toBlock: 70n });
   });
 
   it("does not re-read blocks it has already seen", async () => {
@@ -177,11 +214,12 @@ describe("reading sessions off the chain", () => {
 describe("state that changes", () => {
   it("takes revokedAt from the block the revoke landed in, as the contract did", async () => {
     const chain = baseChain();
-    chain.logs.push({ event: "SessionRevoked", blockNumber: 60n, args: { sessionId: 7n } });
-    chain.timestamps["60"] = 1_700_000_500n;
-    chain.session.revokedAt = 1_700_000_500n;
-
     const { source } = await sourceFor(chain, fakeDecryptor({ [SET_ASIDE_HANDLE]: 1n, [SPENT_HANDLE]: 0n }));
+    expect((await source.snapshot())[0]?.revokedAt).toBe(0n);
+
+    chain.logs.push({ event: "SessionRevoked", blockNumber: 105n, args: { sessionId: 7n } });
+    chain.timestamps["105"] = 1_700_000_500n;
+    chain.head = 110n;
     const [session] = await source.snapshot();
 
     expect(session?.revokedAt).toBe(1_700_000_500n);
@@ -189,10 +227,11 @@ describe("state that changes", () => {
 
   it("marks a session closed", async () => {
     const chain = baseChain();
-    chain.logs.push({ event: "SessionClosed", blockNumber: 60n, args: { sessionId: 7n } });
-    chain.session.closed = true;
-
     const { source } = await sourceFor(chain, fakeDecryptor({ [SET_ASIDE_HANDLE]: 1n, [SPENT_HANDLE]: 0n }));
+    expect((await source.snapshot())[0]?.closed).toBe(false);
+
+    chain.logs.push({ event: "SessionClosed", blockNumber: 105n, args: { sessionId: 7n } });
+    chain.head = 110n;
     const [session] = await source.snapshot();
 
     expect(session?.closed).toBe(true);

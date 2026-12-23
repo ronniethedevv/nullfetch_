@@ -22,8 +22,6 @@ export interface ChainSessionSourceOptions {
   client: PublicClient;
   vault: Address;
   apiId: bigint;
-  /** The block the vault was deployed in. Reading from 0 would scan the whole chain. */
-  deploymentBlock: bigint;
   decryptor: Decryptor;
   /** Blocks per `getLogs` window. Public RPC endpoints cap the range they will scan. */
   logWindow?: bigint;
@@ -36,8 +34,16 @@ interface RawSession {
   spentDirty: boolean;
 }
 
+/** Sessions read from the contract at once. */
+const SESSIONS_AT_ONCE = 25n;
+
+/**
+ * How many blocks before the first head to read events from. A public endpoint is many nodes, and the one that
+ * described the sessions may be a few blocks behind the one that gave the head.
+ */
+const START_OVERLAP = 50n;
+
 const EVENTS = {
-  opened: abiEvent("SessionOpened"),
   revoked: abiEvent("SessionRevoked"),
   closed: abiEvent("SessionClosed"),
   settled: abiEvent("Settled"),
@@ -46,11 +52,12 @@ const EVENTS = {
 /**
  * A session source backed by the chain.
  *
- * Events are the feed and `getSession` is the authority: a log tells the gate which sessions to
- * care about, and the contract's own view says what state each is in. Reading the view for a
- * session the gate already holds would cost one call per session per poll for state that only
- * changes when an event fires, so it is read once, when the session first appears, and again only
- * for the fields an event says have moved.
+ * The contract numbers its sessions, so new ones are found by its count and read from its own view. Events
+ * say only what has changed since: reading the view of every session on every poll would cost a call each for
+ * state that moves when an event fires.
+ *
+ * Nothing here reads old events. Providers throw them away after a while, and a gate that needed them would
+ * stop being able to start, and would take longer to start every day until then.
  */
 export async function createChainSessionSource(options: ChainSessionSourceOptions): Promise<SessionSource> {
   const { client, vault, apiId, decryptor } = options;
@@ -59,11 +66,17 @@ export async function createChainSessionSource(options: ChainSessionSourceOption
 
   const known = new Map<string, RawSession>();
   const timestamps = new Map<string, bigint>();
-  let cursor = options.deploymentBlock;
+  /** The next block to read events from. Unset until the sessions have been read once. */
+  let cursor: bigint | undefined;
+  /** The highest session id read so far. */
+  let lastSession = 0n;
 
   return {
     async snapshot(): Promise<SessionRecord[]> {
+      // The head first: anything that happens after it is in a block the next poll reads.
       const head = await client.getBlockNumber();
+      await findNewSessions();
+      cursor ??= head > START_OVERLAP ? head - START_OVERLAP : 0n;
       if (head >= cursor) {
         await readLogs(cursor, head);
         cursor = head + 1n;
@@ -73,6 +86,29 @@ export async function createChainSessionSource(options: ChainSessionSourceOption
     },
   };
 
+  async function findNewSessions(): Promise<void> {
+    const count = await client.readContract({ address: vault, abi: VAULT_ABI, functionName: "sessionCount" });
+    while (lastSession < count) {
+      const last = lastSession + SESSIONS_AT_ONCE < count ? lastSession + SESSIONS_AT_ONCE : count;
+      const ids = Array.from({ length: Number(last - lastSession) }, (_, index) => lastSession + 1n + BigInt(index));
+      const found = await Promise.all(ids.map(async (sessionId) => ({ sessionId, ...(await readSession(sessionId)) })));
+      for (const session of found) {
+        // The count is for the whole vault, so most of these may belong to other sellers.
+        if (session.apiId !== apiId) continue;
+        const { sessionId, buyer, sessionKey, pricePerCall, expiresAt, revokedAt, closed } = session;
+        known.set(sessionId.toString(10), {
+          spentDirty: true,
+          record: { sessionId, buyer, apiId, sessionKey, pricePerCall, expiresAt, revokedAt, closed },
+        });
+      }
+      lastSession = last;
+    }
+  }
+
+  function readSession(sessionId: bigint) {
+    return client.readContract({ address: vault, abi: VAULT_ABI, functionName: "getSession", args: [sessionId] });
+  }
+
   async function readLogs(fromBlock: bigint, toBlock: bigint): Promise<void> {
     for (let start = fromBlock; start <= toBlock; start += logWindow) {
       const end = start + logWindow - 1n > toBlock ? toBlock : start + logWindow - 1n;
@@ -81,38 +117,11 @@ export async function createChainSessionSource(options: ChainSessionSourceOption
   }
 
   async function readWindow(fromBlock: bigint, toBlock: bigint): Promise<void> {
-    const [opened, revoked, closed, settled] = await Promise.all([
-      client.getLogs({ address: vault, event: EVENTS.opened, args: { apiId }, fromBlock, toBlock }),
+    const [revoked, closed, settled] = await Promise.all([
       client.getLogs({ address: vault, event: EVENTS.revoked, fromBlock, toBlock }),
       client.getLogs({ address: vault, event: EVENTS.closed, fromBlock, toBlock }),
       client.getLogs({ address: vault, event: EVENTS.settled, args: { apiId }, fromBlock, toBlock }),
     ]);
-
-    for (const log of opened) {
-      const { sessionId, buyer, sessionKey, pricePerCall, expiresAt } = log.args;
-      if (
-        sessionId === undefined ||
-        buyer === undefined ||
-        sessionKey === undefined ||
-        pricePerCall === undefined ||
-        expiresAt === undefined
-      ) {
-        continue;
-      }
-      known.set(sessionId.toString(10), {
-        spentDirty: true,
-        record: {
-          sessionId,
-          buyer,
-          apiId,
-          sessionKey,
-          pricePerCall,
-          expiresAt,
-          revokedAt: 0n,
-          closed: false,
-        },
-      });
-    }
 
     // Revoke and close index only the session id, so these arrive for every API. Anything this
     // gate does not hold belongs to another seller.
@@ -160,12 +169,7 @@ export async function createChainSessionSource(options: ChainSessionSourceOption
 
     const handles = new Map<string, { setAside: Hex; spent: Hex }>();
     for (const entry of needed) {
-      const session = await client.readContract({
-        address: vault,
-        abi: VAULT_ABI,
-        functionName: "getSession",
-        args: [entry.record.sessionId],
-      });
+      const session = await readSession(entry.record.sessionId);
       // The view is the authority on these, and a log the gate missed would otherwise leave them
       // wrong until the next restart.
       entry.record.closed = session.closed;
