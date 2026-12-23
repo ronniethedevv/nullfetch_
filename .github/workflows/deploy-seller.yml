@@ -1,0 +1,100 @@
+name: deploy-seller
+
+# Puts the demo seller on Fly.io, with the settings in apps/demo-rpc/fly.toml. Started by hand only: it
+# replaces the running seller. The first run also creates the app and its volume.
+#
+# Three repository secrets. FLY_API_TOKEN is an organization token, because the app does not exist before
+# the first run. SETTLER_PRIVATE_KEY is the listing's settler. BNB_SMART_CHAIN_TESTNET_RPC_URL is optional,
+# and a public endpoint is used without it.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-seller
+  cancel-in-progress: false
+
+env:
+  CONFIG: apps/demo-rpc/fly.toml
+  FLYCTL_VERSION: 0.5.40
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install flyctl
+        run: |
+          curl -fsSL https://fly.io/install.sh | sh -s "$FLYCTL_VERSION"
+          echo "$HOME/.fly/bin" >> "$GITHUB_PATH"
+          echo "APP=$(sed -n 's/^app = "\(.*\)"$/\1/p' "$CONFIG")" >> "$GITHUB_ENV"
+          echo "REGION=$(sed -n 's/^primary_region = "\(.*\)"$/\1/p' "$CONFIG")" >> "$GITHUB_ENV"
+
+      - name: Create the app and its volume, if they are not there
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          if [ -z "$FLY_API_TOKEN" ]; then echo "::error::The secret FLY_API_TOKEN is not set."; exit 1; fi
+          if ! flyctl status --app "$APP" > /dev/null 2>&1; then
+            org="$(flyctl orgs list --json | jq -r 'keys[0]')"
+            flyctl apps create --name "$APP" --org "$org"
+          fi
+          # One volume and one machine. The gate remembers which requests it has seen in its own process,
+          # so a second machine would serve a replay that the first had refused.
+          if [ "$(flyctl volumes list --app "$APP" --json | jq length)" = 0 ]; then
+            flyctl volumes create nullfetch_state --app "$APP" --region "$REGION" --size 1 --yes
+          fi
+
+      - name: Hand over the secrets
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          SETTLER_PRIVATE_KEY: ${{ secrets.SETTLER_PRIVATE_KEY }}
+          RPC_URL: ${{ secrets.BNB_SMART_CHAIN_TESTNET_RPC_URL }}
+        run: |
+          # Through standard input, never as arguments, and nothing here prints a value.
+          key="$(tr -d '[:space:]' <<< "$SETTLER_PRIVATE_KEY")"
+          key="0x${key#0x}"
+          if ! [[ "$key" =~ ^0x[0-9a-fA-F]{64}$ ]]; then
+            echo "::error::SETTLER_PRIVATE_KEY is missing, or is not a private key of 64 hex characters."
+            exit 1
+          fi
+          # Read first and on its own, so that failing to read it stops here and is not taken for an empty list.
+          known="$(flyctl secrets list --app "$APP" --json)"
+          {
+            printf 'SETTLER_PRIVATE_KEY=%s\n' "$key"
+            printf 'BNB_SMART_CHAIN_TESTNET_RPC_URL=%s\n' "${RPC_URL:-https://bsc-testnet-rpc.publicnode.com}"
+            # Made once and then left alone: a new one would orphan the decryption rights signed under the old.
+            if [[ "$known" != *TRANSPORT_KEY_DERIVATION_SECRET* ]]; then
+              printf 'TRANSPORT_KEY_DERIVATION_SECRET=%s\n' "$(openssl rand -hex 32)"
+            fi
+          } | flyctl secrets import --app "$APP" --stage
+
+      - name: Deploy
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: flyctl deploy --config "$CONFIG" --dockerfile apps/demo-rpc/Dockerfile --remote-only --ha=false --yes
+
+      - name: Check that it answers as the listing it is meant to be
+        run: |
+          want="$(sed -n 's/^  NF_API_ID = "\(.*\)"$/\1/p' "$CONFIG")"
+          for _ in $(seq 1 30); do
+            got="$(curl -fsS --max-time 10 "https://$APP.fly.dev/healthz" || true)"
+            echo "${got:-no answer yet}"
+            if [ "$(jq -r .apiId <<< "${got:-null}")" = "$want" ]; then exit 0; fi
+            sleep 5
+          done
+          echo "::error::https://$APP.fly.dev does not answer as listing $want."
+          exit 1
+
+      - name: Show the seller's log if anything went wrong
+        if: failure()
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: flyctl logs --app "$APP" --no-tail || true

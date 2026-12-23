@@ -2,23 +2,16 @@
 # to this file; Fly is here because it gives a persistent volume on the free tier, and the gate's
 # state file is the one thing this app cannot afford to lose on a redeploy.
 #
-#   fly launch --no-deploy --copy-config --dockerfile apps/demo-rpc/Dockerfile
-#   fly volumes create nullfetch_state --size 1 --region lhr
-#   fly secrets set SETTLER_PRIVATE_KEY=... TRANSPORT_KEY_DERIVATION_SECRET=... \
-#       BNB_SMART_CHAIN_TESTNET_RPC_URL=... DEMO_UPSTREAM_RPC_URL=...
-#   fly deploy
+# The deploy-seller workflow puts it there: it creates the app and the volume the first time, hands over
+# the secrets, and deploys. By hand it is the same steps in .github/workflows/deploy-seller.yml, from the
+# repository root, because the image needs the root lockfile. One machine only, which is --ha=false: the
+# gate remembers the requests it has seen in its own process.
 #
-# Run fly launch from the repository root: the image needs the root lockfile.
-#
-# REGISTER THE LISTING FIRST, and do it after `fly launch`, which is what fixes the hostname.
-# NF_API_ID and NF_PUBLIC_ORIGIN below have to describe one listing: buyers sign the origin of
-# that listing's registered endpoint, and the gate verifies against NF_PUBLIC_ORIGIN. A listing's
-# endpoint is written once by registerApi and no function changes it afterwards, so this cannot be
-# corrected later by editing the listing. The seller reads the listing at startup and refuses to
-# boot on a mismatch rather than serving 401s, so a wrong pairing here shows up in `fly logs`.
-#
-# The two demo listings on chain 97 are registered at http://127.0.0.1:8787/rpc, for running the
-# seller locally. Neither can be used from a host. Register one for this app and use its id:
+# REGISTER THE LISTING FIRST. NF_API_ID and NF_PUBLIC_ORIGIN below have to describe one listing: buyers
+# sign the origin of that listing's registered endpoint, and the gate verifies against NF_PUBLIC_ORIGIN. A
+# listing's endpoint is written once by registerApi and no function changes it afterwards. The seller reads
+# the listing at startup and refuses to boot on a mismatch rather than serving 401s, so a wrong pairing
+# here shows up in the log. For an app of your own, change the name and register it:
 #
 #   cast send $VAULT "registerApi(string,string,uint64,address)" \
 #       "NullFetch demo RPC" "https://nullfetch-seller.fly.dev/rpc" 1000 $SELLER \
@@ -28,6 +21,8 @@
 
 app = "nullfetch-seller"
 primary_region = "lhr"
+# Settling peaks at about 370 MB of the 512. This is for the day it needs more.
+swap_size_mb = 512
 
 [build]
   dockerfile = "apps/demo-rpc/Dockerfile"
@@ -37,19 +32,21 @@ primary_region = "lhr"
   NF_HOST = "0.0.0.0"
   NF_PORT = "8787"
   NF_STATE_PATH = "/data/gate-state.json"
-  # Fly puts its proxy in front, so the caller's address is the last entry of x-forwarded-for
-  # rather than the socket address. Wrong here and /nf/whoami reports Fly instead of the caller.
-  NF_TRUSTED_PROXY_HOPS = "1"
+  # Two, though there is one proxy: Fly adds the caller's address to x-forwarded-for and then its own.
+  # With 1 here /nf/whoami reports Fly instead of the caller.
+  NF_TRUSTED_PROXY_HOPS = "2"
+  # Settling a batch takes close to twenty seconds of processor time, and a machine this size is allowed a
+  # sixteenth of one processor over time. The default of two minutes would need more than that.
+  NF_SETTLE_INTERVAL_MS = "600000"
+  DEMO_UPSTREAM_RPC_URL = "https://bsc-testnet-rpc.publicnode.com"
   # The listing registered above, and the origin buyers sign for it. NF_PUBLIC_ORIGIN must be a
   # bare origin with no path and no trailing slash: the gate compares it byte for byte against what
-  # was signed. Set NF_API_ID to the id the registration returned; the 1 here is the local demo
-  # listing and the seller will refuse to start with it, which is the point.
-  NF_API_ID = "1"
+  # was signed.
+  NF_API_ID = "10"
   NF_PUBLIC_ORIGIN = "https://nullfetch-seller.fly.dev"
 
 # Secrets, set with `fly secrets set` and never in this file:
-#   SETTLER_PRIVATE_KEY, TRANSPORT_KEY_DERIVATION_SECRET,
-#   BNB_SMART_CHAIN_TESTNET_RPC_URL, DEMO_UPSTREAM_RPC_URL
+#   SETTLER_PRIVATE_KEY, TRANSPORT_KEY_DERIVATION_SECRET, BNB_SMART_CHAIN_TESTNET_RPC_URL
 
 [[mounts]]
   source = "nullfetch_state"
@@ -65,7 +62,7 @@ primary_region = "lhr"
   auto_start_machines = true
 
   [[http_service.checks]]
-    grace_period = "30s"
+    grace_period = "60s"
     interval = "30s"
     timeout = "5s"
     method = "GET"

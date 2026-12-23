@@ -46,7 +46,7 @@ docker build -f apps/demo-rpc/Dockerfile --target gate -t nullfetch-gate .
 docker build -f apps/demo-rpc/Dockerfile -t nullfetch-seller .
 ```
 
-`apps/demo-rpc/fly.toml` is one worked example of a host. Fly is there because it gives a
+`apps/demo-rpc/fly.toml` is one worked example of a host, and the `deploy-seller` workflow puts it there. Fly is there because it gives a
 persistent volume on the free tier, which the next section explains the need for. Nothing in the
 image is specific to it.
 
@@ -111,10 +111,15 @@ rename it. Setting neither leaves the process on 8787 while the host routes some
 
 `NF_TRUSTED_PROXY_HOPS` is how many proxies sit in front. Almost every container host puts exactly
 one load balancer there, so the caller's address is the last entry of `x-forwarded-for` rather than
-the socket address. Leave it at 0 behind a proxy and `/nf/whoami` reports the load balancer, which
+the socket address. Fly.io adds its own address after the caller's, so there it is 2. Leave it at 0 behind a proxy and `/nf/whoami` reports the load balancer, which
 makes the Routing Report's seller-view leg meaningless. Set it too high and a caller can forge the
 address by sending the header themselves. Nothing about metering or payment depends on it; only
 that one endpoint does.
+
+**Settling is the heavy part.** Encrypting a batch takes close to twenty seconds of processor time, however
+many sessions are in it. It runs in a thread of its own, so buyers are answered meanwhile. On a small shared
+machine, which gets a fraction of a processor over time, raise `NF_SETTLE_INTERVAL_MS` to ten minutes. Memory
+peaks at about 370 MB, so 512 MB is enough.
 
 ### What your API sees
 
@@ -235,17 +240,11 @@ in front with a challenge page, routed callers will fail: Nym's exit addresses a
 enumerable from its network API and commercial blocklist feeds carry them. Test a paid call through
 the mixnet before settling on a host.
 
-## What has not been tried
+## What has been tried
 
-Neither image has been built. The container tooling in the environment this was written in has a
-Docker client and no daemon, so `docker build` cannot run here.
+Both images were built and run on 2026-12-23 against the live vault, and CI builds them on every push. The
+gate served paid calls from its container and settled them on chain. Stopped and started again, it still had
+the usage it had not settled. Neither runs as root, and with no settings each stops and names the first one
+it needs.
 
-What was checked instead, and is worth more than a build that merely succeeds: the exact install the
-Dockerfile runs, `npm ci --omit=dev --ignore-scripts` against only the manifests it copies, resolves
-in a clean tree. The seller then starts from that production-only dependency tree, with the
-environment the image sets, and serves: `PORT` injected at 8099 is the port it listens on, `/healthz`
-answers 200, `/rpc` refuses an unsigned request with a 403, `/nf/whoami` with one trusted hop
-reports the address the proxy appended and ignores one a caller forges ahead of it, and the state
-file is written on shutdown. The gate was started the same way, from a tree without the demo seller's
-source in it: it reads its listing from the chain, answers `/nf/healthz`, and writes its state file on
-shutdown.
+`/nf/whoami` reports the address the proxy appended and ignores one a caller forges ahead of it.
