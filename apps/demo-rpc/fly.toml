@@ -9,6 +9,22 @@
 #   fly deploy
 #
 # Run fly launch from the repository root: the image needs the root lockfile.
+#
+# REGISTER THE LISTING FIRST, and do it after `fly launch`, which is what fixes the hostname.
+# NF_API_ID and NF_PUBLIC_ORIGIN below have to describe one listing: buyers sign the origin of
+# that listing's registered endpoint, and the gate verifies against NF_PUBLIC_ORIGIN. A listing's
+# endpoint is written once by registerApi and no function changes it afterwards, so this cannot be
+# corrected later by editing the listing. The seller reads the listing at startup and refuses to
+# boot on a mismatch rather than serving 401s, so a wrong pairing here shows up in `fly logs`.
+#
+# The two demo listings on chain 97 are registered at http://127.0.0.1:8787/rpc, for running the
+# seller locally. Neither can be used from a host. Register one for this app and use its id:
+#
+#   cast send $VAULT "registerApi(string,string,uint64,address)" \
+#       "NullFetch demo RPC" "https://nullfetch-seller.fly.dev/rpc" 1000 $SELLER \
+#       --rpc-url $R --private-key $SELLER_KEY
+#
+# The id is in the ApiRegistered event, and `cast call $VAULT "apiCount()(uint256)"` is the newest.
 
 app = "nullfetch-seller"
 primary_region = "lhr"
@@ -24,9 +40,10 @@ primary_region = "lhr"
   # Fly puts its proxy in front, so the caller's address is the last entry of x-forwarded-for
   # rather than the socket address. Wrong here and /nf/whoami reports Fly instead of the caller.
   NF_TRUSTED_PROXY_HOPS = "1"
-  # The API's registry id and the origin buyers sign. NF_PUBLIC_ORIGIN must be a bare origin with
-  # no path and no trailing slash: the gate compares it byte for byte against what was signed, and
-  # anything else rejects every request with a 401.
+  # The listing registered above, and the origin buyers sign for it. NF_PUBLIC_ORIGIN must be a
+  # bare origin with no path and no trailing slash: the gate compares it byte for byte against what
+  # was signed. Set NF_API_ID to the id the registration returned; the 1 here is the local demo
+  # listing and the seller will refuse to start with it, which is the point.
   NF_API_ID = "1"
   NF_PUBLIC_ORIGIN = "https://nullfetch-seller.fly.dev"
 

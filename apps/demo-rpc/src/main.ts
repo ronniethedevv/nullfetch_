@@ -16,6 +16,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { bscTestnet } from "viem/chains";
 import { loadConfig } from "./config.ts";
 import type { DemoConfig } from "./config.ts";
+import { listingOriginError, listingOriginProblem } from "./listing-origin.ts";
 import { createDemoRequestHandler } from "./server.ts";
 
 export interface RunningSeller {
@@ -56,6 +57,19 @@ export async function startSeller(env: NodeJS.ProcessEnv = process.env): Promise
     deploymentBlock: deployment.deploymentBlock,
     decryptor,
   });
+
+  // The listing is the chain's to define as well, and disagreeing with it about the origin costs
+  // every request rather than some usage. Checked here, before anything binds a port, because the
+  // failure is otherwise invisible: the seller starts, /healthz passes, and each paid call comes
+  // back 401 with a log line saying only that the signature did not verify.
+  const api = await publicClient.readContract({
+    address: deployment.vault,
+    abi: VAULT_ABI,
+    functionName: "getApi",
+    args: [config.apiId],
+  });
+  const problem = listingOriginProblem(api.endpoint, config.publicOrigin);
+  if (problem !== undefined) throw new Error(listingOriginError(config.apiId, problem));
 
   // `GRACE` comes off the contract rather than from configuration: the settlement window is the
   // chain's to define, and a seller that disagreed about it would either settle too late or give

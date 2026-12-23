@@ -54,6 +54,17 @@ Required, and the process refuses to start without any of them:
 origin each request was signed over, so a path, a trailing slash or a mismatched port rejects every
 request with a 401 and the logs say only that the signature did not verify.
 
+It has to be the origin of `NF_API_ID`'s registered endpoint, because that is what buyers sign.
+**Register the listing for the address you will serve on, and do it before you deploy.** A
+listing's endpoint is written once by `registerApi`; `updateApi` changes the settler, the price and
+the active flag, and nothing changes the endpoint, so a seller that moves needs a new listing
+rather than an edit. The two demo listings on chain 97 are registered at `http://127.0.0.1:8787/rpc`
+for local runs, and cannot be served from a host.
+
+The seller reads the listing at startup and refuses to start when the two disagree, naming both
+values. That check is there because the alternative is a process that looks healthy and rejects
+every paid request.
+
 The rest have defaults, and the image sets the three that a container has to change:
 
 | Variable                | Default        | In the image |
