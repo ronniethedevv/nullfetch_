@@ -3,6 +3,8 @@
 
 export { AllowanceLedger } from "./allowance.ts";
 export { assertBatch, createChainSettler } from "./chain-settler.ts";
+export { createEncryptionThread } from "./encryption-thread.ts";
+export type { EncryptedInput, EncryptionRequest, Encryptor } from "./encryption-thread.ts";
 export type { ChainSettlerOptions } from "./chain-settler.ts";
 export { createChainSessionSource } from "./chain.ts";
 export type { ChainSessionSourceOptions, Decryptor } from "./chain.ts";

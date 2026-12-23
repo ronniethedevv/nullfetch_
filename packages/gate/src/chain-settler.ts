@@ -3,6 +3,7 @@ import { bscTestnet, node } from "@zama-fhe/sdk/node";
 import { createConfig } from "@zama-fhe/sdk/viem";
 import type { FheChain } from "@zama-fhe/sdk/node";
 import type { Address, Hex, PublicClient, WalletClient } from "viem";
+import type { Encryptor } from "./encryption-thread.ts";
 import { GateStartupError } from "./errors.ts";
 import type { BatchSender, SettlementBatch } from "./settlement.ts";
 import { VAULT_ABI } from "./vault-abi.ts";
@@ -16,6 +17,11 @@ export interface ChainSettlerOptions {
   transportKeyPairDerivationSecret: string | Uint8Array;
   chain?: FheChain;
   relayerTimeoutMs?: number;
+  /**
+   * How a batch is encrypted. Without it the SDK does it on this thread, which answers nothing else for
+   * many seconds. Anything that also serves requests wants `createEncryptionThread`.
+   */
+  encrypt?: Encryptor;
 }
 
 /**
@@ -44,6 +50,18 @@ export function createChainSettler(options: ChainSettlerOptions): BatchSender {
     transportKeyPairDerivationSecret: options.transportKeyPairDerivationSecret,
   });
 
+  const encrypt: Encryptor =
+    options.encrypt ??
+    (({ values, contract, sender }) =>
+      sdk.encrypt(
+        {
+          values: values.map((value) => ({ value, type: "euint64" as const })),
+          contractAddress: contract,
+          userAddress: sender,
+        },
+        { timeout },
+      ));
+
   return {
     async maxBatch(): Promise<number> {
       const value = await options.publicClient.readContract({
@@ -57,14 +75,11 @@ export function createChainSettler(options: ChainSettlerOptions): BatchSender {
     async send(batch: SettlementBatch): Promise<Hex> {
       assertBatch(batch);
 
-      const { encryptedValues, inputProof } = await sdk.encrypt(
-        {
-          values: batch.cumulative.map((value) => ({ value, type: "euint64" as const })),
-          contractAddress: options.vault,
-          userAddress: account.address,
-        },
-        { timeout },
-      );
+      const { encryptedValues, inputProof } = await encrypt({
+        values: batch.cumulative,
+        contract: options.vault,
+        sender: account.address,
+      });
 
       const hash = await options.walletClient.writeContract({
         address: options.vault,

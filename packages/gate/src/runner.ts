@@ -9,6 +9,7 @@ import { createChainSessionSource } from "./chain.ts";
 import type { GateConfig } from "./config.ts";
 import { createZamaDecryptor } from "./decrypt.ts";
 import { loadDeployment } from "./deployment.ts";
+import { createEncryptionThread } from "./encryption-thread.ts";
 import { createGate } from "./gate.ts";
 import { listingOriginError, listingOriginProblem } from "./listing-origin.ts";
 import { startPolling } from "./poll.ts";
@@ -113,6 +114,7 @@ export async function startGate(
       walletClient,
       vault: deployment.vault,
       transportKeyPairDerivationSecret: config.transportSecret,
+      encrypt: createEncryptionThread({ rpcUrl: config.rpcUrl }),
     }),
     apiId: config.apiId,
     graceSeconds,
