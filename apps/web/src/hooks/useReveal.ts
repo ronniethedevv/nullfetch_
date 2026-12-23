@@ -1,6 +1,7 @@
 import { useCallback } from "react";
-import { useDecryptValues, useGrantPermit, useHasPermit } from "@zama-fhe/react-sdk";
+import { useDecryptValues, useHasPermit } from "@zama-fhe/react-sdk";
 import type { Address, Hex } from "viem";
+import { usePermit } from "./usePermit.ts";
 
 /**
  * Revealing encrypted numbers, on a tap and never before.
@@ -38,7 +39,7 @@ export interface Reveal {
 export function useReveal(vault: Address | undefined, handles: readonly Hex[]): Reveal {
   const contracts = vault === undefined ? [] : [vault];
   const permit = useHasPermit({ contractAddresses: contracts }, { enabled: vault !== undefined });
-  const grant = useGrantPermit();
+  const grant = usePermit();
 
   const unlocked = permit.data === true;
   // Zero handles decrypt to nothing, and an unset handle is all zeroes rather than absent, so both

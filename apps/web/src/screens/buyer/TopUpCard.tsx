@@ -5,6 +5,7 @@ import type { Address } from "viem";
 import { TxState } from "../../components/Tx.tsx";
 import { parseAmount } from "../../lib/format.ts";
 import { CHAIN } from "../../config/rpc.ts";
+import { usePermit } from "../../hooks/usePermit.ts";
 import { FAUCET_AMOUNT, TOKEN_DECIMALS } from "../../lib/token.ts";
 import type { Deployment } from "../../lib/deployment.ts";
 
@@ -48,6 +49,9 @@ export function TopUpCard({
   // is the chain's answer and not the wallet's.
   const shield = useShield({ address: deployment.token });
   const deposit = useConfidentialTransferAndCall({ address: deployment.token });
+  // The transfer reads the buyer's own balance first and would ask for this by itself, at the same
+  // time as anything else on the page that wants one. Asked for here, it waits its turn.
+  const permit = usePermit();
 
   const deposited = deposit.data?.txHash;
   useEffect(() => {
@@ -150,12 +154,14 @@ export function TopUpCard({
           <button
             type="button"
             className="ghost"
-            disabled={depositAmount === undefined || depositAmount === 0n || deposit.isPending}
+            disabled={depositAmount === undefined || depositAmount === 0n || permit.isPending || deposit.isPending}
             onClick={() => {
               if (depositAmount === undefined) return;
               // The vault credits the buyer from its ERC-7984 receiver hook, so the deposit is one
               // transfer with no separate approval and no operator grant.
-              deposit.mutate({ to: deployment.vault, amount: depositAmount, data: "0x" });
+              permit.mutate([deployment.token], {
+                onSuccess: () => deposit.mutate({ to: deployment.vault, amount: depositAmount, data: "0x" }),
+              });
             }}
           >
             Deposit
@@ -163,8 +169,8 @@ export function TopUpCard({
           <TxState
             explorer={deployment.explorer}
             hash={deposit.data?.txHash}
-            pending={deposit.isPending}
-            error={deposit.error}
+            pending={permit.isPending || deposit.isPending}
+            error={permit.error ?? deposit.error}
             waiting="Checking your balance and encrypting the amount. This can take half a minute, and then your wallet asks you to send it."
             mined={deposit.data === undefined ? undefined : "success"}
             done="Deposited"
