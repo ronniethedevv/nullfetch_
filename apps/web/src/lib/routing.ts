@@ -80,7 +80,9 @@ export interface RoutingStore {
 export function createRoutingStore(options: RoutingStoreOptions): RoutingStore {
   const routable = isRoutable(options.rpcUrl);
   const host = hostOf(options.rpcUrl);
-  const makeTunnel = options.createTunnel ?? ((slowLink) => createRealTunnel(slowLink ? { setup: SLOW_LINK } : {}));
+  const makeTunnel =
+    options.createTunnel ??
+    ((slowLink) => createRealTunnel({ checkHost: host, ...(slowLink ? { setup: SLOW_LINK } : {}) }));
   const direct = options.directFetch ?? ((input, init) => globalThis.fetch(input, init));
 
   const listeners = new Set<() => void>();
@@ -262,5 +264,7 @@ function reasonOf(error: unknown): string {
     // if something else shut the driver down. Switching off and on cannot undo it.
     return "The tunnel has been shut down. Nym's client cannot be started again in a page that has closed it, so reload the page to route again.";
   }
+  // Written in this repository rather than by the driver, so it can be shown as it is.
+  if (isNymError(error, "exit_silent")) return error.message;
   return "The tunnel did not come up. Building one picks an entry gateway and a route through the mixnet, and any step of that can fail or run out of time. Nothing was sent.";
 }

@@ -1,7 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isNymError } from "../src/errors.ts";
-import { DNS_TIMEOUT_MS, SLOW_LINK, createTunnel } from "../src/tunnel.ts";
-import type { MixDriver, SetupOptions } from "../src/tunnel.ts";
+import { DNS_TIMEOUT_MS, EXIT_CHECK_MS, EXIT_TRIES, SLOW_LINK, createTunnel } from "../src/tunnel.ts";
+import type { MixDriver, SetupOptions, SetupStage } from "../src/tunnel.ts";
 
 function fakeDriver(overrides: Partial<MixDriver> = {}): MixDriver & { setups: number } {
   const driver = {
@@ -162,5 +162,119 @@ describe("the tunnel", () => {
     await tunnel.ready();
 
     expect(tunnel.setupMs()).toBe(500);
+  });
+});
+
+/*
+ * Seen twice against the real mixnet in 24 tunnels: setup finishes, packets go out and not one comes back. The library
+ * notices after 100 seconds and then cannot build another tunnel in the same page.
+ */
+describe("an exit that sends nothing back", () => {
+  const silence = (): Promise<unknown> => new Promise(() => {});
+
+  /** A driver whose exits answer or not, in the order given, and which can be restarted like the web build. */
+  function exits(answers: readonly (() => Promise<unknown>)[], canRestart = true) {
+    const log: string[] = [];
+    let built = 0;
+    const driver = fakeDriver({
+      async setupMixTunnel() {
+        built += 1;
+        log.push(`setup ${built}`);
+      },
+      lookUp: (hostname) => {
+        log.push(`look up ${hostname}`);
+        return (answers[built - 1] ?? silence)();
+      },
+    });
+    if (canRestart) driver.restart = () => void log.push("restart");
+    return { driver, log };
+  }
+
+  async function settle(ready: Promise<void>, ms: number): Promise<unknown> {
+    const outcome = ready.then(
+      () => "ready",
+      (error: unknown) => error,
+    );
+    await vi.advanceTimersByTimeAsync(ms);
+    return outcome;
+  }
+
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it("is dropped, and another is used in its place", async () => {
+    const { driver, log } = exits([silence, async () => "203.0.113.7"]);
+    const stages: SetupStage[] = [];
+    const tunnel = createTunnel({ driver, checkHost: "gate.example.com", onStage: (stage) => stages.push(stage) });
+
+    expect(await settle(tunnel.ready(), EXIT_CHECK_MS)).toBe("ready");
+
+    expect(log).toEqual(["setup 1", "look up gate.example.com", "restart", "setup 2", "look up gate.example.com"]);
+    expect(stages).toEqual([
+      { step: "building", exit: 1 },
+      { step: "checking", exit: 1 },
+      { step: "building", exit: 2 },
+      { step: "checking", exit: 2 },
+    ]);
+  });
+
+  it("is never called ready, and nothing is sent through it", async () => {
+    const mixFetch = vi.fn(async () => new Response("routed"));
+    const { driver } = exits([]);
+    driver.mixFetch = mixFetch;
+    const tunnel = createTunnel({ driver, checkHost: "gate.example.com" });
+
+    const sent = tunnel.fetch("https://gate.example.com/rpc").then(
+      () => "sent",
+      (error: unknown) => error,
+    );
+    await vi.advanceTimersByTimeAsync(EXIT_CHECK_MS - 1);
+    expect(tunnel.state()).toBe("connecting");
+    await vi.advanceTimersByTimeAsync(EXIT_CHECK_MS * EXIT_TRIES);
+
+    expect(await sent).toSatisfy((error: unknown) => isNymError(error, "exit_silent"));
+    expect(tunnel.state()).toBe("failed");
+    expect(mixFetch).not.toHaveBeenCalled();
+  });
+
+  it("stops after a few, says the connection may be the reason, and leaves a clean start for the next try", async () => {
+    const { driver, log } = exits([silence, silence, async () => "203.0.113.7"]);
+    const tunnel = createTunnel({ driver, checkHost: "gate.example.com" });
+
+    const error = await settle(tunnel.ready(), EXIT_CHECK_MS * EXIT_TRIES);
+    expect((error as Error).message).toMatch(/^2 exit gateways in a row .*too slow.* No request was sent\.$/);
+    expect(log.at(-1)).toBe("restart");
+
+    expect(await settle(tunnel.ready(), 0)).toBe("ready");
+    expect(log.filter((line) => line.startsWith("setup"))).toHaveLength(3);
+  });
+
+  // Node's build of the library cannot be started twice, so there is no second exit to try.
+  it("is reported after one try where the driver cannot restart", async () => {
+    const { driver, log } = exits([silence, async () => "203.0.113.7"], false);
+    const error = await settle(createTunnel({ driver, checkHost: "gate.example.com" }).ready(), EXIT_CHECK_MS);
+    expect(isNymError(error, "exit_silent")).toBe(true);
+    expect(log).toEqual(["setup 1", "look up gate.example.com"]);
+  });
+
+  // A name that does not exist is an answer, and so is a refusal: the exit passed it on.
+  it("is not confused with an exit that says no", async () => {
+    const { driver, log } = exits([() => Promise.reject(new Error("no such name"))]);
+    expect(await settle(createTunnel({ driver, checkHost: "nowhere.example.com" }).ready(), 0)).toBe("ready");
+    expect(log).toHaveLength(2);
+  });
+
+  it("is not looked for unless a host to ask about is given", async () => {
+    const { driver, log } = exits([silence]);
+    expect(await settle(createTunnel({ driver }).ready(), 0)).toBe("ready");
+    expect(log).toEqual(["setup 1"]);
+  });
+
+  // The library takes one setup per start, failed ones included.
+  it("clears away a setup that failed, so that trying again can work", async () => {
+    const restart = vi.fn();
+    const driver = fakeDriver({ restart, setupMixTunnel: () => Promise.reject(new Error("no gateway answered")) });
+    await settle(createTunnel({ driver, checkHost: "gate.example.com" }).ready(), 0);
+    expect(restart).toHaveBeenCalledTimes(1);
   });
 });

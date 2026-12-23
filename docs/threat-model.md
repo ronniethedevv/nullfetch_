@@ -50,7 +50,9 @@ aside for it.
 
 **Nym, for network privacy, exactly as far as Nym documents.** The mixing and cover traffic are what
 resist someone watching both ends of a connection. This project claims nothing beyond that, and
-nothing about on-chain privacy from routing.
+nothing about on-chain privacy from routing. A person can turn on "My connection is slow", which sends much
+less cover traffic and so gives some of that resistance up. It is off by default, nothing in the code turns
+it on, and the routing report records it.
 
 ## The vault has no privileged role
 

@@ -95,6 +95,36 @@ on that. It is signed with a time the gate stops accepting after a minute, and i
 agent console and the agent demo first ask the seller's free `/nf/whoami`, up to three times, and sign
 nothing until it answers. If it never does, nothing was sent that could be charged for.
 
+Some exits do not work. In 2 of the 24 tunnels we brought up while measuring this, the exit gateway accepted the
+connection and then sent nothing back at all, and from the outside that looks like a tunnel that is up. So before the
+agent console, the buyer app or the agent demo calls a tunnel ready, it looks up the name of the host it is about to
+use, through the tunnel. If nothing comes back in 25 seconds, the web pages drop that exit and build a tunnel through
+another one, once. The agent demo runs in Node, where Nym's client can only be started once, so it stops and says so.
+No request is sent through an exit that has not answered.
+
+It also costs upload, all the time the tunnel is up. Nym's client sends a packet at a steady rate whether or
+not there is anything to say, so that someone watching the line cannot tell when a real request goes out. On
+a connection with less upload than that needs, the packets queue and real requests wait behind them until
+they time out. The tunnel comes up and then nothing gets through it. We measured where that starts by
+narrowing the upload of a machine running the agent console in Chrome, one to three runs at each speed, on 2026-12-23:
+
+| upload      | everything on (the default) | "My connection is slow" |
+| ----------- | --------------------------- | ----------------------- |
+| 2000 kbit/s | works                       |                         |
+| 1500        | works                       |                         |
+| 1300        | works                       |                         |
+| 1200        | works, 12 seconds a request |                         |
+| 1100        | tunnel up, no answers       | works                   |
+| 1000        | tunnel does not come up     | works                   |
+| 400         | tunnel does not come up     | works                   |
+| 250         |                             | works                   |
+| 200         |                             | tunnel up, no answers   |
+
+The switch, off by default, stops the steady stream and keeps the slower one of cover messages. The seller
+and the exit gateway see exactly what they saw before, and the seller still does not get your address. What
+gets weaker is the protection against someone watching your own connection, who can tell more easily when
+you send. The routing report says which way a run was made.
+
 Two consequences worth stating. Routed calls use a 60 second timeout, which is long enough that a
 screen has to show tunnel state rather than appear frozen. And aborting or timing out does not
 cancel a request already inside the tunnel, so a call that failed on your side may still have been

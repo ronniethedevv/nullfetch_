@@ -10,6 +10,8 @@
 export const NYM_ERROR_CODES = [
   /** `setupMixTunnel` rejected. The memoized promise is cleared so the next call tries again. */
   "tunnel_setup_failed",
+  /** The tunnel came up and nothing came back through it, so it was given up on before any request was made. */
+  "exit_silent",
   /** A routed request was made before the tunnel was ready. */
   "tunnel_not_ready",
   /** The tunnel is up and a free request to the seller got no answer, so no paid one was sent. */

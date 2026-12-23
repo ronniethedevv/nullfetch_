@@ -28,6 +28,10 @@ export interface MixDriver {
   setupMixTunnel(options?: SetupOptions): Promise<void>;
   mixFetch(input: string | URL | Request, init?: RequestInit): Promise<Response>;
   disconnectMixTunnel(): Promise<void>;
+  /** Looks a name up through the tunnel, which only works if the exit sends something back. */
+  lookUp?(hostname: string): Promise<unknown>;
+  /** Throws the tunnel away so that the next setup builds another. Only the web build has it. */
+  restart?(): void;
 }
 
 export interface Tunnel {
@@ -52,11 +56,35 @@ export interface TunnelOptions {
   /** Defaults to `@nymproject/mix-fetch`, imported on first use. */
   driver?: MixDriver;
   setup?: SetupOptions;
+  /**
+   * A host to look up through the tunnel before calling it ready.
+   *
+   * Some exit gateways accept a connection and then send nothing back, and until something is asked for that looks the
+   * same as a working one. With this set, such an exit is dropped and another is tried where the driver can restart.
+   */
+  checkHost?: string;
+  /** Told what is happening, since the whole of it can take over a minute. */
+  onStage?: (stage: SetupStage) => void;
   /** Milliseconds. Defaults to 60,000: Nym's own figure for setup is 4 to 30 seconds. */
   timeoutMs?: number;
   now?: () => number;
 }
 
+/** `exit` counts from 1. */
+export interface SetupStage {
+  step: "building" | "checking";
+  exit: number;
+}
+
+/**
+ * How many exits to try.
+ *
+ * 2 of the 24 we got while measuring were silent, so two in a row is rare and points at the connection
+ * instead: with too little upload every exit looks silent, and trying more of them only takes longer to say so.
+ */
+export const EXIT_TRIES = 2;
+/** How long an exit gets to send something back. A lookup took one to twelve seconds where it worked at all. */
+export const EXIT_CHECK_MS = 25_000;
 /** How long a routed call waits by default. The first request to a host can take seconds. */
 export const ROUTED_TIMEOUT_MS = 60_000;
 /**
@@ -102,15 +130,46 @@ export function createTunnel(options: TunnelOptions = {}): Tunnel {
     if (driver !== undefined) return driver;
     // Imported here rather than at module load: the package pulls in a wasm bundle, and a CLI
     // running in direct mode should not pay for it.
-    const module = (await import("@nymproject/mix-fetch")) as unknown as MixDriver;
-    driver = module;
-    return module;
+    const [fetching, base] = await Promise.all([import("@nymproject/mix-fetch"), import("@nymproject/mix-tunnel")]);
+    const loaded: MixDriver = {
+      setupMixTunnel: (setupOptions) => fetching.setupMixTunnel(setupOptions),
+      mixFetch: (input, init) => fetching.mixFetch(input, init),
+      disconnectMixTunnel: () => fetching.disconnectMixTunnel(),
+      lookUp: async (hostname) => (await base.getMixTunnel()).mixDNS(hostname),
+    };
+    // Added by the web app's build. See apps/web/src/config/mixnet-build.ts.
+    const { restartMixTunnel } = base as { restartMixTunnel?: () => void };
+    if (restartMixTunnel !== undefined) loaded.restart = restartMixTunnel;
+    driver = loaded;
+    return loaded;
   }
 
   async function connect(): Promise<void> {
     const started = now();
     const mix = await load();
+    const tries = mix.restart === undefined ? 1 : EXIT_TRIES;
 
+    try {
+      for (let exit = 1; ; exit += 1) {
+        options.onStage?.({ step: "building", exit });
+        await build(mix);
+        if (options.checkHost === undefined || mix.lookUp === undefined) break;
+        options.onStage?.({ step: "checking", exit });
+        if (await exitAnswers(mix.lookUp(options.checkHost))) break;
+        if (exit >= tries) throw silentExit(tries);
+        mix.restart?.();
+      }
+      state = "ready";
+      setupMs = now() - started;
+    } catch (error) {
+      state = "failed";
+      // What is left behind cannot be set up a second time, so without this the next attempt would fail as well.
+      mix.restart?.();
+      throw error;
+    }
+  }
+
+  async function build(mix: MixDriver): Promise<void> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(
@@ -132,10 +191,7 @@ export function createTunnel(options: TunnelOptions = {}): Tunnel {
       await dropOldIdentities(globalThis.indexedDB);
       const setupOptions = { dnsTimeoutMs: DNS_TIMEOUT_MS, clientId: newClientId(), ...options.setup };
       await Promise.race([mix.setupMixTunnel(setupOptions), deadline]);
-      state = "ready";
-      setupMs = now() - started;
     } catch (error) {
-      state = "failed";
       throw error instanceof NymError
         ? error
         : new NymError("tunnel_setup_failed", `The tunnel did not come up: ${messageOf(error)}. Nothing was sent.`);
@@ -190,6 +246,34 @@ export function createTunnel(options: TunnelOptions = {}): Tunnel {
       }
     },
   };
+}
+
+/**
+ * Whether anything came back. Any outcome counts, a failed lookup included: a name that does not exist is the exit
+ * passing on an answer. Only silence does not.
+ */
+async function exitAnswers(lookup: Promise<unknown>): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const silence = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), EXIT_CHECK_MS);
+  });
+  const answer = lookup.then(
+    () => true,
+    () => true,
+  );
+  try {
+    return await Promise.race([answer, silence]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function silentExit(tries: number): NymError {
+  const what = tries === 1 ? "The exit gateway" : `${tries} exit gateways in a row`;
+  return new NymError(
+    "exit_silent",
+    `${what} sent nothing back. Now and then an exit is broken, and on a connection too slow for the filler Nym's client sends, all of them look broken. No request was sent.`,
+  );
 }
 
 function messageOf(error: unknown): string {

@@ -4,6 +4,7 @@ import { defineConfig } from "vite";
 import type { Plugin, PreviewServer, ViteDevServer } from "vite";
 import { AGENT_PATHS, agentCsp } from "./src/agent/csp.ts";
 import { DEFAULT_RPC_URL, dashboardCsp } from "./src/config/csp.ts";
+import { isMixTunnelModule, makeRestartable } from "./src/config/mixnet-build.ts";
 
 /**
  * The app is a static site with two pages: the dashboards, and the agent console, which needs its
@@ -46,11 +47,21 @@ function cspHeaders(dev: boolean): Plugin {
   };
 }
 
+/** See `src/config/mixnet-build.ts` for what this changes and why. */
+function restartableMixnet(): Plugin {
+  return {
+    name: "nullfetch-restartable-mixnet",
+    transform: (code, id) => (isMixTunnelModule(id) ? { code: makeRestartable(code), map: null } : undefined),
+  };
+}
+
 export default defineConfig(({ command, isPreview }) => ({
   // `command` is "serve" for `vite preview` as well as for the dev server, so preview would get
   // the dev relaxations and the one command meant to rehearse production would rehearse something
   // else. `isPreview` is the only thing that tells them apart.
-  plugins: [react(), cspHeaders(command === "serve" && isPreview !== true)],
+  plugins: [react(), restartableMixnet(), cspHeaders(command === "serve" && isPreview !== true)],
+  // Bundled ahead of time in development they would skip the plugin above. Both are plain modules already.
+  optimizeDeps: { exclude: ["@nymproject/mix-fetch", "@nymproject/mix-tunnel"] },
   server: {
     fs: { allow: ["../.."] },
   },

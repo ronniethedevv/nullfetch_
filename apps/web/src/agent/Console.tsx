@@ -8,11 +8,11 @@ import { appLinks } from "../lib/nav.ts";
 // detector, which pulls `node:diagnostics_channel` into the bundle.
 import { createNymFetch } from "../../../../packages/nym/src/fetch.ts";
 import { installLeakGuard } from "../../../../packages/nym/src/guard.ts";
-import { SETUP_TIMEOUT_MS, SLOW_LINK, createTunnel } from "../../../../packages/nym/src/tunnel.ts";
+import { EXIT_CHECK_MS, SETUP_TIMEOUT_MS, SLOW_LINK, createTunnel } from "../../../../packages/nym/src/tunnel.ts";
 import type { LeakGuard } from "../../../../packages/nym/src/guard.ts";
 import type { RoutedFlow } from "../../../../packages/nym/src/fetch.ts";
 import type { RoutingReport } from "../../../../packages/nym/src/report.ts";
-import type { Tunnel } from "../../../../packages/nym/src/tunnel.ts";
+import type { SetupStage, Tunnel } from "../../../../packages/nym/src/tunnel.ts";
 import {
   buildPageReport,
   classifyRefusals,
@@ -39,6 +39,8 @@ const CHAIN_ID = 97;
 
 type TunnelPhase = "idle" | "connecting" | "ready" | "failed";
 
+const FIRST_STAGE: SetupStage = { step: "building", exit: 1 };
+
 /** Not connected is where everyone starts, so it is not dressed as a warning. */
 const PHASE_PILL: Record<TunnelPhase, { text: string; tone: string }> = {
   idle: { text: "Not connected", tone: "" },
@@ -64,6 +66,7 @@ export function Console(): React.ReactElement {
   const [setupMs, setSetupMs] = useState<number | undefined>(undefined);
   // Asked before connecting and fixed after: the client takes its settings once per tunnel.
   const [slowLink, setSlowLink] = useState(false);
+  const [setupStage, setSetupStage] = useState<SetupStage>(FIRST_STAGE);
   const [remainingMs, setRemainingMs] = useState<number>(SETUP_TIMEOUT_MS);
 
   const [flows, setFlows] = useState<RoutedFlow[]>([]);
@@ -103,19 +106,26 @@ export function Console(): React.ReactElement {
   useEffect(() => {
     if (phase !== "connecting") return;
     const started = Date.now();
+    // Each step has its own limit, so the count starts again with each.
+    const limit = setupStage.step === "building" ? SETUP_TIMEOUT_MS : EXIT_CHECK_MS;
+    setRemainingMs(limit);
     const timer = setInterval(() => {
-      setRemainingMs(Math.max(0, SETUP_TIMEOUT_MS - (Date.now() - started)));
+      setRemainingMs(Math.max(0, limit - (Date.now() - started)));
     }, 1000);
     return () => clearInterval(timer);
-  }, [phase]);
+  }, [phase, setupStage]);
 
   const connect = useCallback(async (): Promise<void> => {
     setPhase("connecting");
     setTunnelError(undefined);
-    setRemainingMs(SETUP_TIMEOUT_MS);
+    setSetupStage(FIRST_STAGE);
     // A fresh tunnel each attempt. The old one memoized its own setup, and a retry has to be a
     // real attempt rather than the first failure handed back again.
-    const tunnel = createTunnel(slowLink ? { setup: SLOW_LINK } : {});
+    const tunnel = createTunnel({
+      ...(sellerHost === undefined ? {} : { checkHost: sellerHost }),
+      ...(slowLink ? { setup: SLOW_LINK } : {}),
+      onStage: setSetupStage,
+    });
     tunnelRef.current = tunnel;
     try {
       await tunnel.ready();
@@ -125,7 +135,7 @@ export function Console(): React.ReactElement {
       setPhase("failed");
       setTunnelError(error instanceof Error ? error.message : "The tunnel did not come up.");
     }
-  }, [slowLink]);
+  }, [sellerHost, slowLink]);
 
   useEffect(() => {
     return () => {
@@ -294,6 +304,7 @@ export function Console(): React.ReactElement {
           phase={phase}
           error={tunnelError}
           setupMs={setupMs}
+          stage={setupStage}
           remainingMs={remainingMs}
           slowLink={slowLink}
           onSlowLink={setSlowLink}
@@ -434,12 +445,13 @@ function TunnelCard(props: {
   phase: TunnelPhase;
   error: string | undefined;
   setupMs: number | undefined;
+  stage: SetupStage;
   remainingMs: number;
   slowLink: boolean;
   onSlowLink: (slow: boolean) => void;
   onConnect: () => void;
 }): React.ReactElement {
-  const { phase, error, setupMs, remainingMs, slowLink, onSlowLink, onConnect } = props;
+  const { phase, error, setupMs, stage, remainingMs, slowLink, onSlowLink, onConnect } = props;
   return (
     <div className="card w5">
       <div className="spread">
@@ -462,7 +474,11 @@ function TunnelCard(props: {
       ) : null}
       {phase === "connecting" ? (
         <p className="dim">
-          Connecting. The first connection takes several seconds. Giving up in {Math.ceil(remainingMs / 1000)}s.
+          {stage.exit > 1 ? "The first exit gateway sent nothing back, so this is trying another one. " : ""}
+          {stage.step === "building"
+            ? "Connecting. The first connection takes several seconds."
+            : "Connected. Checking that something comes back through the exit."}{" "}
+          Giving up in {Math.ceil(remainingMs / 1000)}s.
         </p>
       ) : null}
       {phase === "ready" ? (
@@ -525,8 +541,8 @@ function CallCard({
       </p>
       {result.unreached === true && !slowLink ? (
         <p>
-          If it keeps happening, your upload may be too slow for the filler Nym's client sends. Reload this page, tick
-          "My connection is slow" and connect again.
+          If it keeps happening, your upload may be too slow for the filler Nym's client sends. Reload this page, turn
+          on "My connection is slow" and connect again.
         </p>
       ) : null}
     </>

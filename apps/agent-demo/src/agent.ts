@@ -64,7 +64,12 @@ export async function runAgent(run: RunOptions): Promise<AgentResult> {
   // whole point of the phase.
   const detector = routed ? (run.detector ?? createBypassDetector({ declaredDirect: declaredDirect() })) : undefined;
 
-  const tunnel = routed ? createTunnel(run.driver === undefined ? {} : { driver: run.driver }) : undefined;
+  const tunnel = routed
+    ? createTunnel({
+        checkHost: new URL(options.gate).hostname,
+        ...(run.driver === undefined ? {} : { driver: run.driver }),
+      })
+    : undefined;
 
   try {
     if (tunnel !== undefined) {
