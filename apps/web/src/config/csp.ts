@@ -12,10 +12,16 @@
  * `frame-ancestors 'none'` matters separately: without it a wallet-connected dashboard with
  * "Withdraw everything" and "Revoke" on it can be framed.
  *
- * Only four hosts are needed, and each is here for a reason that can be checked:
+ * Only five hosts are needed, and each is here for a reason that can be checked:
  *
  * - the RPC endpoint the app reads from, which is `VITE_RPC_URL` or the public BNB testnet node;
- * - `relayer.testnet.zama.org`, the relayer that encrypts inputs and answers decryption requests;
+ * - `relayer.testnet.zama.org`, the relayer that checks encrypted inputs and answers decryption
+ *   requests;
+ * - the bucket Zama publishes its encryption key in. The relayer hands out the address, at
+ *   `/v2/keyurl`, so it is in no package. Without it numbers can be read and nothing can be
+ *   encrypted: a deposit or an approval stops at "Encryption failed". It is the one bucket and not
+ *   `*.amazonaws.com`, where anyone can rent a place to send a buyer's key to. The live test,
+ *   `npm run smoke:testnet`, fails if Zama moves it;
  * - `ethereum-sepolia-rpc.publicnode.com`, which the SDK's `bscTestnet` record names for key
  *   verification, so decryption fails without it;
  * - `bsc-testnet.bnbchain.org`, that record's own network endpoint, kept because the app overrides
@@ -40,6 +46,7 @@ export const DEFAULT_RPC_URL = "https://bsc-testnet-rpc.publicnode.com";
 /** The hosts the SDK names for this chain, beyond whichever RPC endpoint the app is pointed at. */
 export const SDK_HOSTS = [
   "https://relayer.testnet.zama.org",
+  "https://zama-mpc-testnet-public-efd88e2b.s3.eu-west-1.amazonaws.com",
   "https://ethereum-sepolia-rpc.publicnode.com",
   "https://bsc-testnet.bnbchain.org",
 ] as const;

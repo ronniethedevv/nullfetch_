@@ -15,7 +15,6 @@ import type { Api, Session } from "../lib/vault.ts";
 export interface VaultReads {
   isLoading: boolean;
   error: Error | null;
-  refetch: () => void;
 }
 
 export interface SessionWithId extends Session {
@@ -82,10 +81,6 @@ export function useApis(vault: Address | undefined): VaultReads & { apis: ApiWit
     apis,
     isLoading: count.isLoading || reads.isLoading,
     error: count.error ?? reads.error ?? null,
-    refetch: () => {
-      void count.refetch();
-      void reads.refetch();
-    },
   };
 }
 
@@ -127,10 +122,6 @@ export function useAllSessions(vault: Address | undefined): VaultReads & { sessi
     sessions,
     isLoading: count.isLoading || reads.isLoading,
     error: count.error ?? reads.error ?? null,
-    refetch: () => {
-      void count.refetch();
-      void reads.refetch();
-    },
   };
 }
 

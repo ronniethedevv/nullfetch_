@@ -343,6 +343,25 @@ async function waitFor<T>(what: string, timeoutMs: number, probe: () => Promise<
 
 // -------------------------------------------------------------------- main
 
+/**
+ * Whether the web app may fetch the key it encrypts with.
+ *
+ * Zama's relayer says where that key is, and the app's content security policy has to name the host.
+ * Nothing else in this script would notice if it did not: Node has no such policy, so deposits work
+ * from here and fail for everyone in a browser.
+ */
+async function checkWebPolicy(): Promise<void> {
+  const answer = await fetch("https://relayer.testnet.zama.org/v2/keyurl");
+  const hosts = new Set((await answer.text()).match(/https:\/\/[^/"]+/g) ?? []);
+  if (hosts.size === 0) throw new Error("The relayer did not say where the encryption key is.");
+  const config = readFileSync(join(ROOT, "apps", "web", "vercel.json"), "utf8");
+  for (const host of hosts) {
+    if (!config.includes(` ${host} `)) {
+      throw new Error(`The web app cannot encrypt: ${host} is not in apps/web/src/config/csp.ts and vercel.json.`);
+    }
+  }
+}
+
 async function main(): Promise<void> {
   const options = plan(process.argv.slice(2));
   const rpcUrl = required("BNB_SMART_CHAIN_TESTNET_RPC_URL");
@@ -364,6 +383,7 @@ async function main(): Promise<void> {
   console.log(`chain ${chainId}, vault ${addresses.vault}`);
   console.log(`buyer ${buyer.address}`);
   console.log(`seller and settler ${seller.address}`);
+  await checkWebPolicy();
 
   const ledger = new Ledger();
 

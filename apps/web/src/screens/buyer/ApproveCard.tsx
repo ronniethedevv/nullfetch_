@@ -296,7 +296,8 @@ export function ApproveCard({
       </button>
 
       <p className="dim small">
-        The cap is encrypted before it is sent. The set-aside is the smaller of the cap and your balance.
+        The cap is encrypted before it is sent, which can take half a minute. The set-aside is the smaller of the cap
+        and your balance.
       </p>
 
       <TxState

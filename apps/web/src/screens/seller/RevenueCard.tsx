@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useWaitForTransactionReceipt, useWriteContract } from "wagmi";
 import type { Hex } from "viem";
 import { TxState } from "../../components/Tx.tsx";
@@ -19,15 +20,21 @@ export function RevenueCard({
   deployment,
   handle,
   reveal,
+  onWithdrawn,
 }: {
   deployment: Deployment;
   handle: Hex | undefined;
   reveal: Reveal;
+  onWithdrawn: () => void;
 }): React.ReactElement {
   const write = useWriteContract();
   // The wallet returns a hash on broadcast. Until the receipt lands this card must not say the
   // money moved.
   const receipt = useWaitForTransactionReceipt({ hash: write.data });
+  const mined = receipt.data?.status === "success" ? write.data : undefined;
+  useEffect(() => {
+    if (mined !== undefined) onWithdrawn();
+  }, [mined, onWithdrawn]);
   const value = handle === undefined ? undefined : reveal.values[handle];
 
   return (

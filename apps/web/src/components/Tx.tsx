@@ -24,14 +24,24 @@ export interface TxStateProps {
    * known. `"reverted"` is shown as a failure: the transaction exists on chain and did nothing.
    */
   mined?: "success" | "reverted" | undefined;
+  /** What to say while it is under way, when that is more than a wallet and a block. */
+  waiting?: string | undefined;
 }
 
-export function TxState({ explorer, hash, pending, error, done, mined }: TxStateProps): React.ReactElement | null {
+export function TxState({
+  explorer,
+  hash,
+  pending,
+  error,
+  done,
+  mined,
+  waiting,
+}: TxStateProps): React.ReactElement | null {
   if (error != null) {
     return <p className="notice err">{plainError(error)}</p>;
   }
   if (pending === true) {
-    return <p className="dim">Waiting for your wallet, then for the transaction to be mined.</p>;
+    return <p className="dim">{waiting ?? "Waiting for your wallet, then for the transaction to be mined."}</p>;
   }
   if (hash === undefined) return null;
   const link = (
@@ -72,6 +82,16 @@ export function plainError(error: Error): string {
   }
   if (/rate limit|429|too many requests/i.test(message)) {
     return "The RPC endpoint is rate limiting. Wait a moment and try again.";
+  }
+  // The three ways a deposit can stop inside the SDK, before a wallet is asked to send anything.
+  if (/insufficient confidential balance/i.test(message)) {
+    return "Your wallet does not hold that much cUSDC. Convert more first, or enter less. Nothing was sent.";
+  }
+  if (/balance validation failed/i.test(message)) {
+    return "Your cUSDC balance could not be read. Wait a few seconds and try again. Nothing was sent.";
+  }
+  if (/encryption failed/i.test(message)) {
+    return "The amount could not be encrypted. Reload the page and try again. Nothing was sent.";
   }
   const [first = "Something went wrong."] = message.split("\n");
   return first.length > 200 ? `${first.slice(0, 200)}…` : first;

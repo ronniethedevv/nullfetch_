@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { plainError } from "../src/components/Tx.tsx";
+import { readContractQueryKey, readContractsQueryKey } from "wagmi/query";
+import { isChainRead } from "../src/hooks/useVaultRefresh.ts";
 import { isLiveHandle, revealedValues } from "../src/hooks/useReveal.ts";
 import { rangeFrom } from "../src/hooks/useVaultReads.ts";
 
@@ -14,6 +16,15 @@ describe("turning an error into words", () => {
 
   it("points at the faucet when there is no gas", () => {
     expect(plainError(new Error("insufficient funds for gas"))).toMatch(/faucet/);
+  });
+
+  // The words are the SDK's own, from 3.9.2. A person who has just pressed Deposit saw "Encryption
+  // failed" and nothing else, or an amount in base units.
+  it("says what to do when a deposit stops before the wallet is asked", () => {
+    const short = "Insufficient confidential balance: requested 5000000, available 0 (token: 0xbD87)";
+    expect(plainError(new Error(short))).toMatch(/Convert more first.*Nothing was sent/);
+    expect(plainError(new Error("Balance validation failed (token: 0xbD87)"))).toMatch(/try again.*Nothing was sent/);
+    expect(plainError(new Error("Encryption failed"))).toMatch(/Reload the page.*Nothing was sent/);
   });
 
   it("never returns a stack trace", () => {
@@ -87,5 +98,15 @@ describe("enumerating ids", () => {
 
   it("caps the multicall rather than building one the RPC refuses", () => {
     expect(rangeFrom(10_000n)).toHaveLength(500);
+  });
+});
+
+describe("what is read again after a transaction", () => {
+  // The keys are wagmi's own, so a wagmi that files its reads elsewhere fails here and not by
+  // leaving an old balance on the screen.
+  it("is every read of the chain, under the names wagmi gives them", () => {
+    expect(isChainRead(readContractQueryKey({ chainId: 97 }))).toBe(true);
+    expect(isChainRead(readContractsQueryKey({ contracts: [] }))).toBe(true);
+    expect(isChainRead(["zama.decryption", {}])).toBe(false);
   });
 });

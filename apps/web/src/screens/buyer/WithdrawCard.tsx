@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useWaitForTransactionReceipt, useWriteContract } from "wagmi";
 import { TxState } from "../../components/Tx.tsx";
 import { CHAIN } from "../../config/rpc.ts";
@@ -13,11 +14,21 @@ import type { Deployment } from "../../lib/deployment.ts";
  * spent in between. That is a real limitation of this design and the screen says so rather than
  * leaving a buyer to find out from a block explorer.
  */
-export function WithdrawCard({ deployment }: { deployment: Deployment }): React.ReactElement {
+export function WithdrawCard({
+  deployment,
+  onWithdrawn,
+}: {
+  deployment: Deployment;
+  onWithdrawn: () => void;
+}): React.ReactElement {
   const write = useWriteContract();
   // The wallet returns a hash on broadcast. Until the receipt lands this card must not say the
   // money moved, and a revert has to read as a failure rather than as success.
   const receipt = useWaitForTransactionReceipt({ hash: write.data });
+  const mined = receipt.data?.status === "success" ? write.data : undefined;
+  useEffect(() => {
+    if (mined !== undefined) onWithdrawn();
+  }, [mined, onWithdrawn]);
   return (
     <section className="card w6 fill">
       <h2>Withdraw</h2>

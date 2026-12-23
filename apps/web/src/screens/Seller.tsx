@@ -8,6 +8,7 @@ import {
   useMaxTextBytes,
 } from "../hooks/useVaultReads.ts";
 import { useReveal } from "../hooks/useReveal.ts";
+import { useVaultRefresh } from "../hooks/useVaultRefresh.ts";
 import { ConnectCard } from "../components/ConnectCard.tsx";
 import { ReadNotice } from "../components/ReadNotice.tsx";
 import { ApisCard } from "./seller/ApisCard.tsx";
@@ -38,8 +39,9 @@ export function SellerScreen(): React.ReactElement {
   const grace = useGrace(deployment?.vault);
   const maxTextBytes = useMaxTextBytes(deployment?.vault);
   const revenueHandle = useConfidentialRevenueHandle(deployment?.vault, address);
-  const { apis, refetch: refetchApis, error: apisError } = useApis(deployment?.vault);
-  const { sessions, refetch: refetchSessions, error: sessionsError } = useAllSessions(deployment?.vault);
+  const { apis, error: apisError } = useApis(deployment?.vault);
+  const { sessions, error: sessionsError } = useAllSessions(deployment?.vault);
+  const refresh = useVaultRefresh();
   const readFailed = apisError !== null || sessionsError !== null;
 
   const handles: Hex[] = revenueHandle === undefined ? [] : [revenueHandle];
@@ -57,21 +59,17 @@ export function SellerScreen(): React.ReactElement {
   }
 
   const mine = apis.filter((api) => sameAddress(api.owner, address));
-  const refetch = (): void => {
-    refetchApis();
-    refetchSessions();
-  };
 
   return (
     <>
       <ReadNotice failed={readFailed} />
-      <RevenueCard deployment={deployment} handle={revenueHandle} reveal={reveal} />
+      <RevenueCard deployment={deployment} handle={revenueHandle} reveal={reveal} onWithdrawn={refresh} />
       <ApisCard
         deployment={deployment}
         apis={mine}
         sessions={sessions}
         grace={grace}
-        onChanged={refetch}
+        onChanged={refresh}
         readFailed={readFailed}
       />
       {/* `key` on the account: the settler field is seeded from the connected address once, so
@@ -82,7 +80,7 @@ export function SellerScreen(): React.ReactElement {
           deployment={deployment}
           account={address}
           maxTextBytes={maxTextBytes === undefined ? FALLBACK_MAX_TEXT_BYTES : Number(maxTextBytes)}
-          onRegistered={refetch}
+          onRegistered={refresh}
         />
       </div>
       <GateCard apis={mine} rpcUrl={RPC_URL} />

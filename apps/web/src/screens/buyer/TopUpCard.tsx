@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useWriteContract, useWaitForTransactionReceipt } from "wagmi";
 import { useShield, useConfidentialTransferAndCall } from "@zama-fhe/react-sdk";
 import type { Address } from "viem";
@@ -30,7 +30,15 @@ const USDC_ABI = [
  * after which nothing about the amount is public again, and the note under the card says so
  * rather than leaving a buyer to assume the whole flow was private.
  */
-export function TopUpCard({ deployment, account }: { deployment: Deployment; account: Address }): React.ReactElement {
+export function TopUpCard({
+  deployment,
+  account,
+  onDeposited,
+}: {
+  deployment: Deployment;
+  account: Address;
+  onDeposited: () => void;
+}): React.ReactElement {
   const [wrapInput, setWrapInput] = useState("10");
   const [depositInput, setDepositInput] = useState("5");
 
@@ -40,6 +48,11 @@ export function TopUpCard({ deployment, account }: { deployment: Deployment; acc
   // is the chain's answer and not the wallet's.
   const shield = useShield({ address: deployment.token });
   const deposit = useConfidentialTransferAndCall({ address: deployment.token });
+
+  const deposited = deposit.data?.txHash;
+  useEffect(() => {
+    if (deposited !== undefined) onDeposited();
+  }, [deposited, onDeposited]);
 
   const wrapAmount = parseAmount(wrapInput, TOKEN_DECIMALS);
   const depositAmount = parseAmount(depositInput, TOKEN_DECIMALS);
@@ -122,6 +135,9 @@ export function TopUpCard({ deployment, account }: { deployment: Deployment; acc
             03
           </b>
           <h3>Deposit into NullFetch</h3>
+          <p className="dim small">
+            Your wallet may ask for a signature first, which reads your own cUSDC balance and spends nothing.
+          </p>
           <label>
             Amount
             <input
@@ -149,6 +165,7 @@ export function TopUpCard({ deployment, account }: { deployment: Deployment; acc
             hash={deposit.data?.txHash}
             pending={deposit.isPending}
             error={deposit.error}
+            waiting="Checking your balance and encrypting the amount. This can take half a minute, and then your wallet asks you to send it."
             mined={deposit.data === undefined ? undefined : "success"}
             done="Deposited"
           />

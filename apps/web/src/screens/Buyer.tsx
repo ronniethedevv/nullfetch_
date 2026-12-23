@@ -1,6 +1,7 @@
 import { useAccount } from "wagmi";
 import { useApis, useBuyerSessions, useConfidentialBalanceHandle, useGrace } from "../hooks/useVaultReads.ts";
 import { useReveal } from "../hooks/useReveal.ts";
+import { useVaultRefresh } from "../hooks/useVaultRefresh.ts";
 import { BalanceCard } from "./buyer/BalanceCard.tsx";
 import { TopUpCard } from "./buyer/TopUpCard.tsx";
 import { ApproveCard } from "./buyer/ApproveCard.tsx";
@@ -28,7 +29,8 @@ export function BuyerScreen(): React.ReactElement {
   const grace = useGrace(deployment?.vault);
   const balanceHandle = useConfidentialBalanceHandle(deployment?.vault, address);
   const { apis, error: apisError } = useApis(deployment?.vault);
-  const { sessions, refetch, error: sessionsError } = useBuyerSessions(deployment?.vault, address);
+  const { sessions, error: sessionsError } = useBuyerSessions(deployment?.vault, address);
+  const refresh = useVaultRefresh();
   // One flag for the screen: which of the two reads failed changes nothing a buyer can act on.
   const readFailed = apisError !== null || sessionsError !== null;
 
@@ -58,7 +60,7 @@ export function BuyerScreen(): React.ReactElement {
         apis={apis}
         grace={grace}
         reveal={reveal}
-        onChanged={refetch}
+        onChanged={refresh}
         readFailed={readFailed}
       />
       {/* `key` on the account: ApproveCard shows a one-time session private key until it is
@@ -70,12 +72,12 @@ export function BuyerScreen(): React.ReactElement {
           deployment={deployment}
           account={address}
           apis={apis}
-          onOpened={refetch}
+          onOpened={refresh}
           readFailed={readFailed}
         />
       </div>
-      <TopUpCard key={address} deployment={deployment} account={address} />
-      <WithdrawCard deployment={deployment} />
+      <TopUpCard key={address} deployment={deployment} account={address} onDeposited={refresh} />
+      <WithdrawCard deployment={deployment} onWithdrawn={refresh} />
       <RoutingCard />
     </>
   );
