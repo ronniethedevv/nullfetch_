@@ -76,13 +76,15 @@ export function SellerScreen(): React.ReactElement {
       />
       {/* `key` on the account: the settler field is seeded from the connected address once, so
           without this a switch left the previous account proposed as settler. */}
-      <RegisterCard
-        key={address}
-        deployment={deployment}
-        account={address}
-        maxTextBytes={maxTextBytes === undefined ? FALLBACK_MAX_TEXT_BYTES : Number(maxTextBytes)}
-        onRegistered={refetch}
-      />
+      <div className="w5 track">
+        <RegisterCard
+          key={address}
+          deployment={deployment}
+          account={address}
+          maxTextBytes={maxTextBytes === undefined ? FALLBACK_MAX_TEXT_BYTES : Number(maxTextBytes)}
+          onRegistered={refetch}
+        />
+      </div>
       <GateCard apis={mine} rpcUrl={RPC_URL} />
     </>
   );

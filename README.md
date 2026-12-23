@@ -411,9 +411,9 @@ const client = createNullFetchClient({
 });
 ```
 
-The client never retries a paid call, and hands a redirect back rather than following it. Aborting does not cancel a request already inside the tunnel,
-so the gate may have served and metered it either way. Whether to repeat it belongs to whoever is
-paying.
+The client never retries a paid call, and hands a redirect back rather than following it. Aborting
+does not cancel a request already inside the tunnel, so the gate may have served and metered it
+either way. Whether to repeat it belongs to whoever is paying.
 
 ## Security and limits
 

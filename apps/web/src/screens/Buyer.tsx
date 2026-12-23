@@ -64,14 +64,16 @@ export function BuyerScreen(): React.ReactElement {
       {/* `key` on the account: ApproveCard shows a one-time session private key until it is
           dismissed, and without this React kept the same instance across a wallet account switch,
           leaving one account's key on screen for whoever was now connected. */}
-      <ApproveCard
-        key={address}
-        deployment={deployment}
-        account={address}
-        apis={apis}
-        onOpened={refetch}
-        readFailed={readFailed}
-      />
+      <div className="w5 track">
+        <ApproveCard
+          key={address}
+          deployment={deployment}
+          account={address}
+          apis={apis}
+          onOpened={refetch}
+          readFailed={readFailed}
+        />
+      </div>
       <TopUpCard key={address} deployment={deployment} account={address} />
       <WithdrawCard deployment={deployment} />
       <RoutingCard />

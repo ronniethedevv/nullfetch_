@@ -51,7 +51,7 @@ export function RegisterCard({
     touched ? problemFor(problems, field) : undefined;
 
   return (
-    <section className="card w5 follow">
+    <section className="card follow">
       <h2>Register an API</h2>
 
       <label>
@@ -78,6 +78,9 @@ export function RegisterCard({
         Price per call in cUSDC
         <input inputMode="decimal" value={priceInput} onChange={(event) => setPriceInput(event.target.value)} />
       </label>
+      <p className="dim small">
+        What your cheapest route costs. The gate can charge a whole multiple of it for the others.
+      </p>
       {show("price") !== undefined && <p className="notice err small">{show("price")}</p>}
 
       <label>

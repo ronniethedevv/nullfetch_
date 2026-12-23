@@ -5,7 +5,7 @@ import { decodeEventLog, isAddress } from "viem";
 import type { Address, Hex } from "viem";
 import { TxState } from "../../components/Tx.tsx";
 import { CopyButton } from "../../components/Value.tsx";
-import { parseAmount, shortAddress } from "../../lib/format.ts";
+import { formatAmount, parseAmount, shortAddress } from "../../lib/format.ts";
 import { TOKEN_DECIMALS } from "../../lib/token.ts";
 import { CHAIN } from "../../config/rpc.ts";
 import { VAULT_ABI, expiryFromDays, isLinkableEndpoint } from "../../lib/vault.ts";
@@ -100,7 +100,7 @@ export function ApproveCard({
 
   if (shown !== null) {
     return (
-      <section className="card w5">
+      <section className="card">
         <h2>Your app is approved</h2>
         {shown.session.length > 0 ? (
           <>
@@ -141,7 +141,7 @@ export function ApproveCard({
   }
 
   return (
-    <section className="card w5 follow">
+    <section className="card follow">
       <h2>Approve an app</h2>
 
       <label>
@@ -178,6 +178,10 @@ export function ApproveCard({
             ) : (
               <span>{chosen.endpoint}</span>
             )}
+          </p>
+          <p className="dim small">
+            {formatAmount(chosen.pricePerCall, TOKEN_DECIMALS)} cUSDC a call. The seller can charge a multiple of that
+            for some routes, and lists them at <code>/nf/info</code> on that address.
           </p>
           <p className="notice warn small">
             Not verified by NullFetch. Anyone can register a listing under any name. Check the owner address against the
