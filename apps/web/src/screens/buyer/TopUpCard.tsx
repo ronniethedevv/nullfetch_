@@ -36,6 +36,8 @@ export function TopUpCard({ deployment, account }: { deployment: Deployment; acc
 
   const mint = useWriteContract();
   const mintReceipt = useWaitForTransactionReceipt({ hash: mint.data });
+  // These two resolve once the transaction is mined and throw if it reverted, so having data at all
+  // is the chain's answer and not the wallet's.
   const shield = useShield({ address: deployment.token });
   const deposit = useConfidentialTransferAndCall({ address: deployment.token });
 
@@ -70,7 +72,8 @@ export function TopUpCard({ deployment, account }: { deployment: Deployment; acc
             explorer={deployment.explorer}
             hash={mint.data}
             pending={mint.isPending || mintReceipt.isLoading}
-            error={mint.error}
+            error={mint.error ?? mintReceipt.error}
+            mined={mintReceipt.data?.status}
             done="100 test USDC minted"
           />
         </li>
@@ -101,6 +104,7 @@ export function TopUpCard({ deployment, account }: { deployment: Deployment; acc
             hash={shield.data?.txHash}
             pending={shield.isPending}
             error={shield.error}
+            mined={shield.data === undefined ? undefined : "success"}
             done="Converted to cUSDC"
           />
         </li>
@@ -133,6 +137,7 @@ export function TopUpCard({ deployment, account }: { deployment: Deployment; acc
             hash={deposit.data?.txHash}
             pending={deposit.isPending}
             error={deposit.error}
+            mined={deposit.data === undefined ? undefined : "success"}
             done="Deposited"
           />
         </li>

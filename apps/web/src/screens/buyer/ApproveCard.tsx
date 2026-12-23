@@ -281,7 +281,8 @@ export function ApproveCard({
         explorer={deployment.explorer}
         hash={open.data}
         pending={open.isPending || receipt.isLoading}
-        error={encrypt.error ?? open.error}
+        error={encrypt.error ?? open.error ?? receipt.error}
+        mined={receipt.data?.status}
         done="Session opened"
       />
     </section>
