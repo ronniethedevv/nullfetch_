@@ -134,7 +134,7 @@ export function gateSnippet(options: { chainId: number; vault: Address; apiId: b
   return [
     "import { createGate, createRequestHandler } from '@nullfetch/gate';",
     "",
-    "const gate = createGate({",
+    "const gate = await createGate({",
     `  chainId: ${options.chainId},`,
     `  vault: '${options.vault}',`,
     `  apiId: ${options.apiId.toString(10)}n,`,

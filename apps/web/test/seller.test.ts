@@ -112,7 +112,9 @@ describe("the gate snippet", () => {
     expect(snippet).toContain("chainId: 97");
     expect(snippet).toContain(VAULT);
     expect(snippet).toContain("apiId: 3n");
-    expect(snippet).toContain("createGate");
+    // `createGate` reads its state file, so it is async. Without the await a seller hands the request
+    // handler a promise.
+    expect(snippet).toContain("await createGate(");
   });
 
   it("agrees with the settings block about the origin, or one of the two causes a 401", () => {
