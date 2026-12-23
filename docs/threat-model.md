@@ -180,26 +180,28 @@ seller's. Page code that opened a WebSocket straight to a seller would reach it,
 does not see WebSockets either. Nothing in the console opens one. That is a property of the code, not
 of the policy, and it is stated here rather than claimed away.
 
-**A buyer reaches a seller's API with the seller's key.** That is what a gate is for, and it means the
-list of routes in `NF_ROUTES` is a security boundary for the seller. The gate will not start without
-one. It is matched against the path that was signed, refuses paths that climb once an encoded slash
-is decoded, and drops the headers some servers read as a different path or method. An API with some
-other way to turn an allowed request into a forbidden one, such as a `_method` field in the body, is
-outside what the gate can see.
+**A buyer reaches a seller's API with the seller's key.** That is what a gate is for, and it means the list
+of routes in `NF_ROUTES` is a security boundary for the seller. The gate will not start without one. It is
+matched against the path that was signed, refuses paths that climb once an encoded slash is decoded, and
+drops the headers known to make some server act on a different path or method. An API with some other way to
+turn an allowed request into a forbidden one, such as a `_method` field in the body, is outside what the
+gate can see. The same goes for prices. A route costs what the list says under the other spellings that
+servers commonly accept, and an API with a way of its own to reach a dear route through a cheap one is
+something only its owner can know.
 
 **By default, the seller's API cannot tell buyers apart.** The gate removes the session id, the signature
-and every header that names an address, and every buyer arrives with the seller's own key. That keeps a
-buyer from being tracked by the API behind the gate, or from posing as an internal address to it. It also
-means that an API which stores anything for its callers will show one buyer what another left there, and
-that it cannot rate limit one buyer. A seller can turn on `NF_IDENTIFY_BUYER`, which tells the API the
+and the headers that proxies use to name an address, and every buyer arrives with the seller's own key. That
+keeps a buyer from being tracked by the API behind the gate, or from posing as an internal address to it. It
+also means that an API which stores anything for its callers will show one buyer what another left there,
+and that it cannot rate limit one buyer. A seller can turn on `NF_IDENTIFY_BUYER`, which tells the API the
 buyer's address and session number, and it is then the API's work to keep them apart. `/nf/info` says
 whether it is on. The seller's gate can always tell sessions apart, because it has to count them.
 
 **The helper signs for anything on the same machine.** `npm run helper` gives a session to programs that
-cannot sign, so every program that can open a connection on that machine can spend from it while it
-runs, including those of other users of the machine. It listens on the loopback address only, and refuses
-any request a browser marks as coming from a web page, or that names a host other than the machine
-itself. What a program there could take is what is left of one session's cap, at one seller. A session
+cannot sign, so every program that can open a connection on that machine can spend from it while it runs,
+including those of other users of the machine. It listens on the loopback address only, and refuses any
+request that names a host other than the machine itself or that a browser marks as its own, except to read
+the prices. What a program there could take is what is left of one session's cap, at one seller. A session
 key in a file or an environment variable is no safer from the same programs.
 
 **The seen-nonce set lives in one process.** Two gate processes behind one hostname do not share it,

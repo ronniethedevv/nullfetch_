@@ -32,7 +32,16 @@ async function main(): Promise<void> {
     throw new UsageError(`The seller's address is ${client.origin}, which is where this would listen. Use --port.`);
   }
 
-  const server = createServer(createHelper({ client, origin, onCall: (call) => process.stdout.write(line(call)) }));
+  const helper = createHelper({
+    client,
+    origin,
+    onCall: (call) => process.stdout.write(line(call)),
+    onKeptBack: (header) =>
+      process.stdout.write(
+        `The header ${printable(header)} looks like a key of yours, so the seller is not sent it.\n`,
+      ),
+  });
+  const server = createServer(helper);
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(settings.port, "127.0.0.1", resolve);

@@ -59,10 +59,10 @@ export interface GateResult {
   response: Response;
   sessionId: bigint;
   /**
-   * True when this call was metered. A 5xx, a 401, a transport failure or a redirect to another
-   * route on sale never is, and another 4xx is only when the seller charges for those. If the API breaks off partway through the body, the
-   * charge is given back when that happens, unless a settlement has already carried it to the chain,
-   * where nothing takes it back.
+   * True when this call was metered. A 5xx, a 401, a transport failure or a redirect to a route that
+   * costs as much never is, and another 4xx is only when the seller charges for those. If the API
+   * breaks off partway through the body, the charge is given back when that happens, unless a
+   * settlement has already carried it to the chain, where nothing takes it back.
    */
   charged: boolean;
 }
@@ -197,7 +197,7 @@ export async function createGate(options: GateOptions): Promise<Gate> {
       const reservation = ledger.reserve(verified.session, units);
       if (reservation === null) throw new GateRejection("allowance_exhausted");
 
-      return dispatch(verified.session, reservation, units, request, path);
+      return dispatch(verified.session, reservation, units, request, method, path);
     },
   };
 
@@ -206,17 +206,21 @@ export async function createGate(options: GateOptions): Promise<Gate> {
     reservation: Reservation,
     units: bigint,
     request: IncomingRequest,
+    method: string,
     path: string,
   ): Promise<GateResult> {
     let response: Response | undefined;
     try {
       response = await fetchImpl(upstream.address(path), upstream.request(request, session));
       const { answer, leadsTo } = upstream.answer(response, request, path);
-      // A redirect to something else on sale is paid for there. Charging for both would make one
-      // answer cost two calls. One that leads away from the gate is itself what the caller bought.
-      const charged = isCharged(answer.status, chargesErrors) && !(leadsTo !== undefined && sold.sells(leadsTo));
+      // A request sent on to another path is paid for there, or one answer would cost two calls. Only
+      // if it costs at least as much there: otherwise a dear route that answers with a redirect could
+      // be used for nothing, or for the price of a cheap one.
+      const paidThere = leadsTo !== undefined && (sold.unitsFor(method, leadsTo) ?? 0n) >= units;
+      const charged = isCharged(answer.status, chargesErrors) && !paidThere;
       const result = charged ? watchBody(answer, () => ledger.release(reservation)) : answer;
-      if (!charged) ledger.release(reservation);
+      if (charged) ledger.owe(reservation);
+      else ledger.release(reservation);
       result.headers.set(CHARGED_HEADER, charged ? units.toString(10) : "0");
       return { response: result, sessionId: session.sessionId, charged };
     } catch (error) {
@@ -242,25 +246,43 @@ function isCharged(status: number, chargesErrors: boolean): boolean {
   return status < 400 || chargesErrors;
 }
 
+/** How much longer the API may be kept waiting by its caller than it kept the caller waiting. */
+const PATIENCE_MS = 1_000;
+
 /**
  * Passes a body through and reports if the upstream breaks off before the end of it.
  *
  * The body is not held back to find out first, or a streamed answer would only arrive once it was
  * complete. A caller who stops reading is a different case, and not reported: the API was serving
  * them, and giving the charge back would make every call free to anyone who hung up on the last byte.
+ *
+ * Nor is a break the caller brought about. Servers drop a connection that takes nothing for a while,
+ * so someone who read most of a large answer and then sat still could have it for nothing. The time
+ * spent waiting on each side says which of the two it was.
  */
 function watchBody(response: Response, onBroken: () => void): Response {
   if (response.body === null) return response;
   const reader = response.body.getReader();
   let abandoned = false;
+  let onApi = 0;
+  let onCaller = 0;
+  let since = performance.now();
+  const lap = (): number => {
+    const from = since;
+    since = performance.now();
+    return since - from;
+  };
 
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
       let chunk: Awaited<ReturnType<typeof reader.read>>;
+      onCaller += lap();
       try {
         chunk = await reader.read();
+        onApi += lap();
       } catch (error) {
-        if (!abandoned) onBroken();
+        onApi += lap();
+        if (!abandoned && onCaller <= onApi + PATIENCE_MS) onBroken();
         controller.error(error);
         return;
       }

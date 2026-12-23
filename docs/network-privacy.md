@@ -45,7 +45,9 @@ and lowers that resistance.
 
 The wallet and the relayer are limitations, not oversights, and the app says so on screen rather than
 leaving them to be discovered. The helper is for programs that cannot sign, and it does not start a
-tunnel: an agent that needs its address hidden should use the client or the agent demo.
+tunnel: an agent that needs its address hidden should use the client or the agent demo. It also looks the
+session up on chain when it starts, directly, so the RPC provider sees the buyer's address next to the
+session number. `--gate` with the seller's address skips that.
 
 A browser extension's wallet sends its own transactions over its own connection. A web page cannot
 route that and should not pretend to.

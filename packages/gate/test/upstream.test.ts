@@ -53,7 +53,7 @@ describe("what the API receives", () => {
 
   // An API trusts these because its own proxy writes them. Passed through, any buyer could claim to
   // be calling from inside the network.
-  it("is told no caller address, whatever the caller or the host wrote", () => {
+  it("is told no caller address or name, whatever the caller or the host wrote", () => {
     const headers = sent({
       "x-forwarded-for": "127.0.0.1",
       "x-real-ip": "10.0.0.1",
@@ -62,6 +62,15 @@ describe("what the API receives", () => {
       "x-forwarded-port": "22",
       x_forwarded_for: "127.0.0.1",
       X_Real_IP: "10.0.0.1",
+      "x.forwarded.for": "127.0.0.1",
+      "true-client-ip": "10.0.0.1",
+      "x-azure-clientip": "10.0.0.1",
+      "x-remote-addr": "10.0.0.1",
+      "x-vercel-forwarded-for": "10.0.0.1",
+      "x-envoy-external-address": "10.0.0.1",
+      "cloudfront-viewer-address": "10.0.0.1:443",
+      via: "1.1 10.0.0.1",
+      "x-remote-user": "admin",
     });
     expect([...headers.keys()].sort()).toEqual(["accept-encoding", "x-forwarded-host", "x-forwarded-proto"]);
   });
@@ -77,14 +86,42 @@ describe("what the API receives", () => {
   });
 
   it("gets no header that would have it serve another path or method than the signed one", () => {
-    const headers = sent({ "x-original-url": "/admin", "x-rewrite-url": "/admin", "x-http-method-override": "DELETE" });
-    for (const name of ["x-original-url", "x-rewrite-url", "x-http-method-override"]) {
-      expect(headers.get(name), name).toBeNull();
+    // PHP reads a dot as an underscore and an underscore as a dash, so all three are one name there.
+    for (const name of [
+      "x-original-url",
+      "x-original-uri",
+      "x-rewrite-url",
+      "x-envoy-original-path",
+      "x-host",
+      "x-http-method-override",
+      "x-http-method",
+      "x-method-override",
+      "x_http_method_override",
+      "x.http.method.override",
+      "x-http.method_override",
+    ]) {
+      const kept = [...sent({ [name]: "DELETE" }).keys()].filter((key) => !/^(accept-encoding|x-forwarded-)/.test(key));
+      expect(kept, name).toEqual([]);
     }
   });
 
+  // To a server that turns names into variables, `x_api_key` and `x-api-key` are one header, and one
+  // the caller added arrives joined to the seller's.
+  it("gets nothing of the caller's under a name that reads as one of the seller's own", () => {
+    const own = sent({ "api-key": "guess", "x-trace-id": "7" }, { headers: { api_key: "seller-key" } });
+    expect(own.get("api-key")).toBeNull();
+    expect(own.get("api_key")).toBe("seller-key");
+    expect(own.get("x-trace-id")).toBe("7");
+  });
+
   it("keeps the caller's ordinary headers", () => {
-    const headers = sent({ accept: "text/csv", "if-none-match": '"abc"', "x-request-id": "7" });
+    const headers = sent({
+      accept: "text/csv",
+      "if-none-match": '"abc"',
+      "x-request-id": "7",
+      "x-wallet-address": "0x1",
+    });
+    expect(headers.get("x-wallet-address")).toBe("0x1");
     expect(headers.get("accept")).toBe("text/csv");
     expect(headers.get("if-none-match")).toBe('"abc"');
     expect(headers.get("x-request-id")).toBe("7");
@@ -131,6 +168,39 @@ describe("what the buyer receives", () => {
     expect(() => upstream(http).answer(redirect(308, "/v1/a"), asked("POST"), "/v1/a")).toThrow();
     // A form that sends the browser back to the same page as a GET is not one of them.
     expect(() => upstream(http).answer(redirect(303, "/v1/a"), asked("POST"), "/v1/a")).not.toThrow();
+  });
+
+  it("is not a loop either when the API writes the gate's own address, or has a base path", () => {
+    expect(() => upstream().answer(redirect(302, `${ORIGIN}/v1/a`), asked(), "/v1/a")).toThrow(/already at/);
+    const based = { upstreamUrl: "http://127.0.0.1:3000/api" };
+    for (const location of ["http://127.0.0.1:3000/api/v1/a", "/api/v1/a", `${ORIGIN}/api/v1/a`]) {
+      expect(() => upstream(based).answer(redirect(302, location), asked(), "/v1/a"), location).toThrow(/already at/);
+    }
+  });
+
+  // An API that is told the public host builds its redirects from it, base path and all. Left as
+  // they were, the first of these led to a path the gate does not have.
+  it("is a redirect the gate can serve when the API has a base path", () => {
+    const based = { upstreamUrl: "http://127.0.0.1:3000/api" };
+    for (const location of ["http://127.0.0.1:3000/api/v1/b", "/api/v1/b", `${ORIGIN}/api/v1/b`, `${ORIGIN}/v1/b`]) {
+      const { answer, leadsTo } = upstream(based).answer(redirect(302, location), asked(), "/v1/a");
+      expect(leadsTo, location).toBe("/v1/b");
+      expect(new URL(answer.headers.get("location") ?? "", `${ORIGIN}/v1/a`).href, location).toBe(`${ORIGIN}/v1/b`);
+    }
+  });
+
+  it("is not a second trip for work that was already done", () => {
+    for (const status of [301, 302, 303]) {
+      expect(upstream().answer(redirect(status, "/v1/b"), asked("POST"), "/v1/a").leadsTo, `${status}`).toBeUndefined();
+    }
+    for (const status of [307, 308]) {
+      expect(upstream().answer(redirect(status, "/v1/b"), asked("POST"), "/v1/a").leadsTo, `${status}`).toBe("/v1/b");
+    }
+  });
+
+  // `fetch` at the buyer's end answers a 421 by sending the same signed request again, unasked.
+  it("is never a 421", () => {
+    expect(() => upstream().answer(new Response("", { status: 421 }), asked(), "/v1/a")).toThrow(/421/);
   });
 
   it("never carries a header that only the gate may set", () => {

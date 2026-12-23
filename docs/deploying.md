@@ -124,12 +124,14 @@ that one endpoint does.
 no default, because the gate reaches your API from inside your network and with your key: every
 route it can reach, a buyer could too. A request for anything else gets a 404 with
 `route_not_served`, is not forwarded and is not charged. So does a path such as `/v1/..%2fadmin`,
-which is harmless as written and climbs out of `/v1` on a server that decodes it first.
+which is harmless as written and climbs out of `/v1` on a server that decodes it first, and any path
+with an encoded control character such as `%0A` in it.
 
 **Your own key, if it wants one.** `NF_UPSTREAM_HEADERS` is a JSON object of headers sent with every
-request, such as `{"x-api-key":"..."}`. They replace whatever a buyer sent under the same names. Treat it
-as a secret. If your API answers 401, the gate passes that on, charges nobody, and prints a line telling
-you to check this setting.
+request, such as `{"x-api-key":"..."}`. They replace whatever a buyer sent under the same names. Treat it as
+a secret. Otherwise your API gets the headers the buyer sent, less the ones described here and any whose
+name has something other than letters, digits and dashes in it. If your API answers 401, the gate passes
+that on, charges nobody, and prints a line telling you to check this setting.
 
 **One customer, unless you ask for more.** Every buyer reaches your API with the same key, yours, so to
 your API they are all one customer: the gate.
@@ -145,17 +147,19 @@ API can rely on them, as long as nothing but the gate can reach it. One buyer ca
 one for each app. It is off by default because the API behind a gate can belong to another company, and
 an address is enough to look up everything its owner has done on chain.
 
-**No network address.** Every header that names one is removed, including any your host adds, so a buyer
-cannot claim to be calling from `127.0.0.1`. `x-forwarded-host` and `x-forwarded-proto` are set from
-`NF_PUBLIC_ORIGIN`.
+**No network address.** The headers that proxies and hosts use to name one are removed, whoever wrote them,
+so a buyer cannot claim to be calling from `127.0.0.1`. They are recognised by name, so if your host has
+one that does not end in the usual way, such as `-ip` or `-forwarded-for`, do not have your API trust it.
+`x-forwarded-host` and `x-forwarded-proto` are set from `NF_PUBLIC_ORIGIN`.
 
 ### What a call costs
 
 **A price for each route.** A call costs the listing's price, times whatever is written after its route.
 With `GET /v1/*, POST /v1/search x5` a search costs five times what the rest does. The number is whole
 and at least 1, so list the cheapest route's price and multiply up from it. When several entries match,
-the most specific one sets the price, whatever order they are in. `/v1/Search/` costs what
-`/v1/search` does, because most servers would run the same thing for both.
+the most specific one sets the price, whatever order they are in. `/v1/Search/` and `/v1/search.json` cost
+what `/v1/search` does, because many servers would run the same thing for all three. If your API answers a
+dear route under some other address as well, list that one too.
 
 You can change these numbers and restart, and they apply to sessions that are already open. A buyer is
 protected by the limit they set, which nothing here can raise.
@@ -166,9 +170,10 @@ requests cost you real money: nothing else stops a buyer from sending bad ones a
 charged, because the key it refused was yours. An API that answers 200 and puts the error in the body,
 as GraphQL does, is charged for.
 
-**What is.** Anything else. If the connection to your API breaks partway through an answer, the charge
-is given back, unless the call was already settled on chain by then, which can only happen to an answer
-longer than the settlement interval. If the buyer hangs up, it is not given back. A stream is one call
+**What is.** Anything else, from the moment your API starts to answer. If the connection to your API then
+breaks before the end, the charge is given back, unless a settlement ran in between and carried it to the
+chain, where nothing takes it back. A longer answer is more likely to meet one. If the buyer hangs up, or
+takes the answer so slowly that your API gives up on them, it is not given back. A stream is one call
 however long it stays open, and one that is already open is not cut off by a revoke, so end long streams
 in your API.
 
@@ -183,10 +188,12 @@ one would leave the gate and be asked for a key. It does so in the three headers
 JSON bodies, and in a body only for links to routes that are on sale. Set `NF_REWRITE_LINKS=false` to
 leave bodies alone. A body that comes with a checksum or a signature is never changed.
 
-Redirects are handed to the buyer, not followed. One that leads to another route on sale is free, since
-the buyer pays when they get there. One that leads elsewhere, such as to a file on a storage service, is
-charged as the answer it is. If every call fails because your API sends http requests to https, the
-gate prints a line telling you to put https in `NF_UPSTREAM_URL`.
+Redirects are handed to the buyer, not followed. One that sends the same request on to a route that costs as
+much or more is free, since the buyer pays when they get there. Any other is charged as the answer it is:
+one that leads elsewhere, such as to a file on a storage service, one that leads to a cheaper route, and one
+that answers a `POST` with a page to fetch, since your API has done the work by then. If every call fails
+because your API sends http requests to https, the gate prints a line telling you to put https in
+`NF_UPSTREAM_URL`.
 
 ### What does not work
 

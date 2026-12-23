@@ -4,7 +4,8 @@ import type { SessionRecord } from "./sessions.ts";
  * Per-session usage the gate holds between settlements.
  *
  * `reported` is what the last successful `settle` carried, `unsettled` is what has been served
- * since. The cumulative total the contract wants is the sum of the two.
+ * since. The cumulative total the contract wants is the sum of the two. A call still waiting for its
+ * answer is in neither: see `reserve`.
  */
 export interface Usage {
   reported: bigint;
@@ -12,8 +13,8 @@ export interface Usage {
 }
 
 export interface Reservation {
-  sessionId: bigint;
-  amount: bigint;
+  readonly sessionId: bigint;
+  readonly amount: bigint;
 }
 
 /**
@@ -31,6 +32,10 @@ export interface Reservation {
  */
 export class AllowanceLedger {
   readonly #usage = new Map<string, Usage>();
+  /** Calls under way whose answer has not come. Held against the allowance, and owed by nobody yet. */
+  readonly #waiting = new Map<string, bigint>();
+  /** Where each reservation has got to. One given back is in neither, so giving it back twice is safe. */
+  readonly #state = new WeakMap<Reservation, "waiting" | "owed">();
 
   public usageOf(sessionId: bigint): Usage {
     return this.#usage.get(sessionId.toString(10)) ?? { reported: 0n, unsettled: 0n };
@@ -80,7 +85,7 @@ export class AllowanceLedger {
     const spent = session.spent ?? 0n;
     const usage = this.usageOf(session.sessionId);
     const settled = spent > usage.reported ? spent : usage.reported;
-    const used = settled + usage.unsettled;
+    const used = settled + usage.unsettled + (this.#waiting.get(session.sessionId.toString(10)) ?? 0n);
     return used >= setAside ? 0n : setAside - used;
   }
 
@@ -92,6 +97,10 @@ export class AllowanceLedger {
 
   /**
    * Takes one call's price out of the allowance, or returns null when there is not enough.
+   *
+   * It is held, not owed: `owe` says it was earned, once there is an answer to pay for. A settlement
+   * can run at any moment, and what it carries to the chain nothing brings back. Counted as owed from
+   * the start, a call that was still waiting when one ran, and then failed, was paid for.
    *
    * `units` is what the route costs as a multiple of the session's price. The chain never sees it:
    * what settles is one encrypted total, clamped to the set-aside, however the calls in it were
@@ -105,16 +114,37 @@ export class AllowanceLedger {
     if (price <= 0n) return null;
     if (this.remaining(session) < price) return null;
 
-    const usage = this.usageOf(session.sessionId);
-    this.setUsage(session.sessionId, { reported: usage.reported, unsettled: usage.unsettled + price });
-    return { sessionId: session.sessionId, amount: price };
+    const reservation = { sessionId: session.sessionId, amount: price };
+    this.#hold(session.sessionId, price);
+    this.#state.set(reservation, "waiting");
+    return reservation;
   }
 
-  /** Gives a reservation back, for a request that never reached the upstream. */
+  /** The answer came and is one the buyer pays for. From here a settlement may carry it. */
+  public owe(reservation: Reservation): void {
+    if (this.#state.get(reservation) !== "waiting") return;
+    this.#state.set(reservation, "owed");
+    this.#hold(reservation.sessionId, -reservation.amount);
+    const usage = this.usageOf(reservation.sessionId);
+    this.setUsage(reservation.sessionId, { ...usage, unsettled: usage.unsettled + reservation.amount });
+  }
+
+  /** Gives a reservation back. One already owed comes off what has not been settled yet. */
   public release(reservation: Reservation): void {
+    const state = this.#state.get(reservation);
+    this.#state.delete(reservation);
+    if (state === "waiting") this.#hold(reservation.sessionId, -reservation.amount);
+    if (state !== "owed") return;
     const usage = this.usageOf(reservation.sessionId);
     const unsettled = usage.unsettled > reservation.amount ? usage.unsettled - reservation.amount : 0n;
     this.setUsage(reservation.sessionId, { reported: usage.reported, unsettled });
+  }
+
+  #hold(sessionId: bigint, amount: bigint): void {
+    const key = sessionId.toString(10);
+    const total = (this.#waiting.get(key) ?? 0n) + amount;
+    if (total === 0n) this.#waiting.delete(key);
+    else this.#waiting.set(key, total);
   }
 
   /** Moves a settled amount from unsettled into reported, after `settle` lands. */

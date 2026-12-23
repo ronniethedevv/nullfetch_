@@ -241,6 +241,27 @@ describe("what is charged", () => {
     expect(gate.ledger.usageOf(7n).unsettled).toBe(PRICE);
   });
 
+  // What a settlement carries to the chain, nothing brings back. The settler runs on its own clock,
+  // so it can land in the middle of a call that then fails.
+  it("a failed call is not, even when a settlement ran while it was waiting", async () => {
+    let gate: Awaited<ReturnType<typeof buildGate>> | undefined;
+    const settled: bigint[] = [];
+    gate = await buildGate({
+      fetch: (async () => {
+        const total = gate!.ledger.cumulative(7n);
+        settled.push(total);
+        gate!.ledger.markSettled(7n, total);
+        return jsonResponse({ error: "no such user" }, 404);
+      }) as unknown as typeof globalThis.fetch,
+    });
+
+    const result = await gate.handle(await signed(makeClient({ now: () => NOW }), "/v1/users/9"));
+
+    expect(result.charged).toBe(false);
+    expect(settled).toEqual([0n]);
+    expect(gate.ledger.cumulative(7n)).toBe(0n);
+  });
+
   // Paid for once, at the address it leads to. A redirect to a file held somewhere else is the end of
   // the road, so that one is what the buyer bought.
   it("a redirect to something else on sale is not, and one that leads away is", async () => {
@@ -260,6 +281,34 @@ describe("what is charged", () => {
 
       expect(result.response.status).toBe(302);
       expect(gate.ledger.usageOf(7n).unsettled, location).toBe(owed);
+    }
+  });
+
+  // Free for any redirect to something on sale, a dear route that answers with one could be used for
+  // nothing: read the `Location`, or let the work be done, and never follow it.
+  it("a redirect is, in full, when it leads somewhere cheaper or after the work was done", async () => {
+    const routes = ["GET /v1/*", "GET /v1/report x5", "GET /v1/full x9", "POST /v1/jobs x5"];
+    const cases: [string, string, number, string, bigint][] = [
+      ["GET", "/v1/report", 302, "/v1/users/7", 5n],
+      ["GET", "/v1/report", 302, "/v1/full", 0n],
+      ["GET", "/v1/users", 302, "/v1/report", 0n],
+      ["POST", "/v1/jobs", 303, "/v1/full", 5n],
+      ["POST", "/v1/jobs", 302, "/v1/full", 5n],
+      // Kept as a POST, and there is no POST on sale there.
+      ["POST", "/v1/jobs", 307, "/v1/full", 5n],
+      ["POST", "/v1/jobs", 307, "/v1/jobs?retry=1", 0n],
+    ];
+    for (const [method, path, status, location, units] of cases) {
+      const gate = await buildGate({
+        routes,
+        fetch: (async () => new Response(null, { status, headers: { location } })) as never,
+      });
+
+      const result = await gate.handle(await signed(makeClient({ now: () => NOW }), path, { method }));
+
+      const name = `${method} ${path} ${status} to ${location}`;
+      expect(result.response.headers.get(CHARGED_HEADER), name).toBe(`${units}`);
+      expect(gate.ledger.usageOf(7n).unsettled, name).toBe(units * PRICE);
     }
   });
 

@@ -35,7 +35,10 @@ export interface Upstream {
 
 export interface UpstreamAnswer {
   answer: Response;
-  /** For a redirect that comes back through the gate, the path it leads to. */
+  /**
+   * For a redirect that sends the same request to another path at the gate, that path. A POST that is
+   * answered "now fetch this" is not one: the work was done, and what follows is a second request.
+   */
   leadsTo: string | undefined;
 }
 
@@ -69,36 +72,27 @@ export const HOP_BY_HOP: ReadonlySet<string> = new Set([
  * Dropped for two reasons. An API usually trusts these from the proxy in front of it, so passing on
  * what a caller wrote would let any buyer claim to be an internal address. And the seller's API has
  * no use for the address of someone the gate has already verified by signature.
+ *
+ * Every host has its own name for it, so this goes by how the names end: `cf-connecting-ip`,
+ * `true-client-ip`, `x-azure-clientip`, `x-remote-addr`, `x-vercel-forwarded-for`. `remote-user` is
+ * trusted in the same way and for the same reason: a proxy that did the signing in wrote it.
  */
-const ADDRESS_HEADERS: ReadonlySet<string> = new Set([
-  "cf-connecting-ip",
-  "cf-connecting-ipv6",
-  "fastly-client-ip",
-  "fly-client-ip",
-  "forwarded",
-  "true-client-ip",
-  "x-client-ip",
-  "x-cluster-client-ip",
-  "x-real-ip",
-]);
+const PROXY_HEADER = /(^|-)((client|socket)?ip|ipv6|addr|forwarded-for|forwarded|via|viewer-address|remote-user)$/;
 
 /**
- * Headers that make some servers act on a different path or method than the one in the request line.
+ * Headers that make some servers act on a different path, method or host than the request's own.
  *
  * The signature and the route list both cover the request line, so an API that honoured one of these
  * would serve something the seller never put up for sale.
  */
-const REROUTING_HEADERS: ReadonlySet<string> = new Set([
-  "x-http-method",
-  "x-http-method-override",
-  "x-method-override",
-  "x-original-url",
-  "x-rewrite-url",
-]);
+const REROUTING_HEADER = /^x-(original|rewrite|forwarded|envoy)-|^x-(http-)?method(-override)?$|^x-host$/;
 
 export function createUpstream(options: UpstreamOptions): Upstream {
   const base = parseUpstream(options);
   const own = parseOwnHeaders(options.headers ?? {});
+  // Compared the way a server that turns every header into a variable would, or a buyer could add
+  // their own `api-key` to a seller's `api_key`.
+  const ownNames = new Set(own.map(([name]) => folded(name)));
   const root = `${base.origin}${base.pathname.replace(/\/+$/, "")}`;
   const publicUrl = new URL(options.publicOrigin);
   const links = createLinkRewriter({
@@ -115,7 +109,7 @@ export function createUpstream(options: UpstreamOptions): Upstream {
     request(incoming, session) {
       const headers = new Headers();
       for (const [name, value] of incoming.headers) {
-        if (!isForwarded(name)) continue;
+        if (!isForwarded(name) || ownNames.has(folded(name))) continue;
         headers.append(name, value);
       }
 
@@ -147,6 +141,9 @@ export function createUpstream(options: UpstreamOptions): Upstream {
     },
 
     answer(response, incoming, path) {
+      // "Not this connection." It was not acted on, and `fetch` at the buyer's end would send the
+      // signed request a second time by itself on seeing one.
+      if (response.status === 421) throw new Error("The API answered 421 Misdirected Request.");
       const headers = new Headers();
       // The gate's own names, so an API cannot answer for the gate about what a call cost.
       for (const [name, value] of response.headers) if (!name.startsWith("x-nf-")) headers.append(name, value);
@@ -154,49 +151,45 @@ export function createUpstream(options: UpstreamOptions): Upstream {
       const plain = new Response(response.body, { status, statusText, headers });
       if (options.forward === "fixed") return { answer: plain, leadsTo: undefined };
 
-      const asked = `${root}${path}`;
-      const location = REDIRECTS.has(status) ? headers.get("location") : null;
-      if (location !== null) refuseLoop(location, asked, incoming.method, status);
+      const answer = links.answer(plain, `${root}${path}`);
+      const written = REDIRECTS.has(status) ? headers.get("location") : null;
+      if (written === null) return { answer, leadsTo: undefined };
 
-      const answer = links.answer(plain, asked);
-      return { answer, leadsTo: location === null ? undefined : pathAtGate(answer.headers.get("location")) };
+      // Where a caller will really go, which is worked out from the gate's address and not the API's.
+      const here = new URL(`${options.publicOrigin}${path}`);
+      const next = resolve(answer.headers.get("location") ?? "", here);
+      if (next?.origin !== here.origin) return { answer, leadsTo: undefined };
+      const keepsMethod = status === 307 || status === 308 || incoming.method === "GET" || incoming.method === "HEAD";
+      if (next.pathname === here.pathname && next.search === here.search) {
+        // An API that wants https, reached over http, sends every request back to the same path, and a
+        // caller would go round until it gave up.
+        const other = resolve(written, new URL(root));
+        const wantsHttps = other?.host === base.host && other.protocol !== base.protocol;
+        if (keepsMethod || wantsHttps) {
+          throw new Error("The API redirected a request to the address it was already at.");
+        }
+      }
+      return { answer, leadsTo: keepsMethod ? `${next.pathname}${next.search}` : undefined };
     },
   };
+}
 
-  function pathAtGate(location: string | null): string | undefined {
-    if (location === null || !URL.canParse(location)) return undefined;
-    const url = new URL(location);
-    return url.origin === options.publicOrigin ? `${url.pathname}${url.search}` : undefined;
-  }
-
-  /**
-   * An API that wants https, reached over http, redirects every request to the same path. Turned into
-   * the gate's address that is the address just asked for, and a buyer following it would pay for
-   * each trip round.
-   */
-  function refuseLoop(location: string, asked: string, method: string, status: number): void {
-    let target: URL;
-    try {
-      target = new URL(location, asked);
-    } catch {
-      return;
-    }
-    const here = new URL(asked);
-    if (target.host !== here.host || target.pathname !== here.pathname || target.search !== here.search) return;
-    const keepsMethod = status === 307 || status === 308 || method === "GET" || method === "HEAD";
-    if (keepsMethod || target.protocol !== here.protocol) {
-      throw new Error("The API redirected a request to the address it was already at.");
-    }
-  }
+function resolve(address: string, from: URL): URL | undefined {
+  return URL.canParse(address, from) ? new URL(address, from) : undefined;
 }
 
 const REDIRECTS: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
 
-function isForwarded(header: string): boolean {
-  // Many frameworks read `x_real_ip` and `x-real-ip` as one header, so they are one header here.
-  const name = header.toLowerCase().replaceAll("_", "-");
-  if (HOP_BY_HOP.has(name) || ADDRESS_HEADERS.has(name) || REROUTING_HEADERS.has(name)) return false;
-  if (name.startsWith("x-forwarded-")) return false;
+/** Many servers read `x_real_ip`, `x.real.ip` and `x-real-ip` as one header. */
+function folded(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]/g, "-");
+}
+
+function isForwarded(name: string): boolean {
+  // Only names in the usual form. Every check below is by name, and any other form is a way to write
+  // a name that passes them and arrives as one that would not.
+  if (!/^[a-z0-9-]+$/.test(name)) return false;
+  if (HOP_BY_HOP.has(name) || PROXY_HEADER.test(name) || REROUTING_HEADER.test(name)) return false;
   // The NF-REQ-1 headers are for the gate. Forwarding them would hand the upstream a signature it has
   // no use for and might log, and would let a caller write what `identifyBuyer` promises is checked.
   return !name.startsWith("x-nf-");

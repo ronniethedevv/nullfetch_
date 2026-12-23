@@ -66,6 +66,13 @@ describe("links in a body", () => {
     );
   });
 
+  it("lose it as well when the API writes the gate's own host in front of it", async () => {
+    const page = `{"a":"${GATE}/base/v1/a","b":"http://gate.example.com/base/v1/a","c":"https://other.example/base/v1/a"}`;
+    expect(await text(page, 8, { from: `${API}/base` })).toBe(
+      `{"a":"${GATE}/v1/a","b":"${GATE}/v1/a","c":"https://other.example/base/v1/a"}`,
+    );
+  });
+
   it("do not disturb anything else in the body, whatever its encoding", async () => {
     const noise = Uint8Array.from({ length: 4_000 }, (_, index) => (index * 7919) % 256);
     for (const size of [1, 13, 4_000]) expect(await through(noise, size)).toEqual(noise);
@@ -106,6 +113,36 @@ describe("links in a header", () => {
   });
 });
 
+describe("a link outside the API's base path", () => {
+  it("does not tell a buyer where the API is, if that is somewhere only the seller can reach", () => {
+    for (const host of [
+      "127.0.0.1:3000",
+      "10.0.0.5",
+      "172.20.0.3:8080",
+      "192.168.1.9",
+      "100.64.0.1",
+      "169.254.1.1",
+      "[::1]:3000",
+      "[fd00::5]",
+      "api:8080",
+      "localhost:3000",
+      "api.internal",
+      "api.prod.svc.cluster.local",
+    ]) {
+      const links = rewriter({ from: `http://${host}/base` });
+      expect(links.header("location", `http://${host}/other`, `http://${host}/base/v1`), host).toBe(`${GATE}/other`);
+    }
+  });
+
+  it("is left alone when it works as it is", () => {
+    for (const host of ["api.example.com", "172.32.0.1", "100.128.0.1", "11.0.0.1", "[2001:db8::1]"]) {
+      const links = rewriter({ from: `https://${host}/base` });
+      const link = `https://${host}/other`;
+      expect(links.header("location", link, `https://${host}/base/v1`), host).toBe(link);
+    }
+  });
+});
+
 describe("which bodies are changed", () => {
   const answer = (headers: Record<string, string>, status = 200) => new Response("{}", { status, headers });
 
@@ -123,6 +160,8 @@ describe("which bodies are changed", () => {
     expect(hasRewritableBody(answer({ ...json, "content-digest": "sha-256=:x:" }))).toBe(false);
     expect(hasRewritableBody(answer({ ...json, signature: "sig1=:x:" }))).toBe(false);
     expect(hasRewritableBody(answer(json, 206))).toBe(false);
+    expect(hasRewritableBody(answer({ ...json, "content-encoding": "x-custom" }))).toBe(false);
+    expect(hasRewritableBody(answer({ ...json, "content-encoding": "gzip" }))).toBe(true);
     expect(hasRewritableBody(new Response(null, { status: 204, headers: json }))).toBe(false);
   });
 });

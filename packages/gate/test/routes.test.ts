@@ -57,10 +57,34 @@ describe("the route list", () => {
     }
   });
 
+  // A router that matches with a `$` stops before a newline, so `/report%0A` runs the report.
+  it("refuses a control character, however often it is encoded", () => {
+    for (const serves of [servedBy(["GET /v1/*"]), servedBy(undefined)]) {
+      for (const path of [
+        "/v1/report%0A",
+        "/v1/report%0d%0a",
+        "/v1/report%00",
+        "/v1/report%250a",
+        "/v1/%7f",
+        "/v1/%C2%85",
+      ]) {
+        expect(serves("GET", path), path).toBe(false);
+      }
+    }
+  });
+
   it("leaves alone the dots and encoded slashes that do not climb", () => {
     const serves = servedBy(["GET /v1/*"]);
 
-    for (const path of ["/v1/@scope%2fpackage", "/v1/a..b", "/v1/...", "/v1/file.tar.gz", "/v1/.well-known"]) {
+    for (const path of [
+      "/v1/@scope%2fpackage",
+      "/v1/a..b",
+      "/v1/...",
+      "/v1/file.tar.gz",
+      "/v1/.well-known",
+      "/v1/caf%C3%A9",
+      "/v1/100%25",
+    ]) {
       expect(serves("GET", path), path).toBe(true);
     }
   });
@@ -115,10 +139,41 @@ describe("the price of a route", () => {
       "/v1//reports/full",
       "/v1/reports/full;a=1",
       "/v1/reports%2ffull",
+      "/v1/reports/full%20",
+      "/v1/reports/full%C2%A0/",
+      "/v1/reports/%2566ull",
+      "/v1/reports/%EF%BD%86ull",
+      "/v1/reports/full.json",
+      "/v1/reports/full.CSV",
+      "/v1/reports/full%3Fa",
+      "/v1/reports/full%23",
     ]) {
       expect(table.unitsFor("GET", path), path).toBe(20n);
     }
     expect(table.unitsFor("GET", "/v1/reports/fuller")).toBe(3n);
+  });
+
+  it("holds for a folder asked for without its last slash", () => {
+    const folder = parseRoutes(["GET /v1/*", "GET /v1/search/* x5"]);
+    for (const path of ["/v1/search", "/v1/Search", "/v1/search/", "/v1/search?q=1"]) {
+      expect(folder.unitsFor("GET", path), path).toBe(5n);
+    }
+    expect(folder.unitsFor("GET", "/v1/searches")).toBe(1n);
+  });
+
+  // `/nf/info` shows the list, so a call may never cost more than the line that names it.
+  it("is what the list says for a path it names, whatever another entry is close to", () => {
+    const entries = ["GET /v1/Report x2", "GET /v1/report x20", "GET /v1/data", "GET /v1/data/* x9"];
+    for (const list of [entries, entries.toReversed()]) {
+      const routes = parseRoutes(list);
+      expect(routes.unitsFor("GET", "/v1/Report")).toBe(2n);
+      expect(routes.unitsFor("GET", "/v1/report")).toBe(20n);
+      expect(routes.unitsFor("GET", "/v1/data")).toBe(1n);
+    }
+    // Neither line names this spelling, so it is the dearer of the two either way round.
+    for (const list of [["GET /*", ...entries], ["GET /*", ...entries].toReversed()]) {
+      expect(parseRoutes(list).unitsFor("GET", "/v1/REPORT")).toBe(20n);
+    }
   });
 
   it("covers a HEAD that a server would answer by running the GET", () => {

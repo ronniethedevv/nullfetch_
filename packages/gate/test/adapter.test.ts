@@ -214,6 +214,34 @@ describe("in front of an API that already exists", () => {
     expect(response.headers.get("content-encoding")).toBeNull();
   });
 
+  // `fetch` hands over what it cannot decode as it came, and without the header nobody could tell.
+  it("says how an answer is encoded when it could not be decoded on the way", async () => {
+    const seller = await sellerWith((_request, response) => {
+      response.setHeader("content-type", "application/json");
+      response.setHeader("content-encoding", "x-custom");
+      response.end("\u0001\u0002packed");
+    });
+
+    const response = await seller.call("/v1/report");
+
+    expect(response.headers.get("content-encoding")).toBe("x-custom");
+    expect(await response.text()).toBe("\u0001\u0002packed");
+  });
+
+  it("does not offer to carry on partway through an answer whose links it changed", async () => {
+    const seller = await sellerWith((_request, response) => {
+      response.setHeader("content-type", "application/json");
+      response.setHeader("accept-ranges", "bytes");
+      response.setHeader("etag", '"v1"');
+      response.end("{}");
+    });
+
+    const { headers } = await seller.call("/v1/report");
+
+    expect(headers.get("accept-ranges")).toBeNull();
+    expect(headers.get("etag")).toBe('"v1"');
+  });
+
   it("keeps the length of an answer that was not compressed, and of a HEAD", async () => {
     const seller = await sellerWith((_request, response) => {
       response.setHeader("content-length", 11);
@@ -290,6 +318,28 @@ describe("in front of an API that already exists", () => {
 
     await expect(response.text()).rejects.toThrow();
     expect(owed(seller.gate)).toBe(0n);
+  });
+
+  // Servers drop a connection that takes nothing for a while. A caller who read most of a large answer
+  // and then sat still would have had it for nothing.
+  it("keeps the charge when the API gave up on a caller who would not read", async () => {
+    let api: ServerResponse | undefined;
+    const seller = await sellerWith((_request, response) => {
+      api = response;
+      response.write(Buffer.alloc(8_000_000));
+    });
+
+    const response = await seller.call("/v1/export");
+    const reader = response.body!.getReader();
+    await reader.read();
+    await new Promise((resolve) => setTimeout(resolve, 1_400));
+    api?.destroy();
+
+    const readToTheEnd = async () => {
+      while (!(await reader.read()).done);
+    };
+    await expect(readToTheEnd()).rejects.toThrow();
+    expect(owed(seller.gate)).toBe(PRICE);
   });
 
   // The other way round. Otherwise reading all but the last byte of every answer would be free.

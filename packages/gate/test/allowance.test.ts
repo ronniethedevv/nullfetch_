@@ -70,10 +70,43 @@ describe("reservations", () => {
 
     const first = ledger.reserve(session);
     expect(first).not.toBeNull();
-    expect(ledger.usageOf(session.sessionId).unsettled).toBe(1_000n);
+    expect(ledger.remaining(session)).toBe(2_000n);
 
     ledger.release(first!);
-    expect(ledger.usageOf(session.sessionId).unsettled).toBe(0n);
+    expect(ledger.remaining(session)).toBe(3_000n);
+  });
+
+  // What a settlement carries to the chain, nothing brings back. One that ran while a call was still
+  // waiting for its answer used to carry that call too, and it was paid for even if it then failed.
+  it("are owed only once there is an answer to pay for", () => {
+    const ledger = new AllowanceLedger();
+    const session = makeSession({ setAside: 3_000n });
+    const failing = ledger.reserve(session)!;
+    const answered = ledger.reserve(session)!;
+
+    expect(ledger.cumulative(session.sessionId)).toBe(0n);
+    ledger.owe(answered);
+    expect(ledger.cumulative(session.sessionId)).toBe(1_000n);
+    expect(ledger.remaining(session)).toBe(1_000n);
+
+    ledger.markSettled(session.sessionId, 1_000n);
+    ledger.release(failing);
+    expect(ledger.usageOf(session.sessionId)).toEqual({ reported: 1_000n, unsettled: 0n });
+    expect(ledger.remaining(session)).toBe(2_000n);
+  });
+
+  it("are owed once, and not after being given back", () => {
+    const ledger = new AllowanceLedger();
+    const session = makeSession();
+    const [first, second] = [ledger.reserve(session)!, ledger.reserve(session)!];
+
+    ledger.owe(first);
+    ledger.owe(first);
+    ledger.release(second);
+    ledger.owe(second);
+
+    expect(ledger.usageOf(session.sessionId).unsettled).toBe(1_000n);
+    expect(ledger.remaining(session)).toBe(9_000n);
   });
 
   // The rule is that the gate never has more calls in flight for a session than
@@ -104,6 +137,7 @@ describe("reservations", () => {
     const ledger = new AllowanceLedger();
     const reservation = ledger.reserve(makeSession());
     if (reservation === null) throw new Error("expected a reservation");
+    ledger.owe(reservation);
     const settled = ledger.cumulative(reservation.sessionId);
     ledger.markSettled(reservation.sessionId, settled);
     ledger.release(reservation);
@@ -117,7 +151,13 @@ describe("reservations", () => {
 
     ledger.release(reservation);
     ledger.release(reservation);
+    expect(ledger.remaining(session)).toBe(2_000n);
 
+    const owed = ledger.reserve(session)!;
+    ledger.owe(owed);
+    ledger.release(owed);
+    ledger.release(owed);
+    expect(ledger.remaining(session)).toBe(2_000n);
     expect(ledger.usageOf(session.sessionId).unsettled).toBe(0n);
   });
 });

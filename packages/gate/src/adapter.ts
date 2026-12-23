@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
+import { isDecoded } from "./encoding.ts";
 import { GateRejection } from "./errors.ts";
 import type { Gate, GateResult } from "./gate.ts";
 import { HOP_BY_HOP } from "./upstream.ts";
@@ -108,14 +109,14 @@ export function sendResult(result: GateResult, response: ServerResponse): Promis
  */
 export async function sendResponse(answer: Response, response: ServerResponse): Promise<void> {
   const { headers, body, status } = answer;
-  // `fetch` has already decoded the body. The length it came with counts the compressed bytes, and
-  // a caller that believed it would stop reading partway through.
-  const decoded = headers.has("content-encoding");
+  // The length a decoded body came with counts the compressed bytes, and a caller that believed it
+  // would stop reading partway through.
+  const decoded = isDecoded(headers);
 
   response.statusCode = status;
   for (const [name, value] of headers) {
     if (name === "content-length" ? decoded : HOP_BY_HOP.has(name)) continue;
-    if (name === "content-encoding") continue;
+    if (name === "content-encoding" && decoded) continue;
     response.setHeader(name, value);
   }
   // Again, as a list: one at a time, each cookie replaces the one before it.

@@ -110,8 +110,8 @@ npm test
 npm run test:contracts
 ```
 
-`npm test` prints one `Tests` line per workspace, which on this commit read 67, 253, 72, 24, 17, 27
-and 198, for 658 in all. `npm run test:contracts` ends with:
+`npm test` prints one `Tests` line per workspace, which on this commit read 67, 274, 72, 24, 17, 31
+and 200, for 685 in all. `npm run test:contracts` ends with:
 
 ```text
 Ran 15 test suites: 144 tests passed, 0 failed, 7 skipped (151 total tests)
@@ -121,7 +121,7 @@ The seven that skip are the fork tests. They print the reason and run only when
 `BNB_SMART_CHAIN_TESTNET_RPC_URL` is set; with it set the line reads 151 passed and 0 skipped, but
 that run reaches chain 97 and is no longer the no-network path. Elapsed times will not match.
 
-658 TypeScript tests and 151 contract tests. What they do not cover: on the path above, nothing
+685 TypeScript tests and 151 contract tests. What they do not cover: on the path above, nothing
 touches a live network, a wallet, or the Zama relayer. The chain side is covered by the transactions
 above and in [docs/gas-and-fhe-costs.md](docs/gas-and-fhe-costs.md).
 
@@ -285,8 +285,8 @@ What it does with a request it has verified:
   because anything a buyer can reach through the gate is reached with your key. `x5` makes a route
   cost five times the listing's price. Buyers can read the list and the prices, free, at `/nf/info`.
 - **Adds your API's own key**, if it needs one, from `NF_UPSTREAM_HEADERS`. Buyers never see it.
-- **Charges only for answers.** A 4xx, a 5xx and an answer that breaks off partway are not charged. A
-  setting brings back the charge for a 4xx.
+- **Charges only for answers.** A 4xx and a 5xx are not charged, and an answer your API breaks off
+  partway is given back if it has not been settled yet. A setting brings back the charge for a 4xx.
 - **Keeps the buyer on the gate.** Links in an answer that point at your API's own address, such as the
   next page of a list, are changed to the gate's.
 
@@ -359,11 +359,12 @@ client = OpenAI(base_url="http://127.0.0.1:8402/v1", api_key="not used")
 Some things to know about it:
 
 - **Any program on the same machine can spend from the session** while it runs. It answers only on the
-  machine it runs on, and refuses requests that come from a web page.
+  machine it runs on, and lets a web browser read the prices and nothing else.
 - **Your own keys stay with you.** A program often sends the key it has for the service it was written
-  for. The helper drops the `Authorization`, `Cookie` and API key headers rather than hand them to this
-  seller. A key written into the address itself is not caught.
-- **It never sends a call twice.** The program using it might, if it retries by itself.
+  for. The helper drops any header that sounds like one, such as `Authorization`, `Cookie` or `x-api-key`,
+  rather than hand it to this seller, and tells you which. A key written into the address itself is not
+  caught.
+- **It never signs a call twice.** The program using it might, if it retries by itself.
 - **It connects directly**, so the seller sees your network address. For the mixnet, use the client or
   the agent demo.
 
@@ -470,7 +471,7 @@ npm run test:contracts
 npm run dev:web
 ```
 
-658 TypeScript tests and 151 contract tests. Both run with no network: the one test that wants a
+685 TypeScript tests and 151 contract tests. Both run with no network: the one test that wants a
 testnet RPC skips itself unless `BNB_SMART_CHAIN_TESTNET_RPC_URL` is set. Two scanners run in CI
 alongside them, one failing the build on any plaintext amount in a public parameter, return value,
 event field or struct member except the price, and one walking the Solidity syntax tree for

@@ -1,3 +1,5 @@
+import { isDecoded } from "./encoding.ts";
+
 /**
  * Turns links to one address into links to another, in headers and in JSON bodies.
  *
@@ -34,10 +36,13 @@ const MAX_HELD = 8_192;
 
 export function createLinkRewriter(options: LinkRewriterOptions): LinkRewriter {
   const from = new URL(options.from);
+  const to = new URL(options.to);
   const root = from.pathname.replace(/\/+$/, "");
   const inBody = options.bodyPath;
+  // An API with a base path that is told its public host writes that host, and its own base after it.
+  const hosts = (root === "" ? [from.host] : [from.host, to.host]).map((host) => host.replace(/[.[\]]/g, "\\$&"));
   const pattern = new RegExp(
-    `https?:(?<slash>\\\\?/)\\k<slash>${from.host.replace(/[.[\]]/g, "\\$&")}((?:\\\\?/|[^\\s"'<>\\\\?#])*)`,
+    `https?:(?<slash>\\\\?/)\\k<slash>(?:${hosts.join("|")})((?:\\\\?/|[^\\s"'<>\\\\?#])*)`,
     "gi",
   );
 
@@ -49,17 +54,21 @@ export function createLinkRewriter(options: LinkRewriterOptions): LinkRewriter {
 
   /** The host is compared without the scheme: an API behind a proxy often writes http for https. */
   function address(url: URL): string | undefined {
-    if (url.host !== from.host || (url.protocol !== "http:" && url.protocol !== "https:")) return undefined;
-    const path = under(url.pathname);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
+    if (url.host !== from.host && url.host !== to.host) return undefined;
+    // Outside the base, a link to a public host still works as it is. One to an address inside the
+    // seller's network works for nobody and says where the API is, so it becomes the gate's as well:
+    // that is right for an API behind something that takes the base off before it.
+    const path = under(url.pathname) ?? (url.host === to.host || isInternal(url) ? url.pathname : undefined);
     return path === undefined ? undefined : `${options.to}${path}${url.search}${url.hash}`;
   }
 
+  /** One written without a host is left as it is, unless it names the base, which the gate does not have. */
   function link(value: string, base: string): string {
-    try {
-      return address(new URL(value, base)) ?? value;
-    } catch {
-      return value;
-    }
+    if (!URL.canParse(value, base)) return value;
+    const url = new URL(value, base);
+    if (/^\/(?!\/)/.test(value) && under(url.pathname) === undefined) return value;
+    return address(url) ?? value;
   }
 
   /** In JSON a slash may be written `\/`, and what comes back is written the way it was found. */
@@ -85,6 +94,9 @@ export function createLinkRewriter(options: LinkRewriterOptions): LinkRewriter {
       let body: ReadableStream<Uint8Array> | null = response.body;
       if (body !== null && inBody !== undefined && hasRewritableBody(response)) {
         headers.delete("content-length");
+        // Where a byte is has changed, so carrying on from one would join two different documents. The
+        // `etag` stays as it is: an update that says "if it is still this one" has to match exactly.
+        headers.delete("accept-ranges");
         body = rewriter.body(body);
       }
       const { status, statusText } = response;
@@ -121,8 +133,20 @@ export function createLinkRewriter(options: LinkRewriterOptions): LinkRewriter {
 /** Whether an answer's body can be changed without making something else about it untrue. */
 export function hasRewritableBody(response: Response): boolean {
   if (response.body === null || response.status === 206) return false;
+  if (response.headers.has("content-encoding") && !isDecoded(response.headers)) return false;
   if (["content-digest", "repr-digest", "digest", "content-md5", "signature"].some((n) => response.headers.has(n))) {
     return false;
   }
   return /^application\/([\w.-]+\+)?json\s*(;|$)/i.test(response.headers.get("content-type") ?? "");
+}
+
+/** Whether an address is one that only means something inside a network. */
+function isInternal({ hostname }: URL): boolean {
+  if (hostname.startsWith("[")) return /^\[(::1?\]|f[cd]|fe[89ab])/.test(hostname);
+  if (/^\d+(\.\d+){3}$/.test(hostname)) {
+    return /^(0|10|127|169\.254|192\.168|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\./.test(
+      hostname,
+    );
+  }
+  return !hostname.includes(".") || /\.(internal|local|localhost|lan|home\.arpa)$/.test(hostname);
 }

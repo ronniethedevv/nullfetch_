@@ -16,19 +16,22 @@ import { HOP_BY_HOP } from "@nullfetch/gate/src/upstream.ts";
 /** Held in memory to be hashed. A gate has a limit of its own, and it is usually far lower. */
 const MAX_BODY_BYTES = 64 * 1_048_576;
 
+/** More than any refusal the gate writes. */
+const REFUSAL_BYTES = 4_096;
+
 /**
  * Headers that stay on this machine.
  *
  * A tool pointed here still believes it is talking to the service it was written for, and sends the
- * key it has for that service. The seller is someone else, and is paid through the session.
+ * key it has for that service. The seller is someone else, and is paid through the session. Every
+ * service has its own name for that header, so this goes by the words in it and would rather stop one
+ * too many: whoever runs the helper is told the name of each one that stayed.
  */
-const OWN_CREDENTIALS: ReadonlySet<string> = new Set([
-  "api-key",
-  "authorization",
-  "cookie",
-  "x-api-key",
-  "x-goog-api-key",
-]);
+const OWN_CREDENTIAL =
+  /key(-|$)|token|secret|cookie|passw|credential|bearer|jwt|(^|-)auth(?!or(s|ed)?(-|$))|^openai-(organization|project)$/;
+
+/** Marks one request, so that sending it twice does it once. Dropping it would undo that. */
+const NOT_A_CREDENTIAL = /(^|-)idempotency-key$/;
 
 export interface HelperOptions {
   /** Signs, and knows the one seller it signs for. */
@@ -37,6 +40,8 @@ export interface HelperOptions {
   origin: string;
   /** Called once for every request that was sent on, when the seller's answer starts. */
   onCall?: (call: Call) => void;
+  /** Called the first time a header of each name is kept back. Never given the value. */
+  onKeptBack?: (header: string) => void;
 }
 
 export interface Call {
@@ -59,6 +64,7 @@ export interface Call {
  */
 export function createHelper(options: HelperOptions): (request: IncomingMessage, response: ServerResponse) => void {
   const { client, origin } = options;
+  const keptBack = new Set<string>();
   const links = createLinkRewriter({ from: client.origin, to: origin, bodyPath: () => true });
 
   return (request, response) => {
@@ -76,7 +82,11 @@ export function createHelper(options: HelperOptions): (request: IncomingMessage,
       const body = await readRawBody(request, MAX_BODY_BYTES);
       const answer = await client.fetch(url, {
         method,
-        headers: forwarded(request),
+        headers: forwarded(request, (header) => {
+          if (keptBack.has(header) || keptBack.size >= 100) return;
+          keptBack.add(header);
+          options.onKeptBack?.(header);
+        }),
         ...(body.byteLength === 0 ? {} : { body }),
         signal: gone.signal,
       });
@@ -111,17 +121,23 @@ interface Refusal {
  * a request came from, and a page cannot change what it says, so those are refused. The host check is
  * for the page that has its own domain name pointed at this machine, which the browser would take
  * for a request to itself.
+ *
+ * An address someone typed and a link in an email look the same from here, so a browser can read the
+ * prices, which are free, and nothing else.
  */
 function refusal(request: IncomingMessage): Refusal | undefined {
-  const { host, origin, "sec-fetch-site": site } = request.headers;
+  const { host, origin, referer, "sec-fetch-site": site } = request.headers;
   if (!isLocal(host)) {
     return { status: 403, error: "wrong_host", message: "This only answers at 127.0.0.1 or localhost." };
   }
-  if (origin !== undefined || (site !== undefined && site !== "none")) {
+  const typedForPrices = site === "none" && request.method === "GET" && request.url === "/nf/info";
+  // An older browser says only which page it was on.
+  if (origin !== undefined || isElsewhere(referer) || (site !== undefined && !typedForPrices)) {
     return {
       status: 403,
       error: "browser_refused",
-      message: "This came from a web page. Any page could spend from the session that way, so none can.",
+      message:
+        "This came from a web browser. Any page or link could spend from the session that way, so none can. A browser can only open /nf/info here.",
     };
   }
   if (request.url?.startsWith("/") !== true) {
@@ -139,12 +155,22 @@ function isLocal(host: string | undefined): boolean {
   return isLoopbackHost(new URL(`http://${host}`).hostname);
 }
 
-function forwarded(request: IncomingMessage): Headers {
+function isElsewhere(referer: string | undefined): boolean {
+  if (referer === undefined || referer === "") return false;
+  return !URL.canParse(referer) || !isLocal(new URL(referer).host);
+}
+
+function forwarded(request: IncomingMessage, keepBack: (header: string) => void): Headers {
   const headers = new Headers();
   for (const [name, value] of Object.entries(request.headers)) {
-    if (value === undefined || HOP_BY_HOP.has(name) || OWN_CREDENTIALS.has(name)) continue;
+    if (value === undefined || HOP_BY_HOP.has(name)) continue;
     // Signed for afresh on every request. The client refuses to be given its own headers.
     if (name.startsWith("x-nf-")) continue;
+    const folded = name.replace(/[^a-z0-9]/g, "-");
+    if (OWN_CREDENTIAL.test(folded) && !NOT_A_CREDENTIAL.test(folded)) {
+      keepBack(name);
+      continue;
+    }
     headers.set(name, Array.isArray(value) ? value.join(", ") : value);
   }
   return headers;
@@ -153,14 +179,38 @@ function forwarded(request: IncomingMessage): Headers {
 /** A refusal by the gate is a bare code. Whoever reads it here is told what to do about it. */
 async function explained(answer: Response): Promise<Response> {
   if (answer.status < 400 || answer.headers.has(CHARGED_HEADER)) return answer;
+  if (answer.body === null) return answer;
   const { status, headers } = answer;
-  const bytes = await answer.arrayBuffer();
-  const code = errorCode(bytes);
-  if (!isGateErrorCode(code)) return new Response(bytes, { status, headers });
-  return Response.json({ error: code, message: GATE_ERROR_HELP[code] }, { status });
+  // As much as a refusal could be. What a seller sends instead can be any size, and is passed on as
+  // it arrives.
+  const reader = answer.body.getReader();
+  const start: Uint8Array[] = [];
+  let ended = false;
+  for (let length = 0; !ended && length <= REFUSAL_BYTES;) {
+    const { done, value } = await reader.read();
+    ended = done;
+    if (value !== undefined) {
+      start.push(value);
+      length += value.byteLength;
+    }
+  }
+  const code = ended ? errorCode(Buffer.concat(start)) : undefined;
+  if (isGateErrorCode(code)) return Response.json({ error: code, message: GATE_ERROR_HELP[code] }, { status });
+
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const held = start.shift();
+      if (held !== undefined) return controller.enqueue(held);
+      const next = ended ? undefined : (await reader.read()).value;
+      if (next === undefined) controller.close();
+      else controller.enqueue(next);
+    },
+    cancel: (reason) => reader.cancel(reason),
+  });
+  return new Response(body, { status, headers });
 }
 
-function errorCode(bytes: ArrayBuffer): unknown {
+function errorCode(bytes: Uint8Array): unknown {
   try {
     return (JSON.parse(new TextDecoder().decode(bytes)) as { error?: unknown } | null)?.error;
   } catch {

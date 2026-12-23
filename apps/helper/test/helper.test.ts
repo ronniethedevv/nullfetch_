@@ -77,9 +77,17 @@ async function setUp(api: Handler, options: Partial<GateOptions> = {}, setAside 
   const local = await listen();
   const calls: Call[] = [];
   const client = createNullFetchClient({ session: `7:${KEY}`, origin: seller.url, chainId: 97, vault: VAULT });
-  local.use(createHelper({ client, origin: local.url, onCall: (call) => calls.push(call) }));
+  const keptBack: string[] = [];
+  local.use(
+    createHelper({
+      client,
+      origin: local.url,
+      onCall: (call) => calls.push(call),
+      onKeptBack: (header) => keptBack.push(header),
+    }),
+  );
 
-  return { url: local.url, seller, received, calls, owed: () => gate.ledger.usageOf(7n).unsettled };
+  return { url: local.url, seller, received, calls, keptBack, owed: () => gate.ledger.usageOf(7n).unsettled };
 }
 
 /** Sends exactly the headers given, which `fetch` will not do for some of the ones that matter here. */
@@ -211,6 +219,51 @@ describe("what stays on this machine", () => {
     expect(Object.keys(headers).filter((name) => name.startsWith("x-nf-"))).toEqual([]);
   });
 
+  it("is a key under whatever name a service gives it, and says once which names stayed", async () => {
+    const helper = await setUp((_request, response) => void response.end("ok"));
+    const names = [
+      "x-rapidapi-key",
+      "ocp-apim-subscription-key",
+      "x-functions-key",
+      "apca-api-key-id",
+      "apikey",
+      "x-auth-token",
+      "x-auth-email",
+      "x-amz-security-token",
+      "x-shopify-access-token",
+      "private-token",
+      "client-secret",
+      "x_api_key",
+      "openai-organization",
+    ];
+    const headers = Object.fromEntries(names.map((name) => [name, "sk-the-buyers-own-key"]));
+
+    await raw(`${helper.url}/v1/a`, headers);
+    await raw(`${helper.url}/v1/a`, headers);
+
+    for (const { headers: sent } of helper.received) {
+      expect(JSON.stringify(sent)).not.toContain("sk-the-buyers-own-key");
+    }
+    expect(helper.keptBack.sort()).toEqual([...names].sort());
+  });
+
+  it("is not anything else the tool sends", async () => {
+    const helper = await setUp((_request, response) => void response.end("ok"));
+    const kept = {
+      accept: "text/csv",
+      "idempotency-key": "order-7",
+      "x-author": "Ada",
+      "x-authors-note": "hello",
+      "mcp-session-id": "42",
+      "anthropic-version": "2023-06-01",
+    };
+
+    await raw(`${helper.url}/v1/a`, kept);
+
+    expect(helper.received[0]?.headers).toMatchObject(kept);
+    expect(helper.keptBack).toEqual([]);
+  });
+
   it("is the session key, whatever is asked for", async () => {
     const helper = await setUp((_request, response) => void response.writeHead(500).end("broken"));
 
@@ -239,6 +292,10 @@ describe("who is turned away", () => {
       { "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate" },
       { "sec-fetch-site": "same-site" },
       { "sec-fetch-site": "same-origin" },
+      // A link in an email or a document, which looks the same as an address someone typed.
+      { "sec-fetch-site": "none", "sec-fetch-mode": "navigate" },
+      { referer: "https://evil.example/page" },
+      { referer: "not an address" },
     ];
     for (const headers of pages) {
       const answer = await free(headers);
@@ -263,11 +320,12 @@ describe("who is turned away", () => {
     expect(JSON.parse(answer.body).error).toBe("not_a_proxy");
   });
 
-  it("is not someone who types the address into their browser, or calls it localhost", async () => {
+  it("is not someone who opens the prices in their browser, or a program that calls it localhost", async () => {
     const helper = await setUp((_request, response) => void response.end("ok"));
     const port = new URL(helper.url).port;
-    expect((await raw(`${helper.url}/v1/a`, { "sec-fetch-site": "none" })).status).toBe(200);
+    expect((await raw(`${helper.url}/nf/info`, { "sec-fetch-site": "none" })).status).toBe(200);
     expect((await raw(`${helper.url}/v1/a`, { host: `localhost:${port}` })).status).toBe(200);
+    expect((await raw(`${helper.url}/v1/a`, { referer: `${helper.url}/v1/b` })).status).toBe(200);
   });
 });
 
@@ -300,6 +358,43 @@ describe("when it does not work", () => {
     expect(response.status).toBe(404);
     expect(await response.text()).toBe(body);
     expect(helper.calls[0]?.units).toBe(0);
+  });
+
+  // The seller is a stranger, and this runs on the buyer's own machine.
+  it("does not hold a seller's error in memory, however long it is", async () => {
+    const helper = await setUp(() => undefined);
+    let wrote = 0;
+    let stopped = false;
+    helper.seller.use((_request, response) => {
+      response.on("close", () => (stopped = true));
+      response.writeHead(404, { "content-type": "application/json" });
+      const more = () => {
+        while (!stopped && response.write(Buffer.alloc(1_000_000, 32))) wrote += 1_000_000;
+        wrote += 1_000_000;
+        if (!stopped) response.once("drain", more);
+      };
+      more();
+    });
+
+    const response = await fetch(`${helper.url}/v1/a`);
+    const reader = response.body!.getReader();
+    expect(response.status).toBe(404);
+    expect((await reader.read()).value?.byteLength).toBeGreaterThan(0);
+    // Nothing more is read, so what the sockets hold is all that can be on its way.
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(wrote).toBeLessThan(40_000_000);
+    await reader.cancel();
+  });
+
+  it("passes on the whole of a long error from the seller", async () => {
+    const helper = await setUp(() => undefined);
+    const page = `<html>${"x".repeat(50_000)}</html>`;
+    helper.seller.use((_request, response) => void response.writeHead(503).end(page));
+
+    const response = await fetch(`${helper.url}/v1/a`);
+
+    expect(response.status).toBe(503);
+    expect(await response.text()).toBe(page);
   });
 
   // It may have been served and charged. Some SDKs send a failed call again unless told not to.
