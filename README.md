@@ -12,6 +12,7 @@ without that limit being published on chain.
 
 | What                 | Where                                                                                                                          |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Web app              | [nullfetch-demo.vercel.app](https://nullfetch-demo.vercel.app)                                                                 |
 | Vault, BSC testnet   | [`0xA75A504Fa387087eb923911c954BEF3EfbA9B207`](https://testnet.bscscan.com/address/0xA75A504Fa387087eb923911c954BEF3EfbA9B207) |
 | Confidential token   | [`0xbD875FBC6048461f703691793049Da082CeF9e78`](https://testnet.bscscan.com/address/0xbD875FBC6048461f703691793049Da082CeF9e78) |
 | Underlying test USDC | [`0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC`](https://testnet.bscscan.com/address/0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC) |
@@ -19,6 +20,11 @@ without that limit being published on chain.
 
 The vault has no owner, no roles, no pause and no upgrade path. Its constructor stores one
 immutable address, the token.
+
+The web app reads the vault with no wallet connected, and the buyer and seller screens need one to
+show anything of your own. The [agent console](https://nullfetch-demo.vercel.app/agent) runs without
+a wallet. Sending a paid request needs a seller's gate to be running, which the hosted app does not
+include: `npm run dev:demo-rpc` starts one locally, and the How it works page gives the steps.
 
 ## For judges
 
@@ -102,7 +108,7 @@ npm run test:contracts
 ```
 
 `npm test` prints one `Tests` line per workspace, which on this commit read 63, 136, 68, 24, 38 and
-171, for 500 in all. `npm run test:contracts` ends with:
+172, for 501 in all. `npm run test:contracts` ends with:
 
 ```text
 Ran 15 test suites: 144 tests passed, 0 failed, 7 skipped (151 total tests)
@@ -112,7 +118,7 @@ The seven that skip are the fork tests. They print the reason and run only when
 `BNB_SMART_CHAIN_TESTNET_RPC_URL` is set; with it set the line reads 151 passed and 0 skipped, but
 that run reaches chain 97 and is no longer the no-network path. Elapsed times will not match.
 
-500 TypeScript tests and 151 contract tests. What they do not cover: on the path above, nothing
+501 TypeScript tests and 151 contract tests. What they do not cover: on the path above, nothing
 touches a live network, a wallet, or the Zama relayer. The chain side is covered by the transactions
 above and in [docs/gas-and-fhe-costs.md](docs/gas-and-fhe-costs.md).
 

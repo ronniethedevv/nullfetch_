@@ -162,6 +162,16 @@ describe("the dashboard's content security policy", () => {
     expect(entry?.headers.map((h) => h.key)).toContain("referrer-policy");
   });
 
+  // `AGENT_PATHS` carries `/agent` as well as `/agent.html`, for a host that serves the page without
+  // its extension. This host does not, so without a rewrite that path 404s and the header rule for
+  // it guards nothing. Nothing in the app links to it; someone typing it by hand is the case.
+  it("serves the console at both of the paths it claims", () => {
+    const config = readVercelConfig() as ReturnType<typeof readVercelConfig> & {
+      rewrites?: { source: string; destination: string }[];
+    };
+    expect(config.rewrites).toContainEqual({ source: "/agent", destination: "/agent.html" });
+  });
+
   /**
    * The rules must not overlap, which a reading of the file does not establish.
    *

@@ -1,5 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    {
+      "source": "/agent",
+      "destination": "/agent.html"
+    }
+  ],
   "headers": [
     {
       "source": "/agent.html",
