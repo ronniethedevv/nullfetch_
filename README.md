@@ -110,8 +110,8 @@ npm test
 npm run test:contracts
 ```
 
-`npm test` prints one `Tests` line per workspace, which on this commit read 63, 136, 72, 24, 47 and
-194, for 536 in all. `npm run test:contracts` ends with:
+`npm test` prints one `Tests` line per workspace, which on this commit read 63, 211, 72, 24, 17 and
+195, for 582 in all. `npm run test:contracts` ends with:
 
 ```text
 Ran 15 test suites: 144 tests passed, 0 failed, 7 skipped (151 total tests)
@@ -121,7 +121,7 @@ The seven that skip are the fork tests. They print the reason and run only when
 `BNB_SMART_CHAIN_TESTNET_RPC_URL` is set; with it set the line reads 151 passed and 0 skipped, but
 that run reaches chain 97 and is no longer the no-network path. Elapsed times will not match.
 
-536 TypeScript tests and 151 contract tests. What they do not cover: on the path above, nothing
+582 TypeScript tests and 151 contract tests. What they do not cover: on the path above, nothing
 touches a live network, a wallet, or the Zama relayer. The chain side is covered by the transactions
 above and in [docs/gas-and-fhe-costs.md](docs/gas-and-fhe-costs.md).
 
@@ -264,7 +264,41 @@ because it needs a seller reachable on the public internet and this project does
 
 ## For sellers
 
-The gate is a Node request handler. It mounts on a bare `http.createServer` or on Express.
+If you already run an API, the gate goes in front of it as a separate process. The API can be written
+in anything, and its code does not change. Give the gate an address of its own, such as
+`https://nf.example.com`, and the customers you have keep using the old address with the keys they
+have.
+
+The packages are not on npm yet, so the gate runs from a clone of this repository. Register a
+listing on the seller screen with the gate's address as its endpoint, put the settings that screen
+gives you in a file called `.env`, and start it:
+
+```bash
+npm run gate
+```
+
+What it does with a request it has verified:
+
+- **Forwards it** to the same path and query on `NF_UPSTREAM_URL`, with the same method and body. The
+  answer is passed back as it arrives, so streamed answers stream.
+- **Serves only what `NF_ROUTES` lists**, such as `GET /v1/*, POST /v1/search`. There is no default,
+  because anything a buyer can reach through the gate is reached with your key.
+- **Adds your API's own key**, if it needs one, from `NF_UPSTREAM_HEADERS`. Buyers never see it.
+- **Charges one call** when the API answers. A 5xx, a 401 and an answer that breaks off partway are
+  not charged.
+
+What it does not do. A listing has one price per call, whichever route is called and however long the
+answer, so it suits data and search better than anything billed by size. Your API is not told which
+customer is calling. Request bodies stop at 1 MiB unless you raise it, WebSockets are not carried,
+and an API that answers with a redirect reads as unavailable. The buyer's side needs the client
+below, which is TypeScript only.
+
+[docs/deploying.md](docs/deploying.md) has every setting, a Dockerfile, and the ones that catch
+people: the origin the gate compares byte for byte, the loopback default that a container has to
+change, and the state file that holds metered usage and wants a volume.
+
+To put the gate inside a Node server instead, mount it as a request handler on `http.createServer` or
+on Express:
 
 ```ts
 import { createGate, createRequestHandler } from "@nullfetch/gate";
@@ -273,8 +307,9 @@ const gate = await createGate({
   chainId: 97,
   vault: "0xA75A504Fa387087eb923911c954BEF3EfbA9B207",
   apiId: 1n,
-  publicOrigin: "https://api.example.com",
-  upstreamUrl: "http://127.0.0.1:8545",
+  publicOrigin: "https://nf.example.com",
+  upstreamUrl: "http://127.0.0.1:3000",
+  routes: ["GET /v1/*"],
   sessions,
   statePath: "./gate-state.json",
 });
@@ -284,13 +319,8 @@ app.use(createRequestHandler(gate));
 
 `sessions` is a source of session records, normally `createChainSessionSource`, which reads the
 vault's events and decrypts the figures the settler is allowed to read. Settlement runs as its own
-loop, `createSettlementLoop`, which batches and submits. `apps/demo-rpc` is a complete working
-seller: 163 lines of wiring in `src/main.ts`, about 680 lines across the whole app.
-
-`apps/demo-rpc/Dockerfile` builds the whole thing as an image, and
-[docs/deploying.md](docs/deploying.md) covers the settings that catch people: the origin the gate
-compares byte for byte, the loopback default that a container has to change, and the state file
-that holds metered usage and wants a volume.
+loop, `createSettlementLoop`, which batches and submits. `packages/gate/src/runner.ts` is all of that
+wired together, and `apps/demo-rpc` is a seller that adds a rule of its own on top of it.
 
 Two things a seller does not have to do: store anything per customer beyond the gate's own state
 file, or change any code to accept routed traffic. One thing a seller must not do: rate limit or block
@@ -300,7 +330,8 @@ by network address, because many unrelated callers share a few Nym exit addresse
 
 A buyer approves an app in the web app and copies the session string once. The string reaches a
 process through an environment variable or standard input, never a command-line argument, because
-arguments are visible to every process on the machine.
+arguments are visible to every process on the machine. Like the gate, the client is not on npm yet, so
+for now this runs from a workspace in a clone of this repository.
 
 ```ts
 import { createNullFetchClient } from "@nullfetch/client";
@@ -398,13 +429,14 @@ npm run test:contracts
 npm run dev:web
 ```
 
-536 TypeScript tests and 151 contract tests. Both run with no network: the one test that wants a
+582 TypeScript tests and 151 contract tests. Both run with no network: the one test that wants a
 testnet RPC skips itself unless `BNB_SMART_CHAIN_TESTNET_RPC_URL` is set. Two scanners run in CI
 alongside them, one failing the build on any plaintext amount in a public parameter, return value,
 event field or struct member except the price, and one walking the Solidity syntax tree for
 branching on a revealed value.
 
-To run the whole thing locally, start the demo seller with `npm run dev:demo-rpc` and the agent with
+To run the whole thing locally, put the settings from `.env.example` in a file called `.env`, then
+start the demo seller with `npm run dev:demo-rpc` and the agent with
 `npm run agent`. To deploy, set the environment variables listed in `.env.example` and run
 `npm run deploy:testnet`, then `npm run verify:testnet`.
 

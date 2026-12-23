@@ -178,6 +178,18 @@ seller's. Page code that opened a WebSocket straight to a seller would reach it,
 does not see WebSockets either. Nothing in the console opens one. That is a property of the code, not
 of the policy, and it is stated here rather than claimed away.
 
+**A buyer reaches a seller's API with the seller's key.** That is what a gate is for, and it means the
+list of routes in `NF_ROUTES` is a security boundary for the seller. The gate will not start without
+one. It is matched against the path that was signed, refuses paths that climb once an encoded slash
+is decoded, and drops the headers some servers read as a different path or method. An API with some
+other way to turn an allowed request into a forbidden one, such as a `_method` field in the body, is
+outside what the gate can see.
+
+**The seller's API cannot tell buyers apart.** The gate removes the session id, the signature and
+every header that names an address. That keeps a buyer from being tracked by the API behind the gate,
+or from posing as an internal address to it, and it also means the API cannot rate limit one buyer.
+The seller's gate can still tell sessions apart, because it has to count them.
+
 **The seen-nonce set lives in one process.** Two gate processes behind one hostname do not share it,
 so running more than one instance needs a shared store before it is safe. A restart is handled: for
 65 seconds after starting, a gate refuses requests with timestamps from before it started, because it

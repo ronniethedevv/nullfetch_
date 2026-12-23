@@ -1,8 +1,9 @@
-# The demo seller, as an image any container host can run.
+# The gate, and the demo seller built on it, as images any container host can run.
 #
-# Build from the REPOSITORY ROOT, not from this directory, because the app is one workspace of an
-# npm workspace tree and needs the root lockfile:
+# Build from the REPOSITORY ROOT, not from this directory, because each is one workspace of an npm
+# workspace tree and needs the root lockfile:
 #
+#   docker build -f apps/demo-rpc/Dockerfile --target gate -t nullfetch-gate .
 #   docker build -f apps/demo-rpc/Dockerfile -t nullfetch-seller .
 #
 # Debian rather than Alpine: the gate pulls in Zama's SDK, which ships WebAssembly and native
@@ -45,7 +46,6 @@ COPY package.json ./
 COPY deployments.json ./
 COPY packages/client ./packages/client
 COPY packages/gate ./packages/gate
-COPY apps/demo-rpc ./apps/demo-rpc
 
 # The state file holds metered usage that has not settled yet. On a host with no volume mounted
 # here it is lost on every redeploy, and the seller is not paid for those calls. Mount something.
@@ -64,9 +64,17 @@ EXPOSE 8787
 ENV NF_TRUSTED_PROXY_HOPS=1
 
 USER node
+ENTRYPOINT ["/usr/bin/tini", "--"]
 
+# In front of an API of your own: set NF_UPSTREAM_URL and NF_ROUTES.
+FROM runtime AS gate
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.NF_PORT||8787)+'/nf/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+CMD ["node", "--experimental-strip-types", "packages/gate/src/cli.ts"]
+
+# Last, so it is what a build with no --target makes.
+FROM runtime AS demo
+COPY apps/demo-rpc ./apps/demo-rpc
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.NF_PORT||8787)+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
-
-ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["node", "--experimental-strip-types", "apps/demo-rpc/src/cli.ts"]
