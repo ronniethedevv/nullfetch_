@@ -44,6 +44,18 @@ describe("opening the way to a seller", () => {
     expect(urls).toHaveLength(3);
   });
 
+  // Three full time limits in a row is three minutes of waiting for an answer that is not coming.
+  it("does not ask again once a request has used up its time", async () => {
+    let clock = 0;
+    const { fetch, urls } = fetchThat(() => {
+      clock += 60_000;
+      return lost();
+    });
+    const error = await openRoute(fetch, SELLER, () => clock).catch((reason: unknown) => reason);
+    expect((error as Error).message).toMatch(/in 60 seconds.*nothing was charged/);
+    expect(urls).toHaveLength(1);
+  });
+
   it("does not repeat a request that was refused on purpose", async () => {
     const { fetch, urls } = fetchThat(() => {
       throw new NymError("not_routable", "Only HTTPS can be routed.");

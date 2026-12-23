@@ -132,6 +132,8 @@ export function Console(): React.ReactElement {
       setPhase("ready");
       setSetupMs(tunnel.setupMs());
     } catch (error) {
+      // Let go of, or the next send would quietly start building another one under a card that says it failed.
+      if (tunnelRef.current === tunnel) tunnelRef.current = undefined;
       setPhase("failed");
       setTunnelError(error instanceof Error ? error.message : "The tunnel did not come up.");
     }
@@ -192,17 +194,24 @@ export function Console(): React.ReactElement {
         deliberateRef.current.set(sellerHost, seen + 1);
       }
       const fetchImpl = route === "nym" ? routedFetch() : window.fetch.bind(window);
-      setCall(
-        await sendTestCall({
-          session,
-          origin: sellerOrigin,
-          chainId: CHAIN_ID,
-          vault,
-          route,
-          fetchImpl,
-          onStage: setStage,
-        }),
-      );
+      const result = await sendTestCall({
+        session,
+        origin: sellerOrigin,
+        chainId: CHAIN_ID,
+        vault,
+        route,
+        fetchImpl,
+        onStage: setStage,
+      });
+      setCall(result);
+      // A tunnel nothing gets through is not one to keep. Closing it brings back the button and the choice above.
+      if (result.unreached === true) {
+        const tunnel = tunnelRef.current;
+        tunnelRef.current = undefined;
+        await tunnel?.disconnect().catch(() => undefined);
+        setPhase("failed");
+        setTunnelError("The tunnel came up, but the seller did not answer through it, so it has been closed.");
+      }
     } catch (error) {
       setCall({ ok: false, ms: 0, message: error instanceof Error ? error.message : "The call could not be sent." });
     } finally {
@@ -518,7 +527,7 @@ function CallCard({
   if (stage === "finding") {
     return (
       <p className="dim">
-        Finding the seller through the mixnet. The first time takes a few seconds, or up to three minutes on a slow
+        Finding the seller through the mixnet. The first time takes a few seconds, or up to two minutes on a slow
         connection. This part is free, and nothing is signed until the seller answers.
       </p>
     );
@@ -541,8 +550,8 @@ function CallCard({
       </p>
       {result.unreached === true && !slowLink ? (
         <p>
-          If it keeps happening, your upload may be too slow for the filler Nym's client sends. Reload this page, turn
-          on "My connection is slow" and connect again.
+          Try again with a new tunnel. If it keeps happening, your upload is probably too slow for the filler Nym's
+          client sends: turn on "My connection is slow" before you connect.
         </p>
       ) : null}
     </>

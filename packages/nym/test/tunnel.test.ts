@@ -270,6 +270,18 @@ describe("an exit that sends nothing back", () => {
     expect(log).toEqual(["setup 1"]);
   });
 
+  // On a clogged line the library's own goodbye would wait behind the queue, and it leaves nothing to start again.
+  it("can be left behind for a new tunnel, without a reload", async () => {
+    const { driver, log } = exits([async () => "203.0.113.7", async () => "203.0.113.7"]);
+    driver.disconnectMixTunnel = () => silence() as Promise<void>;
+    const first = createTunnel({ driver, checkHost: "gate.example.com" });
+    await settle(first.ready(), 0);
+    await first.disconnect();
+    expect(first.state()).toBe("shutdown");
+    expect(log.at(-1)).toBe("restart");
+    expect(await settle(createTunnel({ driver, checkHost: "gate.example.com" }).ready(), 0)).toBe("ready");
+  });
+
   // The library takes one setup per start, failed ones included.
   it("clears away a setup that failed, so that trying again can work", async () => {
     const restart = vi.fn();

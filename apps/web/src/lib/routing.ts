@@ -166,10 +166,8 @@ export function createRoutingStore(options: RoutingStoreOptions): RoutingStore {
       refused = [];
       reason = undefined;
       setupMs = undefined;
-      // One tunnel per page, kept even while the switch is off. Nym's `disconnectMixTunnel` leaves
-      // its wasm unusable until the page reloads, so building a new one per switch-on would work
-      // once and fail every time after. Reusing it also makes a second switch-on instant, because
-      // the setup promise inside it has already resolved.
+      // One tunnel per page, kept even while the switch is off. A second switch-on is then instant, because the setup
+      // promise inside it has already resolved, where a new tunnel takes ten seconds or more.
       tunnel ??= makeTunnel(slowLink);
       routed = createNymFetch(tunnel, {
         onFlow: (flow) => {
@@ -203,10 +201,8 @@ export function createRoutingStore(options: RoutingStoreOptions): RoutingStore {
       state = "off";
       publish();
       // The tunnel is deliberately left up. Nothing goes through it while the switch is off, since
-      // `fetch` returns a direct request on `off` and `routed` is gone. Disconnecting instead would
-      // be a one-way door: `@nymproject/mix-tunnel` 0.3.7 says of `disconnectMixTunnel` that "after
-      // this, the WASM is unusable until page reload", so one off would cost the page its ability
-      // to route at all.
+      // `fetch` returns a direct request on `off` and `routed` is gone, and the next switch-on
+      // finds it ready.
     },
 
     refresh() {

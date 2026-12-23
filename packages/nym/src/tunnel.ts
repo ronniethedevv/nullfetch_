@@ -230,6 +230,8 @@ export function createTunnel(options: TunnelOptions = {}): Tunnel {
     /**
      * Shuts the driver down, for good.
      *
+     * For good means this tunnel. Where the driver can restart, `createTunnel` can then build another one.
+     *
      * `@nymproject/mix-tunnel` 0.3.7 says of `disconnectMixTunnel`: "after this, the WASM is
      * unusable until page reload". There is no reconnect. `state` stays `shutdown` so that every
      * later `ready` fails with `tunnel_closed` rather than appearing to build a second tunnel. Call
@@ -239,7 +241,8 @@ export function createTunnel(options: TunnelOptions = {}): Tunnel {
       if (state === "shutdown") return;
       state = "shutting_down";
       try {
-        if (driver !== undefined && setup !== undefined) await driver.disconnectMixTunnel();
+        if (driver?.restart !== undefined) driver.restart();
+        else if (driver !== undefined && setup !== undefined) await driver.disconnectMixTunnel();
       } finally {
         state = "shutdown";
         setup = undefined;
