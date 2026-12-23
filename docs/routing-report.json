@@ -1,13 +1,19 @@
 {
-  "about": "This report proves that an intermediary relayed the traffic, that the source address the destination saw belongs to Nym's published set of nodes though not to the active exit-gateway subset of it, and that no direct connection of the observed class was made during the run. It proves nothing about mixing, nothing about timing correlation by someone watching both ends, and nothing about any run but this one. In Node it is also self-attestation: the same codebase audits itself, against a demo seller that is also ours.",
-  "generatedAt": "2026-12-23T10:36:19.619Z",
+  "about": "This report proves that an intermediary relayed the traffic, that the source address the destination saw belongs to Nym's published set of active exit gateways, and that no direct connection of the observed class was made during the run. It proves nothing about mixing, nothing about timing correlation by someone watching both ends, and nothing about any run but this one. In Node it is also self-attestation: the same codebase audits itself, against a demo seller that is also ours.",
+  "generatedAt": "2026-12-23T17:12:35.553Z",
   "pass": true,
   "flows": [
     {
       "destination": "api.ipify.org:443",
       "route": "nym",
       "calls": 4,
-      "medianMs": 1550
+      "medianMs": 681
+    },
+    {
+      "destination": "nullfetch-seller.fly.dev:443",
+      "route": "nym",
+      "calls": 1,
+      "medianMs": 7184
     },
     {
       "destination": "validator.nymtech.net:443",
@@ -38,15 +44,15 @@
       "route": "direct",
       "reason": "the latency comparison needs an unrouted baseline",
       "calls": 3,
-      "medianMs": 117
+      "medianMs": 29
     }
   ],
   "sourceAddress": {
     "service": "https://api.ipify.org",
     "routedSourceDiffersFromDirect": true,
-    "routedSourceRole": "published-node",
-    "directSource": "40.84.0.0/16",
-    "routedSource": "185.175.0.0/16"
+    "routedSourceRole": "active-exit-gateway",
+    "directSource": "20.55.0.0/16",
+    "routedSource": "138.226.0.0/16"
   },
   "bypass": {
     "pass": true,
@@ -57,8 +63,12 @@
     }
   },
   "latency": {
-    "tunnelSetupMs": 8019,
-    "routedMedianMs": 1550,
-    "directMedianMs": 117
+    "tunnelSetupMs": 6516,
+    "routedMedianMs": 702,
+    "directMedianMs": 29
+  },
+  "sellerView": {
+    "destination": "nullfetch-seller.fly.dev:443",
+    "truncated": "138.226.0.0/16"
   }
 }

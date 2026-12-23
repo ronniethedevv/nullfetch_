@@ -256,16 +256,17 @@ address the destination saw against the one a direct call shows, looks that addr
 published lists, and records every direct connection made during the run.
 
 [docs/routing-report.json](docs/routing-report.json) is one such report from a real mixnet, written
-by the `nym-smoke` workflow on 2026-12-23. The tunnel came up in 8.0 seconds, calls went out at a
-1,550 ms median against 117 ms direct, the address the destination saw was a published Nym node and
-not the one the call came from, and no undeclared direct connection was made. Three runs that day
-all brought a tunnel up and all found the two addresses different;
-[docs/network-privacy.md](docs/network-privacy.md) has the table, what each run recorded, including
-the one that recorded a failure and why, and what a report of this kind cannot tell you.
+by the `nym-smoke` workflow on 2026-12-23. The tunnel came up in 6.5 seconds, calls went out at a
+702 ms median against 29 ms direct, and no undeclared direct connection was made. The hosted demo
+seller was asked what address it saw, and answered with the range of an active Nym exit gateway,
+not the one the call came from. Four runs that day all brought a tunnel up and all found the two
+addresses different; [docs/network-privacy.md](docs/network-privacy.md) has the table, what each
+run recorded, including the one that recorded a failure and why, and what a report of this kind
+cannot tell you.
 
 What it does not do is hide anything on chain. A session's buyer and the listing it pays are public
-whatever route the calls take. A paid call over the mixnet end to end has no live run either,
-because it needs a seller reachable on the public internet and this project does not host one.
+whatever route the calls take. A paid call over the mixnet end to end has no live run yet either:
+the request that reached the seller this way was a free one.
 
 ## For sellers
 

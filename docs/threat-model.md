@@ -160,11 +160,11 @@ it does not watch would not appear.
 
 [docs/routing-report.json](routing-report.json) is a real one, from the `nym-smoke` workflow on
 2026-12-23. Read it for what it says rather than for the PASS: the two addresses differed, the
-routed one was a published Nym node, and no undeclared direct connection was made. It does not say
-the node was an advertised exit gateway, because it was not, and the report distinguishes the two
-rather than reporting a bare yes. It says nothing about mixing, nothing about an observer watching
-both ends, and nothing about any run but that one. In Node it is also self-attestation: the same
-codebase audits itself.
+routed one was an active Nym exit gateway, the demo seller saw that same range, and no undeclared
+direct connection was made. An earlier run left through a published node that was not an advertised
+exit gateway, and the report distinguishes the two rather than reporting a bare yes. It says
+nothing about mixing, nothing about an observer watching both ends, and nothing about any run but
+that one. In Node it is also self-attestation: the same codebase audits itself.
 
 In the browser, a leak guard wraps `fetch` and `XMLHttpRequest` and refuses a direct request to a
 routed host rather than sending it. It does not see `WebSocket`, `sendBeacon` or `EventSource`, so

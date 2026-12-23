@@ -225,13 +225,18 @@ are measurements rather than Nym's published figures.
 | 1   | 7,818 ms     | 1,000 ms      | 100 ms        | an active exit gateway                | PASS, but no artifact |
 | 2   | 5,886 ms     | 672 ms        | 114 ms        | a published node, not an exit gateway | FAIL                  |
 | 3   | 8,019 ms     | 1,550 ms      | 117 ms        | a published node, not an exit gateway | PASS                  |
+| 4   | 6,516 ms     | 702 ms        | 29 ms         | an active exit gateway                | PASS                  |
+
+Run 4 was the first with a seller to ask. It called the hosted demo seller through the mixnet, and that
+seller's own `/nf/whoami` reported `138.226.0.0/16`, the exit gateway's range and not the runner's
+`20.55.0.0/16`. The first request to it took 7.2 seconds, which includes connecting through the mixnet.
 
 Every run compared the two addresses and found them different, and every bypass check was clean:
-no undeclared direct connection in any of them. Routed calls cost roughly six to thirteen times a
-direct one here, which is the honest spread from three runs rather than a figure to quote as
-typical.
+no undeclared direct connection in any of them. Routed calls took between 0.7 and 1.6 seconds, and six
+to twenty-four times as long as a direct one, which is the honest spread from four runs rather than a
+figure to quote as typical.
 
-Two of the three came out of nodes that were not in the active exit-gateway list. Those addresses
+Two of the four came out of nodes that were not in the active exit-gateway list. Those addresses
 were checked against the full node set by hand afterwards: run 2's `137.74.0.0/16` holds exactly
 two published Nym nodes and no exit gateway, and run 3's `185.175.0.0/16` the same. The lists move
 underneath this as well, going 180 to 177 active exits and 893 to 891 nodes between two reads
@@ -242,15 +247,13 @@ rows need their history. Runs 1 and 2 ran under the earlier check, which asked o
 address was an active exit gateway. Run 2's FAIL is that check being too narrow rather than
 anything going wrong: the traffic left through a Nym node, as the run's own report records. Run 1
 passed and produced no artifact, because the process did not exit after writing its report and the
-job was cancelled at its twenty minute timeout, which cancelled the upload with it. Only run 3 ran
-under the check described above, and its report is the one committed here. Each defect was found by
+job was cancelled at its twenty minute timeout, which cancelled the upload with it. Runs 3 and 4 ran
+under the check described above, and run 4's report is the one committed here. Each defect was found by
 the run that hit it, and fixed before the next.
 
-**What still has no live run** is a paid call over the mixnet, end to end, because that needs a
-seller reachable on the public internet and this project does not host one. A call routed through
-the mixnet leaves at a gateway elsewhere, so a seller on a developer's own machine cannot stand in:
-a local address means that gateway's own machine by the time the call arrives. The chain side of
-the same flow is covered separately by the testnet smoke run.
+**What still has no live run** is a paid call over the mixnet, end to end. Run 4's request to the seller
+was the free one that echoes the address. Paid calls to the same seller have run directly, from an agent on
+another machine through to the settlement on chain.
 
 The fail-closed behaviour is checked in a browser by counting requests at the network layer: with
 the switch off, six requests to the RPC host; with it on and the tunnel down, zero, including after

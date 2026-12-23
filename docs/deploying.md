@@ -246,4 +246,10 @@ gate served paid calls from its container and settled them on chain. Stopped and
 the usage it had not settled. Neither runs as root, and with no settings each stops and names the first one
 it needs.
 
+The demo seller has run on Fly.io since the same day, on the machine `fly.toml` describes. Four paid calls
+from an agent on another machine took about 0.4 seconds each, and
+[one settlement](https://testnet.bscscan.com/tx/0x0f0337b6702ac8416b1d182327dd5055b69dd9c70893b426be96d24d37d9ea55)
+charged for exactly those four. It was asked for `/healthz` 454 times around that settlement, and the
+slowest answer took 0.45 seconds.
+
 `/nf/whoami` reports the address the proxy appended and ignores one a caller forges ahead of it.
