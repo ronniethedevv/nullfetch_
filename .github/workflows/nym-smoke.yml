@@ -17,6 +17,10 @@ on:
         required: false
         default: false
         type: boolean
+      added_delay_ms:
+        description: "Hold back everything the runner sends by this many milliseconds, to see what a slow link does (optional)"
+        required: false
+        type: string
 
 # The comparison is two runs of this workflow and two artifacts, not one run that measures both:
 # a second tunnel in the same process cannot be relied on, and a half-finished comparison would be
@@ -32,7 +36,28 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Slow the runner's link
+        if: inputs.added_delay_ms != ''
+        env:
+          DELAY: ${{ inputs.added_delay_ms }}
+        run: |
+          [[ "$DELAY" =~ ^[0-9]{1,4}$ ]] || { echo "::error::added_delay_ms is a number of milliseconds"; exit 1; }
+          sudo tc qdisc add dev "$(ip route show default | awk '{print $5; exit}')" root netem delay "${DELAY}ms"
+      # The paid path as far as it goes without money: signed with a key that was made here and never approved, so
+      # the right answer is the gate's own refusal. It runs in a tunnel of its own and before the report, because
+      # what it tests is the first request to a host, which is the slow one.
+      - name: A signed call reaches the gate and its answer comes back
+        if: inputs.demo_seller_url != ''
+        env:
+          DEMO_SELLER_URL: ${{ inputs.demo_seller_url }}
+        run: |
+          vault="$(jq -r '."97".vault' deployments.json)"
+          printf '999999999:0x%s' "$(openssl rand -hex 32)" |
+            timeout 300 npm run --silent agent -- --route nym --calls 1 --vault "$vault" --report /tmp/agent-report.json 2>&1 |
+            tee /tmp/agent.log || true
+          grep -q 'call 1: the gate refused with' /tmp/agent.log
       - name: Routing report
+        if: always()
         env:
           DEMO_SELLER_URL: ${{ inputs.demo_seller_url }}
           NYM_DISABLE_COVER_TRAFFIC: ${{ inputs.disable_cover_traffic }}
