@@ -26,9 +26,12 @@ gate-state*.json
 .claude/
 .mcp.json
 
-# Produced by npm run nym:smoke and the agent; uploaded as a workflow artifact, never committed.
+# Produced by npm run nym:smoke and the agent, and uploaded as a workflow artifact. Run output is
+# not committed, with one exception: docs/routing-report.json is a chosen run kept as evidence, the
+# way docs/live-attacks.md is, and the docs link to it.
 routing-report.json
 routing-report*.json
+!docs/routing-report.json
 
 # Produced by npm run smoke:testnet. The hashes that matter are recorded in the docs.
 smoke-report*.json
