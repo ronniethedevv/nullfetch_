@@ -1,10 +1,22 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { GateRejection } from "./errors.ts";
-import type { Gate } from "./gate.ts";
+import type { Gate, GateResult } from "./gate.ts";
+import { HOP_BY_HOP } from "./upstream.ts";
 import type { IncomingRequest } from "./verify.ts";
 
-/** Bytes the gate will buffer from a request body before refusing it. */
+/** Bytes the gate will buffer from a request body before refusing it, unless told otherwise. */
 export const MAX_BODY_BYTES = 1_048_576;
+
+export interface RequestHandlerOptions {
+  /**
+   * The largest request body to accept, in bytes. The whole body is held in memory to be hashed, and
+   * that happens before the signature can be checked, so anyone can make the gate hold this much.
+   */
+  maxBodyBytes?: number;
+}
 
 /**
  * Reads the raw body.
@@ -61,30 +73,66 @@ export function toIncomingRequest(request: IncomingMessage, body: Uint8Array): I
  * Express itself is not a dependency: its `req` and `res` are Node's own types, so one handler
  * serves a bare `http.createServer` and an Express app alike.
  */
-export function createRequestHandler(gate: Gate): (request: IncomingMessage, response: ServerResponse) => void {
+export function createRequestHandler(
+  gate: Gate,
+  options: RequestHandlerOptions = {},
+): (request: IncomingMessage, response: ServerResponse) => void {
   return (request, response) => {
-    void handle(gate, request, response);
+    void handle(gate, options, request, response);
   };
 }
 
-async function handle(gate: Gate, request: IncomingMessage, response: ServerResponse): Promise<void> {
+async function handle(
+  gate: Gate,
+  options: RequestHandlerOptions,
+  request: IncomingMessage,
+  response: ServerResponse,
+): Promise<void> {
   try {
-    const body = await readRawBody(request);
-    const result = await gate.handle(toIncomingRequest(request, body));
-
-    response.statusCode = result.response.status;
-    for (const [name, value] of result.response.headers) {
-      if (name.toLowerCase() === "content-encoding") continue;
-      response.setHeader(name, value);
-    }
-    const payload = Buffer.from(await result.response.arrayBuffer());
-    response.end(payload);
+    const body = await readRawBody(request, options.maxBodyBytes);
+    await sendResult(await gate.handle(toIncomingRequest(request, body)), response);
   } catch (error) {
-    writeError(response, error);
+    sendError(response, error);
   }
 }
 
-function writeError(response: ServerResponse, error: unknown): void {
+/**
+ * Sends the API's answer on, each part as it arrives.
+ *
+ * Rejects if either side goes away before the end. Pass that to `sendError`, which cuts the
+ * connection, so the caller sees a broken answer rather than a short one that looks complete.
+ */
+export async function sendResult(result: GateResult, response: ServerResponse): Promise<void> {
+  const { headers, body, status } = result.response;
+  // `fetch` has already decoded the body. The length it came with counts the compressed bytes, and
+  // a caller that believed it would stop reading partway through.
+  const decoded = headers.has("content-encoding");
+
+  response.statusCode = status;
+  for (const [name, value] of headers) {
+    if (name === "content-length" ? decoded : HOP_BY_HOP.has(name)) continue;
+    if (name === "content-encoding") continue;
+    response.setHeader(name, value);
+  }
+  // Again, as a list: one at a time, each cookie replaces the one before it.
+  const cookies = headers.getSetCookie();
+  if (cookies.length > 0) response.setHeader("set-cookie", cookies);
+
+  if (body === null) {
+    response.end();
+    return;
+  }
+  // Now, not with the first bytes: an event stream can be open for a while before it has any.
+  response.flushHeaders();
+  await pipeline(Readable.fromWeb(body as unknown as NodeReadableStream), response);
+}
+
+/** Answers a refusal or a failure as JSON, or cuts the connection when an answer has already begun. */
+export function sendError(response: ServerResponse, error: unknown): void {
+  if (response.headersSent) {
+    response.destroy();
+    return;
+  }
   if (error instanceof GateRejection) {
     sendJson(response, error.status, error.body());
     return;
@@ -98,7 +146,7 @@ function writeError(response: ServerResponse, error: unknown): void {
   sendJson(response, 502, { error: "upstream_unavailable" });
 }
 
-function sendJson(response: ServerResponse, status: number, body: unknown): void {
+export function sendJson(response: ServerResponse, status: number, body: unknown): void {
   const payload = JSON.stringify(body);
   response.statusCode = status;
   response.setHeader("content-type", "application/json");

@@ -99,6 +99,17 @@ describe("reservations", () => {
     expect(ledger.callsLeft(makeSession({ pricePerCall: 0n }))).toBe(0n);
   });
 
+  // A long stream can break off after a settlement has carried its charge to the chain.
+  it("does not take back what has already been settled", () => {
+    const ledger = new AllowanceLedger();
+    const reservation = ledger.reserve(makeSession());
+    if (reservation === null) throw new Error("expected a reservation");
+    const settled = ledger.cumulative(reservation.sessionId);
+    ledger.markSettled(reservation.sessionId, settled);
+    ledger.release(reservation);
+    expect(ledger.usageOf(reservation.sessionId)).toEqual({ reported: settled, unsettled: 0n });
+  });
+
   it("cannot be released twice into free headroom", () => {
     const ledger = new AllowanceLedger();
     const session = makeSession({ setAside: 2_000n });

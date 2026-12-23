@@ -1,19 +1,25 @@
-import { createServer } from "node:http";
+import { createServer, request as httpRequest } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import { MAX_BODY_BYTES, createRequestHandler } from "../src/adapter.ts";
+import type { RequestHandlerOptions } from "../src/adapter.ts";
 import { createGate } from "../src/gate.ts";
-import type { Gate } from "../src/gate.ts";
+import type { Gate, GateOptions } from "../src/gate.ts";
 import { EMPTY_STATE, STATE_VERSION, loadState, saveState } from "../src/state.ts";
 import { API_ID, CHAIN_ID, PRICE, VAULT, fakeSource, jsonResponse, makeClient, makeSession } from "./helpers.ts";
 
 const servers: ReturnType<typeof createServer>[] = [];
 
 afterEach(() => {
-  for (const server of servers.splice(0)) server.close();
+  for (const server of servers.splice(0)) {
+    server.close();
+    server.closeAllConnections();
+  }
 });
 
 async function statePath(): Promise<string> {
@@ -26,7 +32,7 @@ async function statePath(): Promise<string> {
  * The gate's `publicOrigin` has to be the origin the client will sign, and that includes the port,
  * so the port has to be known first. The handler is attached once the gate is built.
  */
-async function openPort(): Promise<{ url: string; use: (gate: Gate) => void }> {
+async function openPort(): Promise<{ url: string; use: (gate: Gate, options?: RequestHandlerOptions) => void }> {
   let handler: ReturnType<typeof createRequestHandler> | undefined;
   const server = createServer((request, response) => {
     if (handler === undefined) {
@@ -41,8 +47,8 @@ async function openPort(): Promise<{ url: string; use: (gate: Gate) => void }> {
   const { port } = server.address() as AddressInfo;
   return {
     url: `http://127.0.0.1:${port}`,
-    use: (gate) => {
-      handler = createRequestHandler(gate);
+    use: (gate, options) => {
+      handler = createRequestHandler(gate, options);
     },
   };
 }
@@ -130,6 +136,212 @@ describe("the Node handler", () => {
     await fetch(request.url, { method: "POST", headers: request.headers, body: "{}" });
 
     expect(gate.ledger.usageOf(7n).unsettled).toBe(PRICE);
+  });
+});
+
+/**
+ * An API as a seller already runs it, with the gate in front, over real sockets.
+ *
+ * Compression, streaming and a connection that dies partway through all happen inside `fetch` or
+ * between it and the socket, so a stubbed upstream would pass every one of these tests by leaving
+ * out the part that can go wrong.
+ */
+async function sellerWith(
+  api: (request: IncomingMessage, response: ServerResponse) => void,
+  overrides: Partial<GateOptions> = {},
+) {
+  const seen: string[] = [];
+  const upstream = createServer((request, response) => {
+    seen.push(`${request.method} ${request.url}`);
+    api(request, response);
+  });
+  servers.push(upstream);
+  await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+
+  const port = await openPort();
+  const gate = await createGate({
+    chainId: CHAIN_ID,
+    vault: VAULT,
+    apiId: API_ID,
+    publicOrigin: port.url,
+    upstreamUrl: `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`,
+    sessions: fakeSource([makeSession()]),
+    statePath: await statePath(),
+    ...overrides,
+  });
+  port.use(gate);
+
+  const client = makeClient({ now: () => Math.floor(Date.now() / 1000) });
+  return { gate, seen, url: port.url, call: (path: string, init = {}) => client.fetch(`${port.url}${path}`, init) };
+}
+
+const owed = (gate: Gate) => gate.ledger.usageOf(7n).unsettled;
+
+async function until(condition: () => boolean): Promise<void> {
+  for (let i = 0; i < 200 && !condition(); i += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+  expect(condition()).toBe(true);
+}
+
+describe("in front of an API that already exists", () => {
+  it("reaches the route that was asked for, with its query and body", async () => {
+    const seller = await sellerWith((request, response) => {
+      const chunks: Buffer[] = [];
+      request.on("data", (chunk: Buffer) => chunks.push(chunk));
+      request.on("end", () => response.end(`${request.url} ${Buffer.concat(chunks).toString()}`));
+    });
+
+    expect(await (await seller.call("/v1/users/42")).text()).toBe("/v1/users/42 ");
+    expect(await (await seller.call("/v1/search?q=bnb", { method: "POST", body: "hello" })).text()).toBe(
+      "/v1/search?q=bnb hello",
+    );
+    expect(seller.seen).toEqual(["GET /v1/users/42", "POST /v1/search?q=bnb"]);
+  });
+
+  // The length it arrives with counts the compressed bytes. Copied onto the decoded body, it had
+  // the caller stop reading after the first few dozen.
+  it("delivers all of an answer the API compressed without being asked", async () => {
+    const payload = JSON.stringify({ rows: "x".repeat(5_000) });
+    const seller = await sellerWith((_request, response) => {
+      const body = gzipSync(payload);
+      response.setHeader("content-encoding", "gzip");
+      response.setHeader("content-length", body.byteLength);
+      response.end(body);
+    });
+
+    const response = await seller.call("/v1/report");
+
+    expect(await response.text()).toBe(payload);
+    expect(response.headers.get("content-encoding")).toBeNull();
+  });
+
+  it("keeps the length of an answer that was not compressed, and of a HEAD", async () => {
+    const seller = await sellerWith((_request, response) => {
+      response.setHeader("content-length", 11);
+      response.end("hello there");
+    });
+
+    expect((await seller.call("/v1/file")).headers.get("content-length")).toBe("11");
+    const head = await seller.call("/v1/file", { method: "HEAD" });
+    expect(head.headers.get("content-length")).toBe("11");
+    expect(await head.text()).toBe("");
+  });
+
+  it("passes a stream on as it arrives, headers first", async () => {
+    let api: ServerResponse | undefined;
+    const seller = await sellerWith((_request, response) => {
+      api = response;
+      response.setHeader("content-type", "text/event-stream");
+      response.flushHeaders();
+    });
+
+    // The API has not sent a byte of the body yet, and nothing below lets it finish until the
+    // caller has the part before. A gate that waited for the end would never get past this line.
+    const response = await seller.call("/v1/events");
+    expect(response.headers.get("content-type")).toBe("text/event-stream");
+    const reader = response.body!.getReader();
+    const next = async () => new TextDecoder().decode((await reader.read()).value);
+
+    api?.write("data: 1\n\n");
+    expect(await next()).toBe("data: 1\n\n");
+    api?.write("data: 2\n\n");
+    expect(await next()).toBe("data: 2\n\n");
+    api?.end();
+    expect((await reader.read()).done).toBe(true);
+    expect(owed(seller.gate)).toBe(PRICE);
+  });
+
+  it("keeps every cookie rather than the last one", async () => {
+    const seller = await sellerWith((_request, response) => {
+      response.setHeader("set-cookie", ["a=1; Path=/", "b=2; Expires=Wed, 21 Oct 2026 07:28:00 GMT"]);
+      response.end("ok");
+    });
+
+    expect((await seller.call("/v1/login")).headers.getSetCookie()).toEqual([
+      "a=1; Path=/",
+      "b=2; Expires=Wed, 21 Oct 2026 07:28:00 GMT",
+    ]);
+  });
+
+  it("signs in to the API with the seller's key, and never shows it to the caller", async () => {
+    const seller = await sellerWith(
+      (request, response) => {
+        response.statusCode = request.headers["x-api-key"] === "seller-key" ? 200 : 401;
+        response.end("answer");
+      },
+      { upstreamHeaders: { "x-api-key": "seller-key" } },
+    );
+
+    const response = await seller.call("/v1/users", { headers: { "x-api-key": "guess" } });
+
+    expect(response.status).toBe(200);
+    expect(JSON.stringify([...response.headers])).not.toContain("seller-key");
+  });
+
+  it("gives the charge back when the API dies partway, and does not pass it off as complete", async () => {
+    let api: ServerResponse | undefined;
+    const seller = await sellerWith((_request, response) => {
+      api = response;
+      response.write("the first half");
+    });
+
+    const response = await seller.call("/v1/report");
+    expect(owed(seller.gate)).toBe(PRICE);
+    api?.destroy();
+
+    await expect(response.text()).rejects.toThrow();
+    expect(owed(seller.gate)).toBe(0n);
+  });
+
+  // The other way round. Otherwise reading all but the last byte of every answer would be free.
+  it("keeps the charge when it is the caller who hangs up, and stops the API's work", async () => {
+    let stopped = false;
+    const seller = await sellerWith((_request, response) => {
+      response.on("close", () => (stopped = true));
+      response.write("the first half");
+    });
+
+    const response = await seller.call("/v1/report");
+    const reader = response.body!.getReader();
+    await reader.read();
+    await reader.cancel();
+
+    await until(() => stopped);
+    expect(owed(seller.gate)).toBe(PRICE);
+  });
+
+  it("serves a client that waits for 100-continue, as curl does before a large body", async () => {
+    const seller = await sellerWith((request, response) => {
+      request.resume();
+      request.on("end", () => response.end("ok"));
+    });
+    const client = makeClient({ now: () => Math.floor(Date.now() / 1000) });
+    const request = await client.sign(`${seller.url}/v1/upload`, { method: "POST", body: "data" });
+
+    const status = await new Promise<number | undefined>((resolve, reject) => {
+      const outgoing = httpRequest(request.url, {
+        method: "POST",
+        headers: { ...request.headers, expect: "100-continue", "content-length": 4 },
+      });
+      outgoing.on("continue", () => outgoing.end("data"));
+      outgoing.on("response", (response) => resolve(response.resume().statusCode));
+      outgoing.on("error", reject);
+      outgoing.flushHeaders();
+    });
+
+    expect(status).toBe(200);
+  });
+});
+
+describe("the body limit", () => {
+  it("is the seller's to raise or lower", async () => {
+    const port = await openPort();
+    const gate = await gateFor(port.url);
+    port.use(gate, { maxBodyBytes: 10 });
+    const client = makeClient({ now: () => Math.floor(Date.now() / 1000) });
+
+    expect((await client.fetch(`${port.url}/rpc`, { method: "POST", body: "0123456789" })).status).toBe(200);
+    expect((await client.fetch(`${port.url}/rpc`, { method: "POST", body: "0123456789x" })).status).toBe(413);
+    expect(owed(gate)).toBe(PRICE);
   });
 });
 

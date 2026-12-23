@@ -3,7 +3,7 @@
  *
  * Only `GET /nf/whoami` uses this, and only to echo the caller's own address back: the Routing
  * Report needs the seller's view of where a request came from, otherwise "routed" rests on the
- * agent's word alone. Nothing else in the demo seller may call it. Sessions are not keyed on an
+ * agent's word alone. Nothing else in the gate may call it. Sessions are not keyed on an
  * address, and no address is logged or stored, because many agents share a handful of Nym exit
  * addresses and a rate limit or a log keyed on one would both punish and identify them.
  *

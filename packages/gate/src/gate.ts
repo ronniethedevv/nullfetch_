@@ -3,25 +3,14 @@ import { AllowanceLedger } from "./allowance.ts";
 import type { Reservation, Usage } from "./allowance.ts";
 import { GateRejection, GateStartupError } from "./errors.ts";
 import { NonceSet } from "./nonces.ts";
+import { parseRoutes } from "./routes.ts";
 import { loadState, saveState } from "./state.ts";
 import type { PersistedState } from "./state.ts";
 import type { SessionRecord } from "./sessions.ts";
+import { createUpstream } from "./upstream.ts";
+import type { ForwardMode } from "./upstream.ts";
 import { verifyRequest } from "./verify.ts";
 import type { IncomingRequest } from "./verify.ts";
-
-/** Headers a proxy must not copy to the upstream. */
-const HOP_BY_HOP = new Set([
-  "connection",
-  "keep-alive",
-  "proxy-authenticate",
-  "proxy-authorization",
-  "te",
-  "trailer",
-  "transfer-encoding",
-  "upgrade",
-  "host",
-  "content-length",
-]);
 
 /** Where sessions come from. The chain reader implements this; tests pass a fake. */
 export interface SessionSource {
@@ -35,8 +24,14 @@ export interface GateOptions {
   apiId: bigint;
   /** The gate's own public origin, as the signed `origin` field must read. */
   publicOrigin: string;
-  /** Where a verified request is forwarded. */
+  /** The API behind the gate. The signed path and query are added to it, unless `forward` says not to. */
   upstreamUrl: string;
+  /** Defaults to `path`. `fixed` sends every request to `upstreamUrl` itself. */
+  forward?: ForwardMode;
+  /** Sent on every upstream request, over anything the caller sent: the seller's own API key. */
+  upstreamHeaders?: Readonly<Record<string, string>>;
+  /** What is for sale, such as `["GET /v1/*", "POST /v1/search"]`. Every route when absent. */
+  routes?: readonly string[];
   sessions: SessionSource;
   /** Path to the restart state file. */
   statePath: string;
@@ -49,7 +44,11 @@ export interface GateOptions {
 export interface GateResult {
   response: Response;
   sessionId: bigint;
-  /** True when this call was metered. A 5xx or a transport failure is not charged. */
+  /**
+   * True when this call was metered. A 5xx, a 401 or a transport failure is not. If the API breaks
+   * off partway through the body, the charge is given back when that happens, unless a settlement
+   * has already carried it to the chain, where nothing takes it back.
+   */
   charged: boolean;
 }
 
@@ -86,6 +85,14 @@ export async function createGate(options: GateOptions): Promise<Gate> {
   assertVault(options.vault);
   if (options.apiId === 0n) throw new GateStartupError("apiId 0 is not an API: ids start at 1.");
   assertOrigin(options.publicOrigin);
+
+  const upstream = createUpstream({
+    upstreamUrl: options.upstreamUrl,
+    publicOrigin: options.publicOrigin,
+    forward: options.forward ?? "path",
+    headers: options.upstreamHeaders ?? {},
+  });
+  const serves = parseRoutes(options.routes);
 
   const now = options.now ?? (() => Math.floor(Date.now() / 1000));
   const fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
@@ -148,12 +155,15 @@ export async function createGate(options: GateOptions): Promise<Gate> {
         nowSeconds,
       });
 
+      const { method, path } = verified.message;
+      if (!serves(method, path)) throw new GateRejection("route_not_served");
+
       // Reserved before the request is dispatched, so the gate never has more calls in flight for a
       // session than it can pay for. See AllowanceLedger for why checking after serving is wrong.
       const reservation = ledger.reserve(verified.session);
       if (reservation === null) throw new GateRejection("allowance_exhausted");
 
-      return dispatch(verified.session, reservation, request);
+      return dispatch(verified.session, reservation, request, path);
     },
   };
 
@@ -161,45 +171,70 @@ export async function createGate(options: GateOptions): Promise<Gate> {
     session: SessionRecord,
     reservation: Reservation,
     request: IncomingRequest,
+    path: string,
   ): Promise<GateResult> {
     let response: Response;
     try {
-      response = await fetchImpl(options.upstreamUrl, buildUpstreamRequest(request));
+      response = await fetchImpl(upstream.address(path), upstream.request(request));
     } catch (error) {
       // The request never reached the upstream, so nothing was served and nothing is owed.
       ledger.release(reservation);
       throw error;
     }
 
-    // Metered only when the upstream answered below 500. A 5xx is the seller's fault, not the
-    // buyer's. A client that timed out may still be charged, because the request was served.
-    if (response.status >= 500) {
+    // Metered only when the upstream answered the caller. A 5xx is the seller's fault, and so is a
+    // 401: the credential the API turned down is the gate's, and the caller has none to correct. A
+    // client that timed out may still be charged, because the request was served.
+    if (response.status >= 500 || response.status === 401) {
       ledger.release(reservation);
       return { response, sessionId: session.sessionId, charged: false };
     }
 
-    return { response, sessionId: session.sessionId, charged: true };
+    return {
+      response: watchBody(response, () => ledger.release(reservation)),
+      sessionId: session.sessionId,
+      charged: true,
+    };
   }
 }
 
-function buildUpstreamRequest(request: IncomingRequest): RequestInit {
-  const headers = new Headers();
-  for (const [name, value] of request.headers) {
-    const lower = name.toLowerCase();
-    if (HOP_BY_HOP.has(lower)) continue;
-    // The NF-REQ-1 headers are for the gate. Forwarding them would hand the upstream a session id
-    // and a signature it has no use for and might log.
-    if (lower.startsWith("x-nf-")) continue;
-    headers.set(name, value);
-  }
-  // A compressed answer would have to be decoded before anything could be checked against it.
-  headers.set("accept-encoding", "identity");
+/**
+ * Passes a body through and reports if the upstream breaks off before the end of it.
+ *
+ * The body is not held back to find out first, or a streamed answer would only arrive once it was
+ * complete. A caller who stops reading is a different case, and not reported: the API was serving
+ * them, and giving the charge back would make every call free to anyone who hung up on the last byte.
+ */
+function watchBody(response: Response, onBroken: () => void): Response {
+  if (response.body === null) return response;
+  const reader = response.body.getReader();
+  let abandoned = false;
 
-  const init: RequestInit = { method: request.method, headers, redirect: "error" };
-  if (request.body !== undefined && request.body.byteLength > 0) {
-    init.body = request.body as unknown as BodyInit;
-  }
-  return init;
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      let chunk: Awaited<ReturnType<typeof reader.read>>;
+      try {
+        chunk = await reader.read();
+      } catch (error) {
+        if (!abandoned) onBroken();
+        controller.error(error);
+        return;
+      }
+      if (abandoned) return;
+      if (chunk.done) controller.close();
+      else controller.enqueue(chunk.value);
+    },
+    async cancel(reason) {
+      abandoned = true;
+      await reader.cancel(reason);
+    },
+  });
+
+  return new Response(body as unknown as BodyInit, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
 }
 
 function assertVault(vault: Address): void {

@@ -23,6 +23,7 @@ export const GATE_ERROR_CODES = [
   "bad_signature",
   "stale_request",
   "replay",
+  "route_not_served",
 ] as const;
 
 export type GateErrorCode = (typeof GATE_ERROR_CODES)[number];

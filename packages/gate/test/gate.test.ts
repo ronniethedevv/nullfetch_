@@ -21,7 +21,7 @@ import {
 } from "./helpers.ts";
 
 const NOW = 1_700_000_000;
-const UPSTREAM = "https://upstream.example.com/rpc";
+const UPSTREAM = "https://upstream.example.com";
 
 async function statePath(): Promise<string> {
   const directory = await mkdtemp(join(tmpdir(), "nf-gate-"));
@@ -90,17 +90,62 @@ describe("startup", () => {
 });
 
 describe("serving a verified request", () => {
-  it("forwards it to the upstream and meters it", async () => {
+  it("forwards it to the path that was signed and meters it", async () => {
     const upstream = vi.fn(async (_url: unknown) => jsonResponse({ result: "0x1" }));
     const gate = await buildGate({ fetch: upstream as unknown as typeof globalThis.fetch });
-    const request = await signed(makeClient({ now: () => NOW }), "/rpc", { method: "POST", body: "{}" });
+    const request = await signed(makeClient({ now: () => NOW }), "/v1/search?q=bnb", { method: "POST", body: "{}" });
 
     const result = await gate.handle(request);
 
     expect(result.charged).toBe(true);
     expect(result.response.status).toBe(200);
-    expect(upstream.mock.calls[0]?.[0]).toBe(UPSTREAM);
+    expect(upstream.mock.calls[0]?.[0]).toBe(`${UPSTREAM}/v1/search?q=bnb`);
     expect(gate.ledger.usageOf(7n).unsettled).toBe(PRICE);
+  });
+
+  it("forwards every request to the one address when the upstream is fixed", async () => {
+    const upstream = vi.fn(async (_url: unknown) => jsonResponse({ result: "0x1" }));
+    const upstreamUrl = "https://rpc.example.com/v2/key";
+    const gate = await buildGate({
+      upstreamUrl,
+      forward: "fixed",
+      fetch: upstream as unknown as typeof globalThis.fetch,
+    });
+
+    await gate.handle(await signed(makeClient({ now: () => NOW }), "/rpc", { method: "POST", body: "{}" }));
+
+    expect(upstream.mock.calls[0]?.[0]).toBe(upstreamUrl);
+  });
+
+  it("refuses a route the seller does not sell, before it is forwarded or charged", async () => {
+    const upstream = vi.fn(async (_url: unknown) => jsonResponse({ ok: true }));
+    const gate = await buildGate({ routes: ["GET /v1/*"], fetch: upstream as unknown as typeof globalThis.fetch });
+    const client = makeClient({ now: () => NOW });
+
+    for (const [method, path] of [
+      ["GET", "/admin"],
+      ["DELETE", "/v1/users/42"],
+      ["GET", "/v1/..%2fadmin"],
+    ] as const) {
+      await expect(gate.handle(await signed(client, path, { method })), path).rejects.toMatchObject({
+        code: "route_not_served",
+        status: 404,
+      });
+    }
+    expect(upstream.mock.calls.length).toBe(0);
+    expect(gate.ledger.usageOf(7n).unsettled).toBe(0n);
+
+    await gate.handle(await signed(client, "/v1/users/42"));
+    expect(upstream.mock.calls.length).toBe(1);
+  });
+
+  // Checked after the signature, so the answer does not map a seller's API for someone who has not
+  // paid for a session.
+  it("tells an unsigned caller nothing about which routes exist", async () => {
+    const gate = await buildGate({ routes: ["GET /v1/*"] });
+    const unsigned = { method: "GET", target: "/admin", headers: new Headers(), body: undefined };
+
+    await expect(gate.handle(unsigned)).rejects.toMatchObject({ code: "unknown_session" });
   });
 
   it("does not forward the NF-REQ-1 headers, which the upstream has no use for", async () => {
@@ -151,6 +196,20 @@ describe("what is charged", () => {
 
     expect(result.charged).toBe(true);
     expect(gate.ledger.usageOf(7n).unsettled).toBe(PRICE);
+  });
+
+  // The credential the API turned down is the gate's own. The caller has none, so it can neither
+  // cause this nor fix it.
+  it("a 401 from the upstream is not", async () => {
+    const gate = await buildGate({
+      fetch: (async () => jsonResponse({ error: "missing api key" }, 401)) as unknown as typeof globalThis.fetch,
+    });
+
+    const result = await gate.handle(await signed(makeClient({ now: () => NOW }), "/v1/users"));
+
+    expect(result.response.status).toBe(401);
+    expect(result.charged).toBe(false);
+    expect(gate.ledger.usageOf(7n).unsettled).toBe(0n);
   });
 
   it("a 5xx is not: that is the seller's fault, not the buyer's", async () => {
