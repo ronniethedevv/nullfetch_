@@ -106,7 +106,7 @@ It also costs upload, all the time the tunnel is up. Nym's client sends a packet
 not there is anything to say, so that someone watching the line cannot tell when a real request goes out. On
 a connection with less upload than that needs, the packets queue and real requests wait behind them until
 they time out. The tunnel comes up and then nothing gets through it. We measured where that starts by
-narrowing the upload of a machine running the agent console in Chrome, one to three runs at each speed, on 2026-12-23:
+narrowing the upload of a machine running the agent console in Chrome, one to five runs at each speed, on 2026-12-23:
 
 | upload      | everything on (the default) | "My connection is slow" |
 | ----------- | --------------------------- | ----------------------- |
@@ -114,8 +114,8 @@ narrowing the upload of a machine running the agent console in Chrome, one to th
 | 1500        | works                       |                         |
 | 1300        | works                       |                         |
 | 1200        | works, 12 seconds a request |                         |
-| 1100        | tunnel up, no answers       | works                   |
-| 1000        | tunnel does not come up     | works                   |
+| 1100        | 1 run in 3 got an answer    | works                   |
+| 1000        | no answers in 3 runs        | works                   |
 | 400         | tunnel does not come up     | works                   |
 | 250         |                             | works                   |
 | 200         |                             | tunnel up, no answers   |
