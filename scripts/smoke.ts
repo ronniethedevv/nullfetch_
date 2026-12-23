@@ -29,7 +29,8 @@
 //
 // Usage: npm run smoke:testnet
 //        npm run smoke:testnet -- --agent          the agent demo makes the paid calls
-//        npm run smoke:testnet -- --api            the general gate, in front of an API with routes and a key
+//        npm run smoke:testnet -- --api            the general gate, in front of an API with routes and a key,
+//                                                  called by plain requests through apps/helper
 //        npm run smoke:testnet -- --calls 8 --port 8788
 //        npm run smoke:testnet -- --finish 1       revoke, close and withdraw the rest
 
@@ -43,7 +44,7 @@ import type { Readable } from "node:stream";
 import { readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createNullFetchClient } from "@nullfetch/client";
+import { CHARGED_HEADER, createNullFetchClient } from "@nullfetch/client";
 import { VAULT_ABI } from "@nullfetch/gate";
 import { ZamaSDK } from "@zama-fhe/sdk";
 import { bscTestnet as bscTestnetFhe, node as nodeRelayer } from "@zama-fhe/sdk/node";
@@ -57,6 +58,7 @@ const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const CHAIN_ID = 97;
 const SELLER_ENTRY = join(ROOT, "apps", "demo-rpc", "src", "cli.ts");
 const GATE_ENTRY = join(ROOT, "packages", "gate", "src", "cli.ts");
+const HELPER_ENTRY = join(ROOT, "apps", "helper", "src", "cli.ts");
 
 /** Six decimals, as both USDCMock and cUSDCMock report (R3). */
 const UNIT = 1_000_000n;
@@ -559,6 +561,11 @@ async function main(): Promise<void> {
       }
       served = run.served;
       refusal = run.refusal;
+    } else if (options.api) {
+      console.log("\n7. plain requests through apps/helper, which finds the seller on chain");
+      const run = await callThroughHelper(`${sessionId}:${sessionKey}`, options.port + 1, affordable);
+      served = run.units;
+      refusal = run.refusal;
     } else {
       console.log("\n7. signed calls through @nullfetch/client");
       const client = createNullFetchClient({
@@ -571,24 +578,13 @@ async function main(): Promise<void> {
       });
 
       for (let call = 1; call <= options.calls; call += 1) {
-        // A different route each time, because a gate that sent every call to one address would
-        // still answer 200 and still charge.
-        const path = `/v1/items/${call}?full=1`;
-        const response = options.api
-          ? await client.fetch(`${origin}${path}`)
-          : await client.fetch(`${origin}/rpc`, {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({ jsonrpc: "2.0", id: call, method: "eth_blockNumber", params: [] }),
-            });
+        const response = await client.fetch(`${origin}/rpc`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: call, method: "eth_blockNumber", params: [] }),
+        });
         if (response.ok) {
           served += 1;
-          if (options.api) {
-            const body = (await response.json()) as { path?: string };
-            if (body.path !== path) throw new Error(`Asked for ${path} and the API was asked for ${body.path}.`);
-            console.log(`  call ${call}: 200, the API served ${body.path}`);
-            continue;
-          }
           const body = (await response.json()) as { result?: string };
           console.log(`  call ${call}: 200, upstream block ${body.result ?? "?"}`);
           continue;
@@ -600,7 +596,8 @@ async function main(): Promise<void> {
       }
     }
 
-    console.log(`  served ${served} calls, the set-aside covers ${affordable}`);
+    const counted = options.api ? "calls' worth" : "calls";
+    console.log(`  served ${served} ${counted}, the set-aside covers ${affordable}`);
     if (served !== affordable) {
       throw new Error(`The gate served ${served} calls for ${affordable} calls' allowance.`);
     }
@@ -945,13 +942,17 @@ interface SmokeApi {
   key: string;
 }
 
-/** An ordinary API: more than one route, and no answer without its own key. */
+/**
+ * An ordinary API: more than one route, no answer without its own key, a 404 for what it does not
+ * have, and its own address written into its answers.
+ */
 async function startApi(): Promise<SmokeApi> {
   const key = randomBytes(16).toString("hex");
   const server = createServer((request, response) => {
-    response.statusCode = request.headers["x-api-key"] === key ? 200 : 401;
+    const known = request.url !== "/v1/missing";
+    response.statusCode = request.headers["x-api-key"] !== key ? 401 : known ? 200 : 404;
     response.setHeader("content-type", "application/json");
-    response.end(JSON.stringify({ path: request.url }));
+    response.end(JSON.stringify({ path: request.url, next: `http://${request.headers.host}/v1/items/next` }));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   return { server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, key };
@@ -975,7 +976,7 @@ function startSeller(options: SellerOptions): SellerProcess {
         { DEMO_UPSTREAM_RPC_URL: process.env.DEMO_UPSTREAM_RPC_URL ?? options.rpcUrl }
       : {
           NF_UPSTREAM_URL: options.api.url,
-          NF_ROUTES: "GET /v1/*",
+          NF_ROUTES: "GET /v1/*, GET /v1/report x2",
           NF_UPSTREAM_HEADERS: JSON.stringify({ "x-api-key": options.api.key }),
         };
 
@@ -999,6 +1000,64 @@ function startSeller(options: SellerOptions): SellerProcess {
   // take the whole run down with a stack trace instead of the health-check timeout's own message.
   child.on("error", (error: Error) => process.stderr.write(`  [seller] failed to start: ${error.message}\n`));
   return child;
+}
+
+/**
+ * Spends a session the way a tool that has never heard of NullFetch would: with `fetch`, against the
+ * helper's address, no key and no signature.
+ *
+ * Nothing tells the helper who the seller is. It reads that from the vault, so this also checks that
+ * the listing on chain is enough to find the gate.
+ */
+async function callThroughHelper(
+  session: string,
+  port: number,
+  affordable: number,
+): Promise<{ units: number; refusal: string }> {
+  const env: NodeJS.ProcessEnv = { ...process.env, NULLFETCH_SESSION: session };
+  for (const name of ["DEPLOYER_PRIVATE_KEY", "SETTLER_PRIVATE_KEY", "TRANSPORT_KEY_DERIVATION_SECRET"]) {
+    delete env[name];
+  }
+  const child = spawn(process.execPath, [HELPER_ENTRY, "--port", String(port)], {
+    cwd: ROOT,
+    env,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  child.stdout.on("data", (chunk: Buffer) => process.stdout.write(redact(`  [helper] ${chunk.toString()}`)));
+  child.stderr.on("data", (chunk: Buffer) => process.stderr.write(redact(`  [helper] ${chunk.toString()}`)));
+  child.on("error", (error: Error) => process.stderr.write(`  [helper] failed to start: ${error.message}\n`));
+
+  const helper = `http://127.0.0.1:${port}`;
+  let units = 0;
+  try {
+    await waitFor("the helper to answer", 60_000, async () => {
+      try {
+        return (await fetch(`${helper}/nf/info`)).ok ? true : undefined;
+      } catch {
+        return undefined;
+      }
+    });
+
+    // The dear route and the missing one first, so the total is only right if both were priced as
+    // the seller said. Then the ordinary route until the gate refuses.
+    const paths = ["/v1/report", "/v1/missing"];
+    for (let item = 1; item <= affordable + 1; item += 1) paths.push(`/v1/items/${item}?full=1`);
+    for (const path of paths) {
+      const response = await fetch(`${helper}${path}`);
+      const charged = response.headers.get(CHARGED_HEADER);
+      const body = (await response.json()) as { path?: string; next?: string; error?: string };
+      if (charged === null) return { units, refusal: body.error ?? "" };
+
+      const expected = path === "/v1/report" ? 2 : path === "/v1/missing" ? 0 : 1;
+      if (Number(charged) !== expected) throw new Error(`${path} was charged x${charged}, not x${expected}.`);
+      if (body.path !== path) throw new Error(`Asked for ${path} and the API was asked for ${body.path}.`);
+      if (body.next !== `${helper}/v1/items/next`) throw new Error(`A link in the answer leads to ${body.next}.`);
+      units += expected;
+    }
+    return { units, refusal: "" };
+  } finally {
+    await stopSeller(child);
+  }
 }
 
 interface AgentOptions {

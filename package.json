@@ -32,6 +32,7 @@
     "gate": "node --env-file-if-exists=.env packages/gate/src/cli.ts",
     "dev:demo-rpc": "node --env-file-if-exists=.env apps/demo-rpc/src/cli.ts",
     "agent": "npm run start --workspace apps/agent-demo",
+    "helper": "node --env-file-if-exists=.env apps/helper/src/cli.ts",
     "nym:smoke": "npm run smoke --workspace packages/nym",
     "scan:abi": "node scripts/abi-amount-scan.mjs",
     "scan:branch": "node scripts/solidity-branch-check.mjs",

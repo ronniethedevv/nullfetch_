@@ -1,0 +1,21 @@
+{
+  "name": "@nullfetch/helper",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "main": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "start": "node src/cli.ts"
+  },
+  "description": "Runs on the buyer's machine and signs the calls ordinary tools make.",
+  "dependencies": {
+    "@nullfetch/client": "*",
+    "@nullfetch/gate": "*",
+    "viem": "2.58.14"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1"
+  }
+}

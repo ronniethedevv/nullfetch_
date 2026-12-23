@@ -23,6 +23,7 @@ COPY packages/nym/package.json ./packages/nym/
 COPY apps/web/package.json ./apps/web/
 COPY apps/demo-rpc/package.json ./apps/demo-rpc/
 COPY apps/agent-demo/package.json ./apps/agent-demo/
+COPY apps/helper/package.json ./apps/helper/
 
 # --omit=dev leaves out vitest, Prettier, the web app's build tooling and the Solidity sources.
 # --ignore-scripts because nothing this app needs has a useful install script, and a postinstall
