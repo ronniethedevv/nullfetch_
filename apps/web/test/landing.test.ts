@@ -6,7 +6,6 @@ import { MAX_REQUEST_AGE_SECONDS, NF_REQUEST_TYPES } from "../../../packages/cli
 import { SECTIONS } from "../src/landing/Landing.tsx";
 import { ATTACKS, ATTACK_RUN } from "../src/lib/evidence.ts";
 import { ROUTES } from "../src/lib/route.ts";
-import { gateSnippet } from "../src/lib/seller.ts";
 import { clientSnippet } from "../src/lib/session-key.ts";
 
 const WEB = fileURLToPath(new URL("..", import.meta.url));
@@ -96,13 +95,13 @@ describe("the attack run it quotes", () => {
 
 describe("the code it shows", () => {
   // The panels are cut down to fit, so they are written out rather than generated. Every option in
-  // them still has to be one the full snippets use.
-  it("uses only options the generated snippets have", () => {
+  // them still has to be one the gate takes or the client snippet uses.
+  it("uses only options that exist", () => {
     const page = read(join(WEB, "src/landing/Landing.tsx"));
     const vault = "0xA75A504Fa387087eb923911c954BEF3EfbA9B207" as const;
-    const full =
-      gateSnippet({ chainId: 97, vault, apiId: 1n, origin: "https://api.example.com" }) +
-      clientSnippet({ chainId: 97, vault, endpoint: "https://api.example.com" });
+    const gate = read(join(REPO, "packages/gate/src/gate.ts"));
+    const [, gateOptions] = /export interface GateOptions \{(.*?)\n\}/s.exec(gate) ?? [];
+    const full = gateOptions + clientSnippet({ chainId: 97, vault, endpoint: "https://api.example.com" });
     const shown = [...page.matchAll(/\{`([^`]*)`\}/g)].map(([, code]) => code).join("\n");
     const options = [...shown.matchAll(/^ {2}(\w+)(?::[^\n]*)?,$/gm)].map(([, name]) => name ?? "");
     expect(options).toEqual(expect.arrayContaining(["chainId", "publicOrigin", "sessions", "statePath", "session"]));

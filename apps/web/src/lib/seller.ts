@@ -106,47 +106,37 @@ export function problemFor(problems: ListingProblem[], field: ListingProblem["fi
 /**
  * What a seller has to set to run the gate in front of their own API.
  *
- * Every name is read by `apps/demo-rpc/src/config.ts` and nothing here is invented: a snippet that
- * names a variable the code does not read is worse than no snippet. The two secrets are described
- * rather than shown, and the comment says where they must not go.
+ * A test loads this block through the gate's own configuration, so a name the gate does not read,
+ * or one it needs and this leaves out, fails there rather than on a seller's machine.
  */
 export function gateEnv(options: { apiId: bigint; origin: string; upstream: string; rpcUrl: string }): string {
   return [
     `NF_API_ID=${options.apiId.toString(10)}`,
     `NF_PUBLIC_ORIGIN=${options.origin}`,
-    `DEMO_UPSTREAM_RPC_URL=${options.upstream}`,
     `BNB_SMART_CHAIN_TESTNET_RPC_URL=${options.rpcUrl}`,
     "",
-    "# Secrets. Set them in your host's environment, never in a file you commit",
-    "# and never on a command line, which is world-readable in /proc.",
-    "SETTLER_PRIVATE_KEY=       # the key that signs settle(), funded with tBNB",
+    "# Where your API listens, and what buyers may call on it.",
+    `NF_UPSTREAM_URL=${options.upstream}`,
+    "NF_ROUTES=GET /v1/*   # add more after a comma: POST /v1/search",
+    "",
+    "# Secrets. Never commit them, and never put one on a command",
+    "# line, which is world-readable in /proc.",
+    "SETTLER_PRIVATE_KEY=   # the key that signs settle(), funded with tBNB",
     "TRANSPORT_KEY_DERIVATION_SECRET=   # openssl rand -hex 32, and keep it stable",
+    'NF_UPSTREAM_HEADERS={}   # if your API needs a key: {"x-api-key":"..."}',
   ].join("\n");
 }
 
-/**
- * The gate in a server the seller already has, rather than the demo one.
- *
- * `origin` comes from `originForGate`, the same value the settings block uses: two blocks on one
- * card disagreeing about `publicOrigin` is a 401 waiting to happen.
- */
-export function gateSnippet(options: { chainId: number; vault: Address; apiId: bigint; origin: string }): string {
-  return [
-    "import { createGate, createRequestHandler } from '@nullfetch/gate';",
-    "",
-    "const gate = await createGate({",
-    `  chainId: ${options.chainId},`,
-    `  vault: '${options.vault}',`,
-    `  apiId: ${options.apiId.toString(10)}n,`,
-    `  publicOrigin: '${options.origin}',`,
-    "  upstreamUrl: 'http://127.0.0.1:3000',",
-    "  sessions,            // createChainSessionSource(...)",
-    "  statePath: '.nullfetch/gate-state.json',",
-    "});",
-    "",
-    "const handler = createRequestHandler(gate);",
-  ].join("\n");
-}
+/** From nothing to a running gate. It is not on npm, so it runs from the repository. */
+export const GATE_COMMANDS = [
+  "git clone https://github.com/ronniethedevv/nullfetch_.git",
+  "cd nullfetch_",
+  "npm install",
+  "",
+  "# Save the settings as a file called .env in this folder.",
+  "# Git ignores it.",
+  "npm run gate",
+].join("\n");
 
 /**
  * The origin to put in `NF_PUBLIC_ORIGIN`, derived from a listing's endpoint.

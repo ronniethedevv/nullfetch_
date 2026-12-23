@@ -1,10 +1,13 @@
+import { readFileSync } from "node:fs";
+import { parseEnv } from "node:util";
 import { describe, expect, it } from "vitest";
+import { loadGateConfig } from "../../../packages/gate/src/config.ts";
 import {
   MAX_UINT64,
   byteLength,
   checkListing,
+  GATE_COMMANDS,
   gateEnv,
-  gateSnippet,
   isHttpsOrigin,
   originForGate,
   problemFor,
@@ -86,17 +89,31 @@ describe("the gate settings block", () => {
     rpcUrl: "https://rpc.example",
   });
 
-  it("names only variables the demo seller actually reads", () => {
-    for (const name of [
-      "NF_API_ID",
-      "NF_PUBLIC_ORIGIN",
-      "DEMO_UPSTREAM_RPC_URL",
-      "BNB_SMART_CHAIN_TESTNET_RPC_URL",
-      "SETTLER_PRIVATE_KEY",
-      "TRANSPORT_KEY_DERIVATION_SECRET",
-    ]) {
-      expect(env).toContain(name);
-    }
+  // Read the way `npm run gate` reads it, comments and all, by the code that will read it.
+  it("starts a gate once the two secrets are filled in", () => {
+    const filled = env
+      .replace("SETTLER_PRIVATE_KEY=", `SETTLER_PRIVATE_KEY=0x${"1".repeat(64)}`)
+      .replace("TRANSPORT_KEY_DERIVATION_SECRET=", `TRANSPORT_KEY_DERIVATION_SECRET=${"a".repeat(64)}`);
+
+    expect(loadGateConfig(parseEnv(filled))).toMatchObject({
+      apiId: 3n,
+      publicOrigin: "https://api.example.com",
+      upstreamUrl: "http://127.0.0.1:3000",
+      rpcUrl: "https://rpc.example",
+      routes: ["GET /v1/*"],
+      upstreamHeaders: {},
+    });
+  });
+
+  it("does not start until they are", () => {
+    expect(() => loadGateConfig(parseEnv(env))).toThrow(/SETTLER_PRIVATE_KEY is not set/);
+  });
+
+  it("names only settings the gate reads", () => {
+    const source = readFileSync(new URL("../../../packages/gate/src/config.ts", import.meta.url), "utf8");
+    const names = Object.keys(parseEnv(env));
+    expect(names.length).toBe(8);
+    for (const name of names) expect(source, name).toContain(`"${name}"`);
   });
 
   it("leaves both secrets empty and says where they must not go", () => {
@@ -106,23 +123,13 @@ describe("the gate settings block", () => {
   });
 });
 
-describe("the gate snippet", () => {
-  it("carries the chain, the vault and the api id, which is what createGate needs", () => {
-    const snippet = gateSnippet({ chainId: 97, vault: VAULT, apiId: 3n, origin: "https://api.example.com" });
-    expect(snippet).toContain("chainId: 97");
-    expect(snippet).toContain(VAULT);
-    expect(snippet).toContain("apiId: 3n");
-    // `createGate` reads its state file, so it is async. Without the await a seller hands the request
-    // handler a promise.
-    expect(snippet).toContain("await createGate(");
-  });
-
-  it("agrees with the settings block about the origin, or one of the two causes a 401", () => {
-    const origin = originForGate("http://127.0.0.1:8787/rpc").origin;
-    const snippet = gateSnippet({ chainId: 97, vault: VAULT, apiId: 1n, origin });
-    const env = gateEnv({ apiId: 1n, origin, upstream: "http://127.0.0.1:3000", rpcUrl: "https://rpc.example" });
-    expect(snippet).toContain(`publicOrigin: '${origin}'`);
-    expect(env).toContain(`NF_PUBLIC_ORIGIN=${origin}`);
+describe("the commands beside it", () => {
+  it("run a script this repository has", () => {
+    const { scripts } = JSON.parse(readFileSync(new URL("../../../package.json", import.meta.url), "utf8")) as {
+      scripts: Record<string, string>;
+    };
+    expect(GATE_COMMANDS).toContain("npm run gate");
+    expect(scripts.gate).toContain("packages/gate/src/cli.ts");
   });
 });
 

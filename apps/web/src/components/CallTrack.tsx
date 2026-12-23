@@ -98,7 +98,7 @@ export function CallTrack(): React.ReactElement {
         </div>
 
         <div {...stage(2)}>
-          <p>The request passes through to the API unchanged, and the gate counts one call.</p>
+          <p>The request goes on to the same path on the API, and the gate counts one call.</p>
           <dl className="facts glass">
             <div>
               <dt>Answer</dt>

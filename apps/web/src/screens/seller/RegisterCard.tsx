@@ -65,9 +65,13 @@ export function RegisterCard({
         <input
           value={endpoint}
           onChange={(event) => setEndpoint(event.target.value)}
-          placeholder="https://api.example.com"
+          placeholder="https://nf.example.com"
         />
       </label>
+      <p className="dim small">
+        Where buyers will send requests, which is where your gate will run. Give the gate an address of its own if your
+        API already has customers. It cannot be changed once registered.
+      </p>
       {show("endpoint") !== undefined && <p className="notice err small">{show("endpoint")}</p>}
 
       <label>

@@ -1,25 +1,15 @@
 import { useState } from "react";
 import { CopyButton } from "../../components/Value.tsx";
-import { gateEnv, gateSnippet, originForGate } from "../../lib/seller.ts";
+import { GATE_COMMANDS, gateEnv, originForGate } from "../../lib/seller.ts";
 import type { ApiWithId } from "../../hooks/useVaultReads.ts";
-import type { Deployment } from "../../lib/deployment.ts";
 
 /**
  * How a seller actually puts the gate in front of their API.
  *
- * Both blocks are generated from this seller's own listing, so there is nothing to edit by hand
- * except the upstream. Every variable name is one `apps/demo-rpc/src/config.ts` really reads: a
- * snippet that names a variable the code ignores wastes more of a seller's time than no snippet.
+ * The settings are generated from this seller's own listing, so what is left to fill in is what only
+ * they know: where their API listens, what they are selling, and the secrets.
  */
-export function GateCard({
-  deployment,
-  apis,
-  rpcUrl,
-}: {
-  deployment: Deployment;
-  apis: ApiWithId[];
-  rpcUrl: string;
-}): React.ReactElement {
+export function GateCard({ apis, rpcUrl }: { apis: ApiWithId[]; rpcUrl: string }): React.ReactElement {
   const [apiId, setApiId] = useState<string>(() => apis[0]?.apiId.toString(10) ?? "");
   const chosen = apis.find((api) => api.apiId.toString(10) === apiId) ?? apis[0];
 
@@ -40,19 +30,14 @@ export function GateCard({
     upstream: "http://127.0.0.1:3000",
     rpcUrl,
   });
-  const snippet = gateSnippet({
-    chainId: deployment.chainId,
-    vault: deployment.vault,
-    apiId: chosen.apiId,
-    origin: derived.origin,
-  });
 
   return (
     <section className="card">
       <h2>Add the gate</h2>
       <p className="dim">
-        The gate is a reverse proxy. It verifies the signature on every request, meters the call and forwards it to your
-        API unchanged. Your API keeps its own code, and it never holds a key for anyone.
+        The gate is a reverse proxy that runs next to your API, whatever that is written in. It verifies the signature
+        on every request, meters the call and forwards it to the same path on your API. Your code does not change, and
+        customers who already use your API keep the address and the keys they have.
       </p>
 
       {apis.length > 1 && (
@@ -76,12 +61,16 @@ export function GateCard({
           <CopyButton text={env} label="Copy the settings" />
         </div>
         <div>
-          <h3>In a server you already run</h3>
-          <pre className="snippet">{snippet}</pre>
-          <CopyButton text={snippet} label="Copy the snippet" />
+          <h3>Run it</h3>
+          <pre className="snippet">{GATE_COMMANDS}</pre>
+          <CopyButton text={GATE_COMMANDS} label="Copy the commands" />
         </div>
       </div>
 
+      <p className="notice">
+        Only what <code>NF_ROUTES</code> lists is for sale. Anything else is refused before it reaches your API, and is
+        not charged. Every call costs the listing&apos;s one price, so leave out routes that are worth more.
+      </p>
       <p className="notice">
         Set <code>NF_PUBLIC_ORIGIN</code> to the origin buyers reach, byte for byte. It is part of what they sign, so a
         mismatch rejects every request with a 401.

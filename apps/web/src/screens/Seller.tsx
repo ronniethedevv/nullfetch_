@@ -83,7 +83,7 @@ export function SellerScreen(): React.ReactElement {
         maxTextBytes={maxTextBytes === undefined ? FALLBACK_MAX_TEXT_BYTES : Number(maxTextBytes)}
         onRegistered={refetch}
       />
-      <GateCard deployment={deployment} apis={mine} rpcUrl={RPC_URL} />
+      <GateCard apis={mine} rpcUrl={RPC_URL} />
     </>
   );
 }

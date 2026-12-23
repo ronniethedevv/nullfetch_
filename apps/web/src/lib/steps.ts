@@ -36,7 +36,7 @@ export const STEPS: readonly Step[] = [
     title: "The app calls the API",
     by: "App",
     brief: "Every request is signed with the session key. No reusable secret ever reaches the seller.",
-    body: "Every request is signed with the session key. The seller's gate checks the signature, counts the call and passes the request through to the API unchanged. No reusable secret ever reaches the seller, and the gate holds no key of yours.",
+    body: "Every request is signed with the session key. The seller's gate checks the signature, counts the call and passes the request on to the same path on the API. No reusable secret ever reaches the seller, and the gate holds no key of yours.",
     visible: "Nothing on chain. The seller sees the calls, because it serves them.",
   },
   {
