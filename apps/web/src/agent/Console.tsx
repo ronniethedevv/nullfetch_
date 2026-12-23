@@ -298,6 +298,15 @@ export function Console(): React.ReactElement {
             The origin only, with no path. A routed call has to be https on port 443: that is what Nym's exit policy
             accepts, and plain http would be readable at the exit gateway.
           </p>
+          {/* Said here rather than only in the README, because this is the field a reader fills in before
+              finding out. A seller on your own machine cannot stand in: the call leaves the mixnet at a
+              remote gateway, and 127.0.0.1 there is that gateway's own machine. */}
+          <p className="dim small">
+            This page does not come with a seller, so there is nothing to call until you point it at one. It has to be a
+            seller already reachable on the public internet. One running on your own machine will not do, because the
+            call leaves the mixnet at a gateway elsewhere, and a local address means that gateway's own machine when it
+            arrives.
+          </p>
 
           <label>
             Session string

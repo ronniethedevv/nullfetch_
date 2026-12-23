@@ -33,3 +33,22 @@ describe("the console's tunnel-failure notice", () => {
     expect(error.message.endsWith("Nothing was sent.")).toBe(true);
   });
 });
+
+describe("the seller field says the page ships no seller", () => {
+  // The console is the one page where a reader can try a paid call, and the field they fill in is
+  // the last moment the gap can be stated. The README says it; a restyle should not be able to
+  // drop it from the page without a test noticing.
+  const source = readFileSync(new URL("../src/agent/Console.tsx", import.meta.url), "utf8");
+
+  it("tells the reader no seller comes with the page", () => {
+    expect(source).toContain("does not come with a seller");
+  });
+
+  it("says a seller on your own machine will not do, which is the part that surprises people", () => {
+    expect(source).toMatch(/own machine will not do/);
+  });
+
+  it("gives the reason rather than only the rule", () => {
+    expect(source).toMatch(/leaves the mixnet at a gateway elsewhere/);
+  });
+});

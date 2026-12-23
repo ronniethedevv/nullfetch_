@@ -23,8 +23,11 @@ immutable address, the token.
 
 The web app reads the vault with no wallet connected, and the buyer and seller screens need one to
 show anything of your own. The [agent console](https://nullfetch-demo.vercel.app/agent) runs without
-a wallet. Sending a paid request needs a seller's gate to be running, which the hosted app does not
-include: `npm run dev:demo-rpc` starts one locally, and the How it works page gives the steps.
+a wallet. Sending a paid request needs a seller's gate, which the hosted app does not include, and a
+gate on your own machine does not stand in for one: the console sends through the mixnet, the call
+leaves it at a gateway elsewhere, and a local address means that gateway's own machine by then. What
+a local gate does serve is the pair that calls it directly, `npm run dev:demo-rpc` alongside
+`npm run agent` or `npm run smoke:testnet`. The How it works page gives the steps.
 
 ## For judges
 
@@ -108,7 +111,7 @@ npm run test:contracts
 ```
 
 `npm test` prints one `Tests` line per workspace, which on this commit read 63, 136, 68, 24, 47 and
-191, for 529 in all. `npm run test:contracts` ends with:
+194, for 532 in all. `npm run test:contracts` ends with:
 
 ```text
 Ran 15 test suites: 144 tests passed, 0 failed, 7 skipped (151 total tests)
@@ -118,7 +121,7 @@ The seven that skip are the fork tests. They print the reason and run only when
 `BNB_SMART_CHAIN_TESTNET_RPC_URL` is set; with it set the line reads 151 passed and 0 skipped, but
 that run reaches chain 97 and is no longer the no-network path. Elapsed times will not match.
 
-529 TypeScript tests and 151 contract tests. What they do not cover: on the path above, nothing
+532 TypeScript tests and 151 contract tests. What they do not cover: on the path above, nothing
 touches a live network, a wallet, or the Zama relayer. The chain side is covered by the transactions
 above and in [docs/gas-and-fhe-costs.md](docs/gas-and-fhe-costs.md).
 
@@ -389,7 +392,7 @@ npm run test:contracts
 npm run dev:web
 ```
 
-529 TypeScript tests and 151 contract tests. Both run with no network: the one test that wants a
+532 TypeScript tests and 151 contract tests. Both run with no network: the one test that wants a
 testnet RPC skips itself unless `BNB_SMART_CHAIN_TESTNET_RPC_URL` is set. Two scanners run in CI
 alongside them, one failing the build on any plaintext amount in a public parameter, return value,
 event field or struct member except the price, and one walking the Solidity syntax tree for
