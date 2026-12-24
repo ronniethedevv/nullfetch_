@@ -5,14 +5,16 @@ import { decodeEventLog, isAddress } from "viem";
 import type { Address, Hex } from "viem";
 import { TxState } from "../../components/Tx.tsx";
 import { CopyButton } from "../../components/Value.tsx";
+import { ProviderIdentity } from "../../components/ProviderIdentity.tsx";
 import { AgentRequest } from "./AgentRequest.tsx";
-import { formatAmount, parseAmount, shortAddress } from "../../lib/format.ts";
+import { formatAmount, parseAmount } from "../../lib/format.ts";
 import { TOKEN_DECIMALS } from "../../lib/token.ts";
 import { CHAIN } from "../../config/rpc.ts";
-import { VAULT_ABI, expiryFromDays, inOfferOrder, isLinkableEndpoint, isLocalEndpoint } from "../../lib/vault.ts";
+import { VAULT_ABI, expiryFromDays, isLinkableEndpoint } from "../../lib/vault.ts";
+import { canApprove, needsWord, optionLabel, splitByCheck } from "../../lib/providers.ts";
+import type { Provider } from "../../lib/providers.ts";
 import { HELPER_COMMANDS, clientSnippet, generateSessionKey, sessionString } from "../../lib/session-key.ts";
 import { writeLabel } from "../../lib/labels.ts";
-import type { ApiWithId } from "../../hooks/useVaultReads.ts";
 import type { Deployment } from "../../lib/deployment.ts";
 
 const EXPIRY_CHOICES = [1, 7, 30] as const;
@@ -20,18 +22,21 @@ const EXPIRY_CHOICES = [1, 7, 30] as const;
 /**
  * Approving one app: pick an API, cap it, set an expiry, choose how it gets its key.
  *
- * Two things here are security, not decoration. Registration is permissionless, so every listing
- * is marked unverified and the endpoint is only ever a link when it is https; a `javascript:` URL
- * registered by anyone would otherwise run in this page. And a generated key is shown exactly
- * once, after the transaction, because nothing in this app stores it.
+ * Some of this is security, not decoration. Registration is permissionless, so anyone can list a
+ * copy of a real provider and settle the whole of what a buyer sets aside for it. The menu offers only
+ * listings that the site they name has confirmed. One the site has disowned cannot be approved here at
+ * all, and any other needs the buyer to say they know whose it is. The endpoint is only ever a link when
+ * it is https; a `javascript:` URL registered by anyone would otherwise run in this page. And a
+ * generated key is shown exactly once, after the transaction, because nothing in this app stores it.
  *
- * A third is what a link from an agent may fill in, which is the agent's address and nothing else.
+ * Last is what a link from an agent may fill in, which is the agent's address and nothing else.
  * The cap starts empty then, so that no amount is approved that the buyer did not type.
  */
 export function ApproveCard({
   deployment,
   account,
-  apis,
+  providers,
+  linked,
   agent,
   onAnswered,
   nothingToSpend,
@@ -40,7 +45,9 @@ export function ApproveCard({
 }: {
   deployment: Deployment;
   account: Address;
-  apis: ApiWithId[];
+  providers: Provider[];
+  /** The listing the address bar points at, chosen for the buyer but not vouched for. */
+  linked: bigint | undefined;
   /** From the link this page was opened with, if an agent sent one. */
   agent: Address | "damaged" | undefined;
   /** The buyer approved that agent or turned it away. */
@@ -51,7 +58,10 @@ export function ApproveCard({
   /** The read failed, so an empty picker means nothing. */
   readFailed: boolean;
 }): React.ReactElement {
-  const [apiId, setApiId] = useState<string>("");
+  const [apiId, setApiId] = useState<string>(linked?.toString(10) ?? "");
+  const [showRest, setShowRest] = useState(false);
+  /** The unconfirmed listing the buyer has said they know, not a yes or no: they can still change it. */
+  const [known, setKnown] = useState<bigint | undefined>(undefined);
   const [label, setLabel] = useState("");
   const [capTyped, setCapTyped] = useState<string | undefined>(undefined);
   const [days, setDays] = useState<number>(7);
@@ -66,7 +76,9 @@ export function ApproveCard({
   const open = useWriteContract();
   const receipt = useWaitForTransactionReceipt({ hash: open.data });
 
-  const chosen = apis.find((api) => api.apiId.toString(10) === apiId);
+  const chosen = providers.find((api) => api.apiId.toString(10) === apiId);
+  const { confirmed, rest } = splitByCheck(providers);
+  const offered = showRest ? rest : rest.filter((api) => api === chosen);
   const asking = agent === "damaged" ? undefined : agent;
   const capInput = capTyped ?? (asking === undefined ? "1" : "");
   const cap = parseAmount(capInput, TOKEN_DECIMALS);
@@ -80,10 +92,11 @@ export function ApproveCard({
   // leaves the first session funded behind a key this card has already dropped from state, with no
   // way to recover it short of revoking and waiting out the refund.
   //
-  // A paused listing is refused on chain, so the button does not offer it.
+  // A paused listing is refused on chain, and a copied one takes the money and does nothing, so the
+  // button offers neither.
   const ready =
     chosen !== undefined &&
-    chosen.active &&
+    canApprove(chosen, known) &&
     cap !== undefined &&
     cap > 0n &&
     !nothingToSpend &&
@@ -125,8 +138,11 @@ export function ApproveCard({
   // Opened from a link, the card is what the buyer came for, and on a phone it is well down the page.
   const card = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (agent !== undefined) card.current?.scrollIntoView({ block: "start" });
-  }, [agent]);
+    if (agent !== undefined || linked !== undefined) card.current?.scrollIntoView({ block: "start" });
+  }, [agent, linked]);
+  useEffect(() => {
+    if (linked !== undefined) setApiId(linked.toString(10));
+  }, [linked]);
   // The form gives way to something shorter, which leaves the page further down than the buyer was. What
   // is off the screen then is the key that is shown once.
   useEffect(() => {
@@ -225,19 +241,28 @@ export function ApproveCard({
         API
         <select value={apiId} onChange={(event) => setApiId(event.target.value)}>
           <option value="">Choose one</option>
-          {inOfferOrder(apis).map((api) => (
-            // The id is in the label because a name is whatever the registrant typed: two
-            // listings can carry the same name and the same owner, and a buyer picking between
-            // them needs something that is actually unique.
+          {[...confirmed, ...offered].map((api) => (
             <option key={api.apiId.toString(10)} value={api.apiId.toString(10)}>
-              #{api.apiId.toString(10)} {api.name} ({shortAddress(api.owner)}){api.active ? "" : " (paused)"}
-              {isLocalEndpoint(api.endpoint) ? " (local address)" : ""}
+              {api.check === "confirmed" ? "" : "Not confirmed: "}
+              {optionLabel(api)}
+              {api.active ? "" : " (paused)"}
             </option>
           ))}
         </select>
       </label>
+      {rest.length > 0 && !providers.some(({ check }) => check === "checking") ? (
+        <label className="check">
+          <input type="checkbox" checked={showRest} onChange={(event) => setShowRest(event.target.checked)} />
+          Also list the {rest.length} that no site has confirmed
+        </label>
+      ) : null}
+      {asking === undefined ? (
+        <p className="small">
+          <a href="#/providers">Compare the providers</a>
+        </p>
+      ) : null}
 
-      {apis.length === 0 ? (
+      {providers.length === 0 ? (
         <p className="dim small">
           {readFailed
             ? "The list of APIs could not be read just now, so the picker is empty for want of an answer rather than for want of listings."
@@ -247,29 +272,34 @@ export function ApproveCard({
 
       {chosen !== undefined && (
         <div className="api-detail">
-          <p className="dim small">
-            Owner {shortAddress(chosen.owner)}.{" "}
-            {isLinkableEndpoint(chosen.endpoint) ? (
-              <a href={chosen.endpoint} target="_blank" rel="noreferrer noopener">
-                {chosen.endpoint}
-              </a>
-            ) : (
-              <span>{chosen.endpoint}</span>
-            )}
-          </p>
+          <ProviderIdentity provider={chosen} explorer={deployment.explorer} />
+          {needsWord(chosen.check) && (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={known === chosen.apiId}
+                onChange={(event) => setKnown(event.target.checked ? chosen.apiId : undefined)}
+              />
+              I know who runs this listing, and that nothing has confirmed it
+            </label>
+          )}
+          {chosen.names !== undefined && providers.some((api) => api.apiId === chosen.names) && (
+            <button type="button" className="ghost" onClick={() => setApiId(String(chosen.names))}>
+              Choose #{chosen.names.toString(10)}, the one {chosen.site} names
+            </button>
+          )}
           <p className="dim small">
             {formatAmount(chosen.pricePerCall, TOKEN_DECIMALS)} cUSDC a call. The seller can charge a multiple of that
-            for some routes, and lists them at <code>/nf/info</code> on that address.
+            for some routes, and lists them at{" "}
+            {isLinkableEndpoint(chosen.endpoint) ? (
+              <a href={new URL("/nf/info", chosen.endpoint).href} target="_blank" rel="noreferrer noopener">
+                {chosen.site}/nf/info
+              </a>
+            ) : (
+              <code>/nf/info</code>
+            )}
+            .
           </p>
-          <p className="notice warn small">
-            Not verified by NullFetch. Anyone can register a listing under any name. Check the owner address against the
-            provider you mean to pay.
-          </p>
-          {isLocalEndpoint(chosen.endpoint) && (
-            <p className="notice warn small">
-              That address means the seller&apos;s own machine, so an app anywhere else cannot call it.
-            </p>
-          )}
           {chosen.active ? null : (
             <p className="notice err small">
               This listing is paused by its owner. The vault refuses a new app on it, so there is nothing to approve.

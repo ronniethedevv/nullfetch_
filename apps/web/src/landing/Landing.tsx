@@ -40,6 +40,7 @@ type SectionId = (typeof SECTIONS)[number]["id"];
 const LINKS = [
   { href: "#steps", label: "How it works" },
   { href: "#readers", label: "Who can see what" },
+  { href: "#/providers", label: "Providers" },
   { href: "#/seller", label: "For sellers" },
   { href: "/agent.html", label: "Agent console" },
 ];
@@ -383,6 +384,7 @@ const response = await `}
           <nav aria-label="Footer">
             <a href="#/how">How it works</a>
             <a href="#/privacy">Who can see what</a>
+            <a href="#/providers">Providers</a>
             <a href="#/seller">For sellers</a>
             <a href="/agent.html">Agent console</a>
           </nav>

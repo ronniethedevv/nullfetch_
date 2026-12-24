@@ -7,10 +7,13 @@ import type { Route } from "./lib/route.ts";
 import { BuyerScreen } from "./screens/Buyer.tsx";
 import { How } from "./screens/How.tsx";
 import { Privacy } from "./screens/Privacy.tsx";
+import { ProvidersScreen } from "./screens/Providers.tsx";
 import { SellerScreen } from "./screens/Seller.tsx";
 
 /** What each page is for, under its title. */
 const INTRO: Record<Exclude<Route, "home">, string> = {
+  providers:
+    "The APIs you can pay for with NullFetch. Each is shown under its own web address, which is checked, because anyone can copy a name.",
   buyer: "Fund one balance, then give each app its own capped budget out of it.",
   seller: "List an API, put the gate in front of it, and withdraw what it earns.",
   privacy:
@@ -31,7 +34,8 @@ export function App({ route }: { route: Route }): React.ReactElement | null {
           <p>{INTRO[route]}</p>
         </header>
         <NetworkNotice />
-        {route === "buyer" || route === "seller" ? <DeploymentNotice /> : null}
+        {route === "providers" || route === "buyer" || route === "seller" ? <DeploymentNotice /> : null}
+        {route === "providers" ? <ProvidersScreen /> : null}
         {route === "buyer" ? <BuyerScreen /> : null}
         {route === "seller" ? <SellerScreen /> : null}
         {route === "privacy" ? <Privacy /> : null}

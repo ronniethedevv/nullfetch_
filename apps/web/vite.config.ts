@@ -1,7 +1,9 @@
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
+import { SITE_REPORT_PATH } from "@nullfetch/client";
 import { defineConfig } from "vite";
 import type { Plugin, PreviewServer, ViteDevServer } from "vite";
+import { GET as providers } from "./api/providers.ts";
 import { AGENT_PATHS, agentCsp } from "./src/agent/csp.ts";
 import { DEFAULT_RPC_URL, dashboardCsp } from "./src/config/csp.ts";
 import { isMixTunnelModule, makeRestartable } from "./src/config/mixnet-build.ts";
@@ -47,6 +49,19 @@ function cspHeaders(dev: boolean): Plugin {
   };
 }
 
+/** Answers `/api/providers` in development and in preview, where there is no host to run it. */
+function providersApi(): Plugin {
+  const serve = (server: ViteDevServer | PreviewServer): void => {
+    server.middlewares.use(SITE_REPORT_PATH, (_, response) => {
+      void providers().then(async (answer) => {
+        response.writeHead(answer.status, Object.fromEntries(answer.headers));
+        response.end(await answer.text());
+      });
+    });
+  };
+  return { name: "nullfetch-providers-api", configureServer: serve, configurePreviewServer: serve };
+}
+
 /** See `src/config/mixnet-build.ts` for what this changes and why. */
 function restartableMixnet(): Plugin {
   return {
@@ -59,7 +74,7 @@ export default defineConfig(({ command, isPreview }) => ({
   // `command` is "serve" for `vite preview` as well as for the dev server, so preview would get
   // the dev relaxations and the one command meant to rehearse production would rehearse something
   // else. `isPreview` is the only thing that tells them apart.
-  plugins: [react(), restartableMixnet(), cspHeaders(command === "serve" && isPreview !== true)],
+  plugins: [react(), restartableMixnet(), cspHeaders(command === "serve" && isPreview !== true), providersApi()],
   // Bundled ahead of time in development they would skip the plugin above. Both are plain modules already.
   optimizeDeps: { exclude: ["@nymproject/mix-fetch", "@nymproject/mix-tunnel"] },
   server: {

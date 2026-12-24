@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { askSite } from "@nullfetch/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { createGate } from "../src/gate.ts";
 import type { GateOptions } from "../src/gate.ts";
@@ -98,6 +99,19 @@ describe("a gate in front of any API", () => {
     });
     expect((await fetch(`${url}/nf/info`, { method: "POST" })).status).toBe(405);
     expect(gate.ledger.usageOf(7n).unsettled).toBe(0n);
+  });
+
+  // What the web app and the agent tools go by when they tell a seller from a copy of one.
+  it("names its own listing in a way that can be checked against the chain", async () => {
+    const { url } = await seller({ routes: ["POST /v1/search x5"] });
+
+    const info = await askSite(url);
+
+    expect(info).toEqual({
+      listing: { chainId: CHAIN_ID, vault: VAULT, apiId: 3n },
+      routes: [{ method: "POST", path: "/v1/search", units: 5 }],
+      docs: "https://docs.example.com/",
+    });
   });
 
   it("says when errors cost money and when the API is told who is calling", async () => {

@@ -26,6 +26,7 @@ function filesUnder(directory: string, extensions: readonly string[]): string[] 
 
 const SOURCES = [
   ...filesUnder(join(ROOT, "src"), [".ts", ".tsx", ".css"]),
+  ...filesUnder(join(ROOT, "api"), [".ts"]),
   // Only the HTML at the app root. `dist` is a build output and `node_modules` is not ours.
   ...readdirSync(ROOT, { withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith(".html"))

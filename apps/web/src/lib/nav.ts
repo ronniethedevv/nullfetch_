@@ -15,6 +15,7 @@ export interface NavLink {
  */
 export function appLinks(current: Route | "console", base = ""): NavLink[] {
   const pages: { route: Route; label: string }[] = [
+    { route: "providers", label: ROUTE_TITLES.providers },
     { route: "buyer", label: "Buyer" },
     { route: "seller", label: "Seller" },
     { route: "privacy", label: ROUTE_TITLES.privacy },

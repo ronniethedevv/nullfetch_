@@ -17,6 +17,16 @@ import { isCredentialHeader } from "./credentials.ts";
 import { GATE_ERROR_CODES, NullFetchClientError, isGateErrorCode } from "./errors.ts";
 import type { ClientErrorCode, GateErrorCode } from "./errors.ts";
 import { GATE_ERROR_HELP } from "./explain.ts";
+import {
+  INFO_PATH,
+  SITE_REPORT_PATH,
+  askSite,
+  isSameListing,
+  publicOrigin,
+  readSiteInfo,
+  readSiteReport,
+} from "./listing.ts";
+import type { ListingId, SiteInfo, SiteReport, SiteReportJson } from "./listing.ts";
 import { pairingCode } from "./pairing.ts";
 import { parseSessionId, parseSessionString, readSessionFromStdin } from "./session.ts";
 import type { ParsedSession } from "./session.ts";
@@ -44,6 +54,13 @@ export {
   impliedContentType,
   isLoopbackHost,
   EMPTY_BODY_HASH,
+  INFO_PATH,
+  SITE_REPORT_PATH,
+  askSite,
+  isSameListing,
+  publicOrigin,
+  readSiteInfo,
+  readSiteReport,
   NullFetchClientError,
   GATE_ERROR_CODES,
   GATE_ERROR_HELP,
@@ -72,8 +89,12 @@ export type {
   ClientErrorCode,
   GateErrorCode,
   HashableBody,
+  ListingId,
   NfRequestMessage,
   ParsedSession,
+  SiteInfo,
+  SiteReport,
+  SiteReportJson,
   TypedDataSigner,
 };
 

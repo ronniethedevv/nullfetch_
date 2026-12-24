@@ -1,6 +1,8 @@
 import { useAccount } from "wagmi";
 import { useApis, useBuyerSessions, useConfidentialBalanceHandle, useGrace } from "../hooks/useVaultReads.ts";
 import { useAgentRequest } from "../hooks/useAgentRequest.ts";
+import { useLinkedApi } from "../hooks/useLinkedApi.ts";
+import { useProviders } from "../hooks/useProviders.ts";
 import { useReveal } from "../hooks/useReveal.ts";
 import { useVaultRefresh } from "../hooks/useVaultRefresh.ts";
 import { BalanceCard } from "./buyer/BalanceCard.tsx";
@@ -33,6 +35,8 @@ export function BuyerScreen(): React.ReactElement {
   const { sessions, error: sessionsError } = useBuyerSessions(deployment?.vault, address);
   const refresh = useVaultRefresh();
   const { agent, answered } = useAgentRequest();
+  const providers = useProviders(deployment, apis);
+  const linked = useLinkedApi();
   // One flag for the screen: which of the two reads failed changes nothing a buyer can act on.
   const readFailed = apisError !== null || sessionsError !== null;
 
@@ -75,7 +79,8 @@ export function BuyerScreen(): React.ReactElement {
           key={address}
           deployment={deployment}
           account={address}
-          apis={apis}
+          providers={providers}
+          linked={linked}
           agent={agent}
           onAnswered={answered}
           // Known without a permit for an account that has never deposited, and after Show for the rest.

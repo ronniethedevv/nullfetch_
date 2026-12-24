@@ -5,7 +5,7 @@
  * Policy at its own path. A hash route keeps the whole app on one document, so no host rewrite
  * rule is needed and a refresh on any screen works.
  */
-export const ROUTES = ["home", "buyer", "seller", "privacy", "how"] as const;
+export const ROUTES = ["home", "providers", "buyer", "seller", "privacy", "how"] as const;
 
 export type Route = (typeof ROUTES)[number];
 
@@ -16,6 +16,7 @@ export function routeFromHash(hash: string): Route {
 
 export const ROUTE_TITLES: Record<Route, string> = {
   home: "NullFetch",
+  providers: "Providers",
   buyer: "Your balance and apps",
   seller: "Your APIs",
   privacy: "Who can see what",

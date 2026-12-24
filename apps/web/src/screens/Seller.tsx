@@ -7,6 +7,7 @@ import {
   useGrace,
   useMaxTextBytes,
 } from "../hooks/useVaultReads.ts";
+import { useProviders } from "../hooks/useProviders.ts";
 import { useReveal } from "../hooks/useReveal.ts";
 import { useVaultRefresh } from "../hooks/useVaultRefresh.ts";
 import { ConnectCard } from "../components/ConnectCard.tsx";
@@ -41,6 +42,7 @@ export function SellerScreen(): React.ReactElement {
   const revenueHandle = useConfidentialRevenueHandle(deployment?.vault, address);
   const { apis, error: apisError } = useApis(deployment?.vault);
   const { sessions, error: sessionsError } = useAllSessions(deployment?.vault);
+  const providers = useProviders(deployment, apis);
   const refresh = useVaultRefresh();
   const readFailed = apisError !== null || sessionsError !== null;
 
@@ -58,7 +60,7 @@ export function SellerScreen(): React.ReactElement {
     );
   }
 
-  const mine = apis.filter((api) => sameAddress(api.owner, address));
+  const mine = providers.filter((api) => sameAddress(api.owner, address));
 
   return (
     <>

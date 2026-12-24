@@ -1,13 +1,15 @@
 import { useEffect } from "react";
 import { useWaitForTransactionReceipt, useWriteContract } from "wagmi";
-import { HiddenValue } from "../../components/Value.tsx";
+import { CopyButton, HiddenValue } from "../../components/Value.tsx";
 import { TxState } from "../../components/Tx.tsx";
 import { formatAmount, shortAddress } from "../../lib/format.ts";
 import { TOKEN_DECIMALS } from "../../lib/token.ts";
 import { CHAIN } from "../../config/rpc.ts";
 import { VAULT_ABI, sessionStatus } from "../../lib/vault.ts";
 import { isLinkableEndpoint } from "../../lib/vault.ts";
-import type { ApiWithId, SessionWithId } from "../../hooks/useVaultReads.ts";
+import { providerLink } from "../../lib/providers.ts";
+import type { Provider } from "../../lib/providers.ts";
+import type { SessionWithId } from "../../hooks/useVaultReads.ts";
 import type { Deployment } from "../../lib/deployment.ts";
 
 /**
@@ -25,7 +27,7 @@ export function ApisCard({
   readFailed,
 }: {
   deployment: Deployment;
-  apis: ApiWithId[];
+  apis: Provider[];
   sessions: SessionWithId[];
   grace: bigint | undefined;
   onChanged: () => void;
@@ -99,22 +101,28 @@ export function ApisCard({
                   </div>
                 </dl>
 
-                <button
-                  type="button"
-                  className="ghost"
-                  disabled={write.isPending || receipt.isLoading}
-                  onClick={() =>
-                    write.writeContract({
-                      address: deployment.vault,
-                      abi: VAULT_ABI,
-                      functionName: "updateApi",
-                      args: [api.apiId, api.settler, api.pricePerCall, !api.active],
-                      chainId: CHAIN.id,
-                    })
-                  }
-                >
-                  {api.active ? "Pause new sessions" : "Accept new sessions"}
-                </button>
+                <SiteStatus api={api} />
+                <div className="buttons">
+                  {api.check === "confirmed" ? (
+                    <CopyButton text={providerLink(api.apiId, window.location.origin)} label="Copy your link" />
+                  ) : null}
+                  <button
+                    type="button"
+                    className="ghost"
+                    disabled={write.isPending || receipt.isLoading}
+                    onClick={() =>
+                      write.writeContract({
+                        address: deployment.vault,
+                        abi: VAULT_ABI,
+                        functionName: "updateApi",
+                        args: [api.apiId, api.settler, api.pricePerCall, !api.active],
+                        chainId: CHAIN.id,
+                      })
+                    }
+                  >
+                    {api.active ? "Pause new sessions" : "Accept new sessions"}
+                  </button>
+                </div>
               </li>
             );
           })}
@@ -136,4 +144,25 @@ export function ApisCard({
       />
     </section>
   );
+}
+
+/**
+ * Whether buyers see this listing, and what to do when they do not.
+ *
+ * A listing reaches the Providers page once the site it names says it is its own, which a gate started
+ * for that listing does by itself.
+ */
+function SiteStatus({ api }: { api: Provider }): React.ReactElement {
+  const text = {
+    confirmed: `${api.site} says this listing is its own, so buyers find it under Providers. Put your link on your site, so that they start from the right one.`,
+    checking: "Asking your site whether this listing is its own.",
+    unknown: "Your site has not been asked about this listing yet. Reload the page in a minute.",
+    private: "Buyers are warned about this listing, because its address only works on your own machine or network.",
+    unanswered: `Buyers are warned about this listing, because ${api.site} does not say it is its own. Start the gate there with NF_API_ID=${api.apiId}.`,
+    other: `Buyers cannot approve this listing, because ${api.site} says its listing is ${
+      api.names === undefined ? "on another contract" : `#${api.names}`
+    }. If this is the one you want, start the gate there with NF_API_ID=${api.apiId}.`,
+  }[api.check];
+  const quiet = api.check === "confirmed" || api.check === "checking";
+  return <p className={quiet ? "small" : "notice warn small"}>{text}</p>;
 }

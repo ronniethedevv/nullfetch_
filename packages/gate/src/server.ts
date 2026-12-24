@@ -1,5 +1,5 @@
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
-import { NF_HEADERS } from "@nullfetch/client";
+import { INFO_PATH, NF_HEADERS } from "@nullfetch/client";
 import type { Address } from "viem";
 import { createRequestHandler, sendJson } from "./adapter.ts";
 import type { RequestHandlerOptions } from "./adapter.ts";
@@ -9,7 +9,7 @@ import type { Gate } from "./gate.ts";
 
 export const HEALTH_PATH = "/nf/healthz";
 export const WHOAMI_PATH = "/nf/whoami";
-export const INFO_PATH = "/nf/info";
+export { INFO_PATH };
 
 /** What cUSDC reports on chain 97, and what every amount here is written in. */
 const TOKEN_DECIMALS = 6;
