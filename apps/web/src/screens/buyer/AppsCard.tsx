@@ -156,8 +156,8 @@ export function AppsCard({
                   <div className="confirm">
                     <p className="small">
                       The gate stops serving the app a few seconds after this lands on chain, or within about a minute
-                      if it loses sight of the chain. What is left comes back to your balance once the seller&apos;s
-                      settlement window has passed.
+                      if it loses sight of the chain. Once the seller&apos;s settlement window has passed, you can
+                      return what is left to your balance.
                     </p>
                     <div className="buttons">
                       <button
