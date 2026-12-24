@@ -285,7 +285,7 @@ export function ApproveCard({
           )}
           {chosen.names !== undefined && providers.some((api) => api.apiId === chosen.names) && (
             <button type="button" className="ghost" onClick={() => setApiId(String(chosen.names))}>
-              Choose #{chosen.names.toString(10)}, the one {chosen.site} names
+              Choose #{chosen.names.toString(10)} instead
             </button>
           )}
           <p className="dim small">
