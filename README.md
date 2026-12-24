@@ -42,6 +42,11 @@ Approve an app, then paste the session string into the agent console, or use
 [any of the other ways](#for-buyers-and-agents). It runs on one small machine
 and settles every ten minutes, so revenue shows up a little after the calls do.
 
+A new encrypted number can be read only once Zama's network has worked it out, even by the person it
+belongs to. That takes seconds as a rule. On 24 December 2026 it took more than an hour on this
+testnet. Until then the buyer page says "not ready yet" beside the number, and the seller turns that
+session's calls away and charges nothing. Both keep asking, so there is nothing to do but wait.
+
 ## For judges
 
 Four ways in, depending on how much time you have. The first needs only a browser, and the second
