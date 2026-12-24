@@ -40,6 +40,7 @@ and lowers that resistance.
 | The buyer dashboard's chain reads          | Mixnet, when the buyer turns the switch on         |
 | Calls through `npm run helper`             | Direct. The seller sees the buyer's address        |
 | Calls and chain reads by the MCP server    | Direct. The seller sees the agent's address        |
+| The check on which sellers are confirmed   | From the web app's server. Sellers see that server |
 | Transactions approved in a browser wallet  | Direct. The wallet uses its own connection         |
 | Calls to Zama's relayer                    | Direct                                             |
 | A seller's own gate and settlement traffic | Direct. A seller's server address is public anyway |
@@ -50,6 +51,12 @@ tunnel: an agent that needs its address hidden should use the client or the agen
 session up on chain when it starts, directly, so the RPC provider sees the buyer's address next to the
 session number. `--gate` with the seller's address skips that. The MCP server starts no tunnel either, and
 reads the chain directly each time it checks what it is approved for.
+
+Finding out which sellers are confirmed means asking every one of them, and anyone can become one. Asked
+from a browser, opening the Providers page would show the buyer's address to all of them. So the web app's
+server asks, always all of them at once, and neither they nor the server learn which one a buyer is
+interested in. The agent tools get the list from the same place. Looking at one seller with `list_apis`
+and a number asks that seller directly, and so does the helper when it starts.
 
 A browser extension's wallet sends its own transactions over its own connection. A web page cannot
 route that and should not pretend to.

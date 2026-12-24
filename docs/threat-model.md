@@ -81,6 +81,7 @@ set-aside can be returned by anyone, and nobody can hold it hostage by refusing 
 | Logs, traces, a proxy, a shared machine     | Signed requests, which stop being usable after 60 seconds and cannot be used twice.                                                                                           | A reusable secret. There is no bearer token to steal: every request carries its own signature over its own body.                       |
 | The buyer's browser session                 | Whatever the buyer can do, which is everything on their own balance.                                                                                                          | Nothing belonging to anyone else. The web app holds no server-side state and no key of its own.                                        |
 | NullFetch, or whoever deployed the contract | Nothing. NullFetch runs no server in the payment path, holds no privileged function and has no decryption right.                                                              | Anything at all. The deployer's address has no standing in the contract once the constructor has run.                                  |
+| Whoever hosts the web app                   | What a buyer sees there: which listing is called confirmed, and what the wallet is asked to sign.                                                                             | Any encrypted number, or any transaction the wallet's owner does not sign.                                                             |
 | The RPC provider or the seller's host       | Which addresses transact and when, which is already public, and the caller's network address if the call was not routed.                                                      | Any encrypted amount.                                                                                                                  |
 
 The 60 second figure is the request window: a signed request is refused if its timestamp is more
@@ -237,12 +238,38 @@ another one later, then re-grant it session by session. The address it replaced 
 already granted, because a grant cannot be taken back. Revoking the app is what ends the access that
 matters, since it stops any further spending.
 
-**Registering an API is permissionless and nothing about the name or endpoint is checked on chain.**
-A buyer who funds a lookalike listing loses that session's cap. Nothing about this is fixed in the
-contract. The app shows the owner address prominently, never presents a name or endpoint as
-verified, and checks the scheme before making an endpoint clickable, since a `javascript:` or `data:`
-URL in a page with a connected wallet would otherwise be a live link. Check the owner address against
-the provider you mean to pay.
+**Anyone can register a listing under any name and address, and the vault checks neither.** So someone
+can copy a real provider: the same name, the same address, and themselves as the settler. The real
+provider refuses the calls of a buyer who approves an app on the copy, because the session is not on its
+listing, and whoever made the copy can settle the whole of what was set aside. The loss stops at that
+cap. Nothing about this is fixed in the contract.
+
+The app checks instead. Every gate says at `/nf/info` which listing it serves, on which chain and vault,
+and only whoever runs that address can change the answer. A listing is confirmed when it names an address
+and the address names it back. The Providers page shows confirmed listings and keeps the rest behind a
+button. The approve step refuses a listing whose address names a different one, and asks the buyer to say
+they know whose it is when the address does not answer. `list_apis` in the agent tools leaves out what is
+not confirmed, and the helper stops when the seller disowns the listing a session pays.
+
+We tried it on the live vault on 24 December 2026. Listing 11 is a copy of the demo seller, registered
+from another wallet in
+[this transaction](https://testnet.bscscan.com/tx/0xf38cb68395a04faa387733a9bc5ccf9c9ba1612dda9e88b8e3c0a42d36713f1f).
+The page kept it out of the list, the approve button stayed off, and the agent tools warned against it. It
+is paused now.
+
+What the check does not do:
+
+- A lookalike address can confirm its own listing. So the address is the largest thing shown, in full, and
+  in its plain spelling when it was written in another alphabet.
+- It says who runs the address, not that they are honest or that the API is any good. A name is never
+  shown as confirmed.
+- Whoever takes over an address can change its answer. They would have the API and its buyers' calls too.
+- The page's answer comes from the web app's own server, so it is worth as much as the page is. Anyone can
+  repeat it by opening `/nf/info` at the address.
+- The vault does not enforce it. A program that opens a session by itself is warned by nothing.
+
+The app also checks the scheme before making an endpoint clickable, since a `javascript:` or `data:` URL
+in a page with a connected wallet would otherwise be a live link.
 
 **An app learns its own limit.** Whoever holds a session key can spend until the gate refuses, and
 the price of each call is public, so they learn the cap to within one call. Any metered service tells the

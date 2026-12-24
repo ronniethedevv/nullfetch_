@@ -39,12 +39,12 @@ Ask the agent what it can buy on NullFetch, or tell it to connect.
 
 ## What the agent gets
 
-| Tool        | What it does                                                          | Costs         |
-| ----------- | --------------------------------------------------------------------- | ------------- |
-| `list_apis` | The APIs on sale. With a number, one API's routes and prices          | Nothing       |
-| `connect`   | A link and a code for you, to approve a budget                        | Nothing       |
-| `status`    | What it is approved for, and until when                               | Nothing       |
-| `call`      | One request to an API it is approved for, sent once and never retried | The API's fee |
+| Tool        | What it does                                                                                     | Costs         |
+| ----------- | ------------------------------------------------------------------------------------------------ | ------------- |
+| `list_apis` | The APIs on sale whose own site confirms the listing. With a number, one API's routes and prices | Nothing       |
+| `connect`   | A link and a code for you, to approve a budget                                                   | Nothing       |
+| `status`    | What it is approved for, and until when                                                          | Nothing       |
+| `call`      | One request to an API it is approved for, sent once and never retried                            | The API's fee |
 
 ## Settings
 
@@ -64,7 +64,10 @@ Ask the agent what it can buy on NullFetch, or tell it to connect.
 - **The limit is what protects you.** The keys are files only your user can read, and an agent that can run
   commands on your machine is your user. Give it a budget you could lose.
 - **It calls only APIs listed on NullFetch**, at a public https address, and never sends a header that looks
-  like a key for something else. Nobody checks who lists an API or under what name.
+  like a key for something else.
+- **Check the web address, not the name.** Anyone can list an API under any name. `list_apis` and the page
+  you approve on both ask the site at each address whether the listing is its own, and warn about a copy. A
+  lookalike address can still confirm a listing of its own.
 - **What an API answers is a stranger's text.** It is marked that way for the agent, which is no guarantee
   that the agent treats it so.
 - **It connects directly.** The seller sees your network address, and so does the RPC provider. The mixnet

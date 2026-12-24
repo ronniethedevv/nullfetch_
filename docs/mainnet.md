@@ -93,9 +93,10 @@ first, in roughly this order, because they are where the bugs were during develo
    pause and deny list, and any blocklist on the underlying token, sit outside it and are in
    [docs/threat-model.md](threat-model.md).
 6. **The registry is permissionless.** Anyone can register any name and endpoint. That is deliberate
-   and documented, but an auditor should confirm no code path treats a listing as an endorsement.
+   and documented, but an auditor should confirm no code path treats a listing as an endorsement. The
+   check that tells a provider from a copy is in the app and the agent tools, not in the contract.
 
-The suite is 149 contract tests, and six invariants were checked by breaking them one at a time and
+The suite is 151 contract tests, and six invariants were checked by breaking them one at a time and
 watching the tests fail. That is evidence the tests bite, not evidence the contract is correct.
 
 ## The settler key

@@ -1,18 +1,24 @@
 # Deploying
 
-Two things get deployed: the web app, which is static, and a seller's gate, which is a long-running
+Two things get deployed: the web app, which is static but for one small function, and a seller's gate, which is a long-running
 Node process. The contract is already on BSC testnet and needs nothing further.
 
 ## The web app
 
-A Vite build with no server side. `apps/web/vercel.json` carries the agent console's content
+A Vite build and one server function, `apps/web/api/providers.ts`. The function asks the address of every
+listing which listing is its own, which is how the app
+[tells a provider from a copy](../README.md#telling-a-provider-from-a-copy). It holds no key and stores
+nothing. Vercel finds it by its folder. On a host that does not run it, everything else works, no listing is
+confirmed, and the app says that the check could not be made.
+
+`apps/web/vercel.json` carries the agent console's content
 security policy, which has to be served as a header rather than declared in the page, because a
 policy in a meta tag cannot carry `frame-ancestors`.
 
 Build command `npm run build --workspace apps/web`, output `apps/web/dist`, root directory the
 repository root rather than `apps/web`, because the build reads `deployments.json` at the root.
 
-Two variables are read at build time, not at run time:
+Two variables are read at build time. The function reads the first one too, at run time:
 
 | Variable                  | What it is                                                 |
 | ------------------------- | ---------------------------------------------------------- |
@@ -216,6 +222,11 @@ so a program that finds the gate by itself knows what to do next.
 `GET /nf/info` shows anyone what is on sale and at what price, without a session. Set `NF_DOCS_URL` to
 add a link to your documentation. `GET /nf/healthz` and `GET /nf/whoami` are free as well. An API with
 routes of its own at those three paths cannot sell them.
+
+`/nf/info` is also what proves the listing is yours. The web app asks it which listing it serves, and shows
+buyers only listings that their own address confirms. A gate started with the right `NF_API_ID`, at the
+address you registered, answers correctly by itself. If you register again, change `NF_API_ID` to the new
+number: from then on the old listing counts as out of date.
 
 ### The state file needs a volume
 
