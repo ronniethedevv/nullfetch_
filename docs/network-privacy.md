@@ -303,11 +303,14 @@ the price of one call.
 That is one call from one browser. Two earlier tries from the same browser failed, and neither was
 charged. They led to the slow-connection switch and the exit check described above.
 
-The address comparison got no answer from either side in that sitting, so what the seller sees is
-shown by the workflow's runs and not by this one. We got the same message in a run limited to 1150
-kbit/s of upload, with a tunnel that took as long to come up (22.6 seconds): the filler was using the
-line, and the direct lookups of the caller's own address failed. At 1200 and above, and at 1000 with
-the switch on, the comparison worked in all five runs that got a tunnel.
+The address comparison got no answer from either side the first time. On a second try the same day it
+worked: the seller saw a different address from the caller's own, one that Nym publishes as a node,
+though not as an active exit gateway.
+
+The likely cause of the first result is upload. We got the same message in a run limited to 1150
+kbit/s, with a tunnel that took as long to come up (22.6 seconds): the filler was using the line, and
+the direct lookups of the caller's own address failed. At that speed it worked with the switch on. At
+1200 and above, and at 1000 with the switch on, it worked in all six runs that got a tunnel.
 
 The fail-closed behaviour is checked in a browser by counting requests at the network layer: with
 the switch off, six requests to the RPC host; with it on and the tunnel down, zero, including after
