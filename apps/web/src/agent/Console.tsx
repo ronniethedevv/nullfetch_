@@ -184,6 +184,15 @@ export function Console(): React.ReactElement {
     return () => clearInterval(timer);
   }, [readRefusals]);
 
+  /** A tunnel nothing gets through is not one to keep. Closing it brings back the button and the slow-connection choice. */
+  const closeDeadTunnel = useCallback(async (): Promise<void> => {
+    const tunnel = tunnelRef.current;
+    tunnelRef.current = undefined;
+    await tunnel?.disconnect().catch(() => undefined);
+    setPhase("failed");
+    setTunnelError("The tunnel came up, but the seller did not answer through it, so it has been closed.");
+  }, []);
+
   const onSend = useCallback(async (): Promise<void> => {
     if (vault === undefined || sellerHost === undefined) return;
     setStage(route === "nym" ? "finding" : "sending");
@@ -204,34 +213,27 @@ export function Console(): React.ReactElement {
         onStage: setStage,
       });
       setCall(result);
-      // A tunnel nothing gets through is not one to keep. Closing it brings back the button and the choice above.
-      if (result.unreached === true) {
-        const tunnel = tunnelRef.current;
-        tunnelRef.current = undefined;
-        await tunnel?.disconnect().catch(() => undefined);
-        setPhase("failed");
-        setTunnelError("The tunnel came up, but the seller did not answer through it, so it has been closed.");
-      }
+      if (result.unreached === true) await closeDeadTunnel();
     } catch (error) {
       setCall({ ok: false, ms: 0, message: error instanceof Error ? error.message : "The call could not be sent." });
     } finally {
       setStage(undefined);
       readRefusals();
     }
-  }, [vault, sellerHost, route, session, sellerOrigin, routedFetch, readRefusals]);
+  }, [vault, sellerHost, route, session, sellerOrigin, routedFetch, readRefusals, closeDeadTunnel]);
 
   const onCompare = useCallback(async (): Promise<void> => {
     if (sellerHost === undefined) return;
     setComparing(true);
     setComparison(undefined);
     try {
-      setComparison(
-        await compareSourceAddress({
-          directFetch: window.fetch.bind(window),
-          routedFetch: routedFetch(),
-          sellerOrigin,
-        }),
-      );
+      const result = await compareSourceAddress({
+        directFetch: window.fetch.bind(window),
+        routedFetch: routedFetch(),
+        sellerOrigin,
+      });
+      setComparison(result);
+      if (result.unreached === true) await closeDeadTunnel();
     } catch (error) {
       setComparison({
         check: {
@@ -245,7 +247,7 @@ export function Console(): React.ReactElement {
       setComparing(false);
       readRefusals();
     }
-  }, [sellerHost, sellerOrigin, routedFetch, readRefusals]);
+  }, [sellerHost, sellerOrigin, routedFetch, readRefusals, closeDeadTunnel]);
 
   const onReport = useCallback((): void => {
     const source = comparison?.check ?? {

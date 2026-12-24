@@ -21,9 +21,10 @@ export const ECHO_SERVICES: readonly string[] = [
 /**
  * How long one echo service gets.
  *
- * Without a limit a browser waits minutes for a connection that is not answering, and there are three to try.
+ * On a line the tunnel was filling up, one answered after about 10 seconds, and on a slightly slower one all three
+ * failed after 27 seconds each. This keeps the first and shortens the second.
  */
-export const ECHO_TIMEOUT_MS = 10_000;
+export const ECHO_TIMEOUT_MS = 20_000;
 
 /** Marked unstable by Nym, so a failed lookup is `unknown`, never a failed check. */
 export const EXIT_SET_URL = "https://validator.nymtech.net/api/v1/unstable/nym-nodes/skimmed/exit-gateways/active";

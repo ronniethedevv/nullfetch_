@@ -291,13 +291,15 @@ describe("comparing your address with the one the seller saw", () => {
     const down = (async () => {
       throw new TypeError("Failed to fetch");
     }) as typeof globalThis.fetch;
-    const { check, directCalls } = await compareSourceAddress({
+    const { check, directCalls, unreached } = await compareSourceAddress({
       directFetch: down,
       routedFetch: down,
       sellerOrigin: "https://demo.example",
     });
     expect(comparisonSentence(check)).toMatch(/^Neither answered: .*your own address.*seller through the tunnel/);
     expect(directCalls).toBe(3);
+    // What the console closes the tunnel on.
+    expect(unreached).toBe(true);
   });
 
   it("still says what the seller saw when only your own address is missing", async () => {
@@ -310,7 +312,8 @@ describe("comparing your address with the one the seller saw", () => {
       sellerOrigin: "https://demo.example",
     });
     expect(comparison.sellerSaw).toBe("198.51.100.7");
-    expect(comparisonSentence(comparison.check)).toMatch(/blocker can cause that\. The address the seller saw belongs/);
+    expect(comparisonSentence(comparison.check)).toMatch(/^The seller answered, but .*upload.*blocker/);
+    expect(comparison.unreached).toBeUndefined();
     // Half a comparison is not a finding, whatever the half says.
     expect(comparison.check.routedSourceDiffersFromDirect).toBe(false);
   });
