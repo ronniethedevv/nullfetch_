@@ -44,8 +44,9 @@ and settles every ten minutes, so revenue shows up a little after the calls do.
 
 A new encrypted number can be read only once Zama's network has worked it out, even by the person it
 belongs to. That takes seconds as a rule. On 24 December 2026 it took more than an hour on this
-testnet. Until then the buyer page says "not ready yet" beside the number, and the seller turns that
-session's calls away and charges nothing. Both keep asking, so there is nothing to do but wait.
+testnet. Until then the buyer page says "not ready yet" beside the number, a deposit stops before
+anything is sent and asks you to try again, and the seller turns that session's calls away and charges
+nothing. The page and the seller keep asking by themselves.
 
 ## For judges
 
