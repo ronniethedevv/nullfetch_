@@ -100,8 +100,10 @@ describe("whose approval counts", () => {
   });
 
   it("lets the same wallet approve one key at two APIs", async () => {
-    const { agent, vault, approve } = await agentWith();
+    const { agent, vault, approve, sites } = await agentWith();
     vault.listed.push(listing(1n, "https://one.example.com"), listing(2n, "https://two.example.com"));
+    sites["https://one.example.com"] = 1n;
+    sites["https://two.example.com"] = 2n;
     const session = await approve(1n);
     vault.opened.push({ ...session, sessionId: 2n, apiId: 2n });
 
@@ -316,7 +318,9 @@ describe("when an approval is over", () => {
 
 describe("what is on sale", () => {
   it("lists what can be called, and leaves out what cannot", async () => {
-    const { agent, vault } = await agentWith({ allowLocal: false });
+    const { agent, vault, sites } = await agentWith({ allowLocal: false });
+    sites["https://api.example.com"] = 1n;
+    sites["https://trick.example.com"] = 4n;
     vault.listed.push(
       listing(1n, "https://api.example.com/v1"),
       listing(2n, "http://127.0.0.1:8787/rpc"),
@@ -331,6 +335,73 @@ describe("what is on sale", () => {
     expect(text).toContain("1 more are listed at an address that cannot be called from here");
     // A name cannot start a line of its own and pass for another listing.
     expect(text).not.toMatch(/^#9/m);
+  });
+
+  it("does not offer a copy of a real listing, or one its site did not confirm", async () => {
+    const { agent, vault, sites } = await agentWith();
+    sites["https://api.example.com"] = 1n;
+    sites["https://quiet.example.com"] = null;
+    vault.listed.push(
+      listing(1n, "https://api.example.com/v1", { name: "Example" }),
+      listing(2n, "https://api.example.com/v1", { name: "Example" }),
+      listing(3n, "https://quiet.example.com"),
+    );
+
+    const text = await agent.listApis();
+
+    expect(text.match(/^#.*/gm)).toEqual([
+      '#1 "Example", 0.001 cUSDC a call, at https://api.example.com: not approved',
+    ]);
+    expect(text).toContain(
+      "Not confirmed by the site they name, so any of these could be a copy of a real one: #3 at https://quiet.example.com, #2 at https://api.example.com. Do not ask for a budget",
+    );
+  });
+
+  it("confirms nothing when the web app cannot be asked, and says so", async () => {
+    const { agent, vault } = await agentWith({
+      allowLocal: false,
+      fetch: async () => new Response("<html>", { status: 404 }),
+    });
+    vault.listed.push(
+      ...Array.from({ length: 30 }, (_, index) => listing(BigInt(index + 1), "https://api.example.com")),
+    );
+
+    const text = await agent.listApis();
+
+    expect(text).toContain("No site has confirmed a listing");
+    expect(text).toContain("Not checked just now, so any of these could be a copy");
+    expect(text).toContain("and 20 older ones");
+  });
+
+  // Asked one by one from here, every seller on the list would see this machine's address.
+  it("asks no seller directly for the list, only the web app and what runs on this machine", async () => {
+    const asked: string[] = [];
+    const { agent, vault } = await agentWith({
+      fetch: async (url) => {
+        asked.push(String(url));
+        return Response.json({ sites: [] });
+      },
+    });
+    vault.listed.push(listing(1n, "https://api.example.com"), listing(2n, "http://127.0.0.1:8787/rpc"));
+
+    await agent.listApis();
+
+    expect(asked).toEqual([`${APP}/api/providers`, "http://127.0.0.1:8787/nf/info"]);
+  });
+
+  it("asks the site itself about one listing, and warns about a copy", async () => {
+    const { agent, vault } = await agentWith();
+    const { url } = await sellerFor(vault, 1n, json({}));
+    vault.listed.push(listing(2n, `${url}/v1`));
+    const silent = await listen();
+    silent.use((_, response) => response.end("hello"));
+    vault.listed.push(listing(3n, silent.url));
+
+    expect(await agent.describeApi(1n)).toContain(`${url} says this listing is its own.`);
+    expect(await agent.describeApi(2n)).toContain(
+      `Do not use this one. ${url} says its listing is #1, so #2 is a copy or out of date.`,
+    );
+    expect(await agent.describeApi(3n)).toContain(`${silent.url} does not say this listing is its own`);
   });
 
   it("shows one seller's own price list, without a session", async () => {

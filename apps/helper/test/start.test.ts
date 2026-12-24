@@ -5,7 +5,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { describe, expect, it } from "vitest";
 import { askHidden } from "../src/ask.ts";
 import { DEFAULT_PORT, UsageError, parseSettings } from "../src/options.ts";
-import { findSeller } from "../src/seller.ts";
+import { checkSeller, findSeller } from "../src/seller.ts";
 import type { SessionOnChain, VaultReader } from "../src/seller.ts";
 
 const KEY = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as const;
@@ -65,7 +65,22 @@ describe("finding the seller", () => {
   const find = (reader: VaultReader) => findSeller(SESSION, reader, () => NOW);
 
   it("takes the address from the listing the session was opened for", async () => {
-    expect(await find(vault())).toEqual({ name: "Weather", origin: "https://api.example.com" });
+    expect(await find(vault())).toEqual({ name: "Weather", origin: "https://api.example.com", apiId: 3n });
+  });
+
+  it("stops when the site says another listing is its own, and only then", async () => {
+    const ours = { chainId: 97, vault: "0x1111111111111111111111111111111111111111", apiId: 3n } as const;
+    const check = (answer: () => Response) =>
+      checkSeller("https://api.example.com", ours, (async () => answer()) as typeof fetch);
+
+    await expect(check(() => Response.json({ listing: { ...ours, apiId: "3" } }))).resolves.toBeUndefined();
+    await expect(check(() => new Response("asleep", { status: 503 }))).resolves.toBeUndefined();
+    for (const theirs of [
+      { ...ours, apiId: "4" },
+      { ...ours, chainId: 56, apiId: "3" },
+    ]) {
+      await expect(check(() => Response.json({ listing: theirs }))).rejects.toThrow(/listing 3, .* not its own/);
+    }
   });
 
   it("says why a session cannot be used, before anything is sent", async () => {

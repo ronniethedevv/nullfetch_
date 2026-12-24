@@ -1,8 +1,12 @@
-import { GATE_ERROR_HELP, parseSessionString } from "@nullfetch/client";
+import { GATE_ERROR_HELP, askSite, isSameListing, parseSessionString } from "@nullfetch/client";
+import type { ListingId } from "@nullfetch/client";
 import { VAULT_ABI } from "@nullfetch/gate/src/vault-abi.ts";
 import { createPublicClient, http } from "viem";
 import type { Address } from "viem";
 import { UsageError } from "./options.ts";
+
+/** Long enough for a seller that is awake, and short enough to wait for at every start. */
+const SITE_TIMEOUT_MS = 5_000;
 
 /** What the vault says about a session. The amounts in it are encrypted, and not asked for. */
 export interface SessionOnChain {
@@ -27,6 +31,8 @@ export interface Seller {
   /** The seller's own words, from the chain. Anyone can register any name. */
   name: string;
   origin: string;
+  /** Not known when the buyer gave the address themselves. */
+  apiId?: bigint;
 }
 
 /**
@@ -64,7 +70,22 @@ export async function findSeller(
   if (!URL.canParse(listing.endpoint)) {
     throw new UsageError("The seller's listing has no address that can be called.");
   }
-  return { name: listing.name, origin: new URL(listing.endpoint).origin };
+  return { name: listing.name, origin: new URL(listing.endpoint).origin, apiId: record.apiId };
+}
+
+/**
+ * Stops for a listing that its own site does not know.
+ *
+ * Anyone can list a copy of a real seller, and the real one then refuses every call a session on it
+ * signs. Left alone that reads as a fault here, while the budget stays open to whoever made the copy. A
+ * site that does not answer proves nothing, so that is left to the first call.
+ */
+export async function checkSeller(origin: string, listing: ListingId, fetch?: typeof globalThis.fetch): Promise<void> {
+  const info = await askSite(origin, { timeoutMs: SITE_TIMEOUT_MS, ...(fetch === undefined ? {} : { fetch }) });
+  if (info === undefined || isSameListing(info.listing, listing)) return;
+  throw new UsageError(
+    `This session pays listing ${listing.apiId}, and ${origin} says that one is not its own. It is a copy, or out of date, so every call would be refused. Revoke the session in the web app to get back what is left of it.`,
+  );
 }
 
 export function readVault(vault: Address, rpcUrl: string): VaultReader {

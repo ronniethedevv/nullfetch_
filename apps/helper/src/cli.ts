@@ -4,7 +4,7 @@ import { askHidden } from "./ask.ts";
 import { createHelper } from "./helper.ts";
 import type { Call } from "./helper.ts";
 import { USAGE, UsageError, parseSettings } from "./options.ts";
-import { findSeller, readVault } from "./seller.ts";
+import { checkSeller, findSeller, readVault } from "./seller.ts";
 import type { Seller } from "./seller.ts";
 
 async function main(): Promise<void> {
@@ -30,6 +30,10 @@ async function main(): Promise<void> {
   // A listing can name any address. This one would have each call sent round for ever.
   if (new URL(client.origin).port === String(settings.port) && client.origin.startsWith("http:")) {
     throw new UsageError(`The seller's address is ${client.origin}, which is where this would listen. Use --port.`);
+  }
+
+  if (seller.apiId !== undefined) {
+    await checkSeller(client.origin, { chainId: settings.chainId, vault: settings.vault, apiId: seller.apiId });
   }
 
   const helper = createHelper({

@@ -68,6 +68,20 @@ export async function agentWith(options: Partial<AgentOptions> = {}) {
   const vault = fakeVault();
   const home = await temporaryHome();
   const keys = openKeyStore(home);
+  /** What the web app reports: the listing each site says is its own, or null for one that did not answer. */
+  const sites: Record<string, bigint | null> = {};
+  const online = (async (url: string, init?: RequestInit) => {
+    if (!url.startsWith(APP)) return fetch(url, init);
+    if (url !== `${APP}/api/providers`) throw new Error(`the web app was asked for ${url}`);
+    return Response.json({
+      sites: Object.entries(sites).map(([origin, apiId]) => ({
+        origin,
+        listing: apiId === null ? null : { chainId: 97, vault: VAULT, apiId: String(apiId) },
+        routes: [],
+        docs: null,
+      })),
+    });
+  }) as typeof fetch;
   const agent = createAgent({
     keys,
     vault,
@@ -75,6 +89,7 @@ export async function agentWith(options: Partial<AgentOptions> = {}) {
     vaultAddress: VAULT,
     app: APP,
     allowLocal: true,
+    fetch: online,
     ...options,
   });
 
@@ -94,7 +109,7 @@ export async function agentWith(options: Partial<AgentOptions> = {}) {
     vault.opened.push(session);
     return session;
   }
-  return { agent, vault, keys, home, approve };
+  return { agent, vault, keys, home, approve, sites };
 }
 
 /** A real gate in front of an API, listed on the vault and serving the sessions opened there. */
