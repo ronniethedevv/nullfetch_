@@ -11,6 +11,7 @@ import type { Address } from "viem";
 import { createAgent } from "../src/agent.ts";
 import type { AgentOptions } from "../src/agent.ts";
 import { openKeyStore } from "../src/keys.ts";
+import { openTotals } from "../src/totals.ts";
 import type { Listing, Session, VaultReader } from "../src/vault.ts";
 
 export const VAULT = "0x1111111111111111111111111111111111111111" as const;
@@ -68,6 +69,7 @@ export async function agentWith(options: Partial<AgentOptions> = {}) {
   const vault = fakeVault();
   const home = await temporaryHome();
   const keys = openKeyStore(home);
+  const totals = openTotals(join(home, "calls"));
   /** What the web app reports: the listing each site says is its own, or null for one that did not answer. */
   const sites: Record<string, bigint | null> = {};
   const online = (async (url: string, init?: RequestInit) => {
@@ -84,6 +86,7 @@ export async function agentWith(options: Partial<AgentOptions> = {}) {
   }) as typeof fetch;
   const agent = createAgent({
     keys,
+    totals,
     vault,
     chainId: 97,
     vaultAddress: VAULT,
@@ -109,7 +112,7 @@ export async function agentWith(options: Partial<AgentOptions> = {}) {
     vault.opened.push(session);
     return session;
   }
-  return { agent, vault, keys, home, approve, sites };
+  return { agent, vault, keys, totals, home, approve, sites };
 }
 
 /** A real gate in front of an API, listed on the vault and serving the sessions opened there. */

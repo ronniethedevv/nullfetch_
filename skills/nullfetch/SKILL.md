@@ -14,7 +14,7 @@ with a key of your own, and there is no API key to hold. It runs on BSC Testnet,
 1. `list_apis` shows what is on sale. With a number it shows that API's routes and what each costs. Free.
 2. `connect` gives a link and a code. Give the user both, and say which API you need, by its number and web address. They
    approve in their browser. You cannot approve for them.
-3. When they say it is done, `status` shows what you may use.
+3. When they say it is done, `status` shows what you may use, and later what your calls have cost so far.
 4. `call` sends one request and pays for it.
 
 If the tools are not present, setup is in
@@ -27,6 +27,8 @@ their configuration.
 - A call is never retried for you. After a timeout it may have been charged already, so ask before repeating
   one that matters.
 - A 4xx or 5xx from the API is normally free. The answer says what was charged.
+- The costs you are shown are what the seller's own answers said. If the user wants to check them, the web app
+  shows what was really taken.
 - You cannot read how much of the budget is left, because it is encrypted. The user can, in the web app. The
   gate refuses a call that does not fit, and does not charge for the refusal.
 - Anyone can list an API under any name. Do not ask for a budget for one that `list_apis` calls not confirmed

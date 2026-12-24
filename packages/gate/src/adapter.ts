@@ -138,17 +138,13 @@ export function sendError(response: ServerResponse, error: unknown): void {
     response.destroy();
     return;
   }
-  if (error instanceof GateRejection) {
-    sendJson(response, error.status, error.body());
-    return;
-  }
-  if (error instanceof PayloadTooLarge) {
-    sendJson(response, error.status, { error: "payload_too_large" });
-    return;
-  }
-  // Anything else is the upstream failing or the gate itself. The body says which, and nothing
-  // more: an exception message could carry an internal hostname or a stack.
-  sendJson(response, 502, { error: "upstream_unavailable" });
+  // Anything but a refusal or a body that is too big is the upstream failing or the gate itself. The code
+  // says that much, and nothing more: an exception message could carry an internal hostname or a stack.
+  const rejection =
+    error instanceof GateRejection
+      ? error
+      : new GateRejection(error instanceof PayloadTooLarge ? "payload_too_large" : "upstream_unavailable");
+  sendJson(response, rejection.status, rejection.body());
 }
 
 export function sendJson(response: ServerResponse, status: number, body: unknown): void {

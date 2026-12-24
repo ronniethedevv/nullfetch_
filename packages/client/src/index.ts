@@ -13,6 +13,7 @@ import {
   EMPTY_BODY_HASH,
 } from "./canonical.ts";
 import type { CanonicalTarget, HashableBody } from "./canonical.ts";
+import { unitsCharged } from "./charged.ts";
 import { isCredentialHeader } from "./credentials.ts";
 import { GATE_ERROR_CODES, NullFetchClientError, isGateErrorCode } from "./errors.ts";
 import type { ClientErrorCode, GateErrorCode } from "./errors.ts";
@@ -83,6 +84,7 @@ export {
   randomNonce,
   recoverRequestSigner,
   signRequestMessage,
+  unitsCharged,
 };
 export type {
   CanonicalTarget,

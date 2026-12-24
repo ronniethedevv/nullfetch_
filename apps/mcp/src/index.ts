@@ -5,5 +5,7 @@ export type { KeyStore } from "./keys.ts";
 export { createServer } from "./server.ts";
 export { UsageError, parseSettings } from "./settings.ts";
 export type { Settings } from "./settings.ts";
+export { openTotals } from "./totals.ts";
+export type { Total, Totals } from "./totals.ts";
 export { readVault } from "./vault.ts";
 export type { Listing, Session, VaultReader } from "./vault.ts";

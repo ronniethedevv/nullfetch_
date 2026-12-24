@@ -4,32 +4,44 @@ const IMAGE_BYTES = 2_000_000;
 
 export type Part = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
 
+export interface ReadAnswer {
+  part: Part;
+  /** Whether it stopped before its end. */
+  brokeOff: boolean;
+}
+
 /**
  * An API's answer as something an agent can be shown.
  *
- * It has been paid for by the time this runs, so nothing here throws: an answer that breaks off is
+ * It may have been paid for by the time this runs, so nothing here throws: an answer that breaks off is
  * passed on as far as it got.
  */
-export async function readAnswer(answer: Response): Promise<Part> {
+export async function readAnswer(answer: Response): Promise<ReadAnswer> {
   const type = (answer.headers.get("content-type") ?? "").split(";", 1)[0]?.trim().toLowerCase() ?? "";
   const isImage = /^image\/(png|jpeg|gif|webp)$/.test(type);
   const isText = type === "" || /^text\/|json|xml|javascript|yaml|csv|x-www-form-urlencoded/.test(type);
   if (!isImage && !isText) {
     await answer.body?.cancel().catch(() => undefined);
-    return { type: "text", text: `(The answer is ${type}, which cannot be shown here. It was not kept.)` };
+    return { part: words(`(The answer is ${type}, which cannot be shown here. It was not kept.)`), brokeOff: false };
   }
 
   const limit = isImage ? IMAGE_BYTES : TEXT_BYTES;
   const { bytes, ending } = await readUpTo(answer, limit);
+  const brokeOff = ending === "broken";
   if (isImage && ending === "whole") {
-    return { type: "image", data: Buffer.from(bytes).toString("base64"), mimeType: type };
+    return { part: { type: "image", data: Buffer.from(bytes).toString("base64"), mimeType: type }, brokeOff };
   }
-  if (isImage) return { type: "text", text: `(The answer is an image that is too large, or that broke off.)` };
+  if (isImage) return { part: words("(The answer is an image that is too large, or that broke off.)"), brokeOff };
 
   const text = new TextDecoder().decode(bytes);
-  if (ending === "cut") return { type: "text", text: `${text}\n(Cut here. Only the first ${limit} bytes are shown.)` };
-  if (ending === "broken") return { type: "text", text: `${text}\n(The answer broke off here.)` };
-  return { type: "text", text: text === "" ? "(The answer is empty.)" : text };
+  if (ending === "cut")
+    return { part: words(`${text}\n(Cut here. Only the first ${limit} bytes are shown.)`), brokeOff };
+  if (brokeOff) return { part: words(`${text}\n(The answer broke off here.)`), brokeOff };
+  return { part: words(text === "" ? "(The answer is empty.)" : text), brokeOff };
+}
+
+function words(text: string): Part {
+  return { type: "text", text };
 }
 
 async function readUpTo(

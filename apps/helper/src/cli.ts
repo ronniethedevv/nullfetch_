@@ -2,8 +2,8 @@ import { createServer } from "node:http";
 import { NullFetchClientError, createNullFetchClient, readSessionFromStdin } from "@nullfetch/client";
 import { askHidden } from "./ask.ts";
 import { createHelper } from "./helper.ts";
-import type { Call } from "./helper.ts";
 import { USAGE, UsageError, parseSettings } from "./options.ts";
+import { createReport, printable } from "./report.ts";
 import { checkSeller, findSeller, readVault } from "./seller.ts";
 import type { Seller } from "./seller.ts";
 
@@ -36,10 +36,11 @@ async function main(): Promise<void> {
     await checkSeller(client.origin, { chainId: settings.chainId, vault: settings.vault, apiId: seller.apiId });
   }
 
+  const report = createReport(seller.pricePerCall);
   const helper = createHelper({
     client,
     origin,
-    onCall: (call) => process.stdout.write(line(call)),
+    onCall: (call) => process.stdout.write(report(call)),
     onKeptBack: (header) =>
       process.stdout.write(
         `The header ${printable(header)} looks like a key of yours, so the seller is not sent it.\n`,
@@ -69,16 +70,6 @@ async function sessionString(): Promise<string> {
   const piped = await readSessionFromStdin(process.stdin);
   if (piped === undefined) throw new UsageError("There is no session string. Set NULLFETCH_SESSION or pipe it in.");
   return piped;
-}
-
-function line(call: Call): string {
-  const cost = call.units === undefined ? "refused" : call.units === 0 ? "free" : `x${call.units}`;
-  return `${call.status}  ${cost.padEnd(7)}  ${call.method} ${printable(call.path)}\n`;
-}
-
-/** Without the characters a terminal acts on: a name on chain is written by whoever registered it. */
-function printable(text: string): string {
-  return text.replace(/\p{C}/gu, "");
 }
 
 main().catch((error: unknown) => {

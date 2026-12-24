@@ -344,7 +344,7 @@ describe("when it does not work", () => {
     const spent = await fetch(`${helper.url}/v1/a`);
     expect(spent.status).toBe(402);
     expect(await spent.json()).toMatchObject({ error: "allowance_exhausted", message: expect.any(String) });
-    expect(helper.calls.map((call) => call.units)).toEqual([undefined, 1, undefined]);
+    expect(helper.calls.map((call) => call.units)).toEqual(["refused", 1, "refused"]);
   });
 
   it("passes on the API's own error exactly as it was, even one that looks like a refusal", async () => {
@@ -407,6 +407,32 @@ describe("when it does not work", () => {
     expect(response.status).toBe(502);
     expect(response.headers.get("x-should-retry")).toBe("false");
     expect(await response.json()).toMatchObject({ error: "seller_unreachable" });
+    expect(helper.calls).toEqual([{ method: "GET", path: "/v1/a", status: undefined, units: "unclear" }]);
+  });
+
+  it("does not call it free when the answer leaves out what it cost", async () => {
+    const helper = await setUp(() => undefined);
+    for (const status of [200, 404, 504]) {
+      helper.seller.use((_request, response) => void response.writeHead(status).end("from something in between"));
+      expect((await fetch(`${helper.url}/v1/a`)).status).toBe(status);
+    }
+
+    expect(helper.calls.map(({ status, units }) => [status, units])).toEqual([
+      [200, "unclear"],
+      [404, "unclear"],
+      [504, "unclear"],
+    ]);
+  });
+
+  it("counts nothing for a call that never left", async () => {
+    const helper = await setUp((_request, response) => void response.end("ok"));
+
+    // The client signs a method of letters only.
+    const { status } = await raw(`${helper.url}/v1/a`, {}, "M-SEARCH");
+
+    expect(status).toBe(400);
+    expect(helper.received).toEqual([]);
+    expect(helper.calls).toEqual([]);
   });
 
   it("breaks off when the API does, rather than passing half an answer as a whole one", async () => {

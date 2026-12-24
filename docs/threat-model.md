@@ -43,6 +43,12 @@ seller can price a route at several times the listing's price, shows those price
 change them while your session is open. What the contract guarantees is that it can never take more than
 the figure you set aside, and that figure is yours to choose.
 
+You can notice a wrong count, but not undo it. Each answer says what the call cost, the agent tools and the
+helper add that up, and the app shows what was really taken. If more was taken than your calls explain, the
+seller took more than it said or someone else has the key, and the thing to do is revoke. The sum is not
+exact. A call with no clear answer may or may not have been charged, calls signed with another copy of the
+key are not in it, and what was taken is a few minutes behind, because sellers settle every so often.
+
 **The seller's custody of the settler key.** That key can settle usage for sessions on its own API,
 and it can read the set-aside and spending of those sessions. Whoever holds it can do both. It
 cannot touch a buyer's balance, another API, or anything beyond the amounts buyers already set

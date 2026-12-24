@@ -12,6 +12,7 @@ const SITE_TIMEOUT_MS = 5_000;
 export interface SessionOnChain {
   apiId: bigint;
   sessionKey: Address;
+  pricePerCall: bigint;
   expiresAt: bigint;
   revokedAt: bigint;
   closed: boolean;
@@ -31,8 +32,9 @@ export interface Seller {
   /** The seller's own words, from the chain. Anyone can register any name. */
   name: string;
   origin: string;
-  /** Not known when the buyer gave the address themselves. */
+  /** Neither is known when the buyer gave the address themselves. */
   apiId?: bigint;
+  pricePerCall?: bigint;
 }
 
 /**
@@ -70,7 +72,8 @@ export async function findSeller(
   if (!URL.canParse(listing.endpoint)) {
     throw new UsageError("The seller's listing has no address that can be called.");
   }
-  return { name: listing.name, origin: new URL(listing.endpoint).origin, apiId: record.apiId };
+  const { apiId, pricePerCall } = record;
+  return { name: listing.name, origin: new URL(listing.endpoint).origin, apiId, pricePerCall };
 }
 
 /**

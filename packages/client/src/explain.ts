@@ -23,4 +23,6 @@ export const GATE_ERROR_HELP: Readonly<Record<GateErrorCode, string>> = {
     "The seller knows this session but cannot read its budget yet. Zama's network has to decrypt it, which takes seconds as a rule and minutes when that network is slow. Nothing was charged. Try again in a minute.",
   chain_unavailable:
     "The seller cannot read the chain right now, so it could not tell if a session had been revoked, and it is taking no calls. Nothing was charged. Try again in a minute.",
+  payload_too_large: "That request is larger than this seller takes. Nothing was charged.",
+  upstream_unavailable: "The API behind this seller did not answer it. Nothing was charged.",
 };

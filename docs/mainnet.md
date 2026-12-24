@@ -157,10 +157,12 @@ filesystems are ephemeral by default. [docs/deploying.md](deploying.md) covers t
 
 ## Disputes, as future work
 
-A buyer cannot check what they were charged. The seller meters the requests, encrypts a cumulative
-total, and settles it. The contract enforces that the total never exceeds the set-aside, never
-arrives late, and never goes backwards, and the buyer can decrypt what was taken. What the buyer
-cannot do is prove that the number does not match the requests they actually made.
+A buyer can see that they were charged too much, and cannot prove it. The seller meters the requests,
+encrypts a cumulative total, and settles it. The contract enforces that the total never exceeds the
+set-aside, never arrives late, and never goes backwards. The buyer can decrypt what was taken and compare
+it with what each answer said its call cost, which the agent tools and the helper add up. What the buyer
+cannot do is show anyone else that the number does not match the requests they actually made, or get the
+difference back.
 
 This is the honest limit of the design and not a bug in it. The set-aside bounds the loss, which is
 why the cap exists and why it is per app rather than per account. A buyer who distrusts a seller caps

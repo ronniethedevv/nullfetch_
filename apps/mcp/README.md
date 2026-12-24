@@ -43,17 +43,17 @@ Ask the agent what it can buy on NullFetch, or tell it to connect.
 | ----------- | ------------------------------------------------------------------------------------------------ | ------------- |
 | `list_apis` | The APIs on sale whose own site confirms the listing. With a number, one API's routes and prices | Nothing       |
 | `connect`   | A link and a code for you, to approve a budget                                                   | Nothing       |
-| `status`    | What it is approved for, and until when                                                          | Nothing       |
+| `status`    | What it is approved for, until when, and what its calls have cost so far                         | Nothing       |
 | `call`      | One request to an API it is approved for, sent once and never retried                            | The API's fee |
 
 ## Settings
 
-| Flag               | What it does                                                                                             |
-| ------------------ | -------------------------------------------------------------------------------------------------------- |
-| `--home <folder>`  | Where its keys are kept. The default is `~/.nullfetch`. Two agents with a folder each have a budget each |
-| `--wallet <0x...>` | The only wallet whose approvals count. Without it, a key belongs to the wallet that approved it first    |
-| `--app <url>`      | The web app to approve on                                                                                |
-| `--allow-local`    | Also call sellers on this machine, for trying things out                                                 |
+| Flag               | What it does                                                                                                                    |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `--home <folder>`  | Where its keys and its running totals are kept. The default is `~/.nullfetch`. Two agents with a folder each have a budget each |
+| `--wallet <0x...>` | The only wallet whose approvals count. Without it, a key belongs to the wallet that approved it first                           |
+| `--app <url>`      | The web app to approve on                                                                                                       |
+| `--allow-local`    | Also call sellers on this machine, for trying things out                                                                        |
 
 `BNB_SMART_CHAIN_TESTNET_RPC_URL` changes which RPC endpoint it reads the chain through.
 
@@ -63,6 +63,10 @@ Ask the agent what it can buy on NullFetch, or tell it to connect.
   shows the same one. Anyone can send you a link with a key of theirs in it.
 - **The limit is what protects you.** The keys are files only your user can read, and an agent that can run
   commands on your machine is your user. Give it a budget you could lose.
+- **You can check what you were charged.** `status` adds up what each call cost, going by what the seller's own
+  answers said. The page you approved on shows what was really taken, which can be less for a few minutes,
+  because sellers settle every so often. If it is more than the calls explain, the seller took more than it
+  said or someone else has the key. Revoke it.
 - **It calls only APIs listed on NullFetch**, at a public https address, and never sends a header that looks
   like a key for something else.
 - **Check the web address, not the name.** Anyone can list an API under any name. `list_apis` and the page

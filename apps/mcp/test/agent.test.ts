@@ -253,7 +253,7 @@ describe("a paid call", () => {
     vault.listed.push(listing(1n, proxy.url));
     await approve(1n);
     const [facts] = await agent.call({ api: 1n, path: "/" });
-    expect((facts as { text: string }).text).toContain("does not say whether it was charged");
+    expect((facts as { text: string }).text).toContain("It is not clear whether it was charged.");
   });
 
   it("gives up after a while, and says the call may have been charged", async () => {

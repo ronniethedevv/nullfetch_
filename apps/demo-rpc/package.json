@@ -10,11 +10,11 @@
   },
   "description": "Demo seller: a gated BSC testnet JSON-RPC proxy.",
   "dependencies": {
+    "@nullfetch/client": "*",
     "@nullfetch/gate": "*",
     "viem": "2.58.14"
   },
   "devDependencies": {
-    "@nullfetch/client": "*",
     "@types/node": "24.10.1"
   }
 }

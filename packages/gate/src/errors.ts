@@ -5,9 +5,10 @@ import type { GateErrorCode } from "@nullfetch/client";
  *
  * 403 for a session that may not be used, 401 for a request that is not provably from the session
  * key, 409 for a nonce already seen, 402 for an allowance that is spent, 404 for a route the seller
- * does not sell, 503 for what a wait will mend: a session whose amounts are not decrypted yet, or a gate
- * that cannot see the chain. Nothing here depends on who the caller is at the network level, because many
- * agents share a few Nym exit addresses.
+ * does not sell, 413 for a body over the seller's limit, 502 for an API that did not answer, and 503 for
+ * what a wait will mend: a session whose amounts are not decrypted yet, or a gate that cannot see the
+ * chain. Nothing here depends on who the caller is at the network level, because many agents share a few
+ * Nym exit addresses.
  */
 export const REJECTION_STATUS: Record<GateErrorCode, number> = {
   unknown_session: 403,
@@ -20,6 +21,8 @@ export const REJECTION_STATUS: Record<GateErrorCode, number> = {
   route_not_served: 404,
   session_not_ready: 503,
   chain_unavailable: 503,
+  payload_too_large: 413,
+  upstream_unavailable: 502,
 };
 
 /** A rejection the gate answers with. The body is `{ "error": code }` and nothing else. */

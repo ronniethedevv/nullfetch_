@@ -15,7 +15,7 @@ export const CLIENT_ERROR_CODES = [
 
 export type ClientErrorCode = (typeof CLIENT_ERROR_CODES)[number];
 
-/** Codes a gate answers with. Kept here so the client and the gate cannot drift apart. */
+/** Codes a gate answers with, none of which costs anything. Kept here so the client and the gate cannot drift apart. */
 export const GATE_ERROR_CODES = [
   "allowance_exhausted",
   "session_revoked",
@@ -27,6 +27,8 @@ export const GATE_ERROR_CODES = [
   "route_not_served",
   "session_not_ready",
   "chain_unavailable",
+  "payload_too_large",
+  "upstream_unavailable",
 ] as const;
 
 export type GateErrorCode = (typeof GATE_ERROR_CODES)[number];

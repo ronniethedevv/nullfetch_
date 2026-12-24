@@ -5,7 +5,7 @@ import type { Address } from "viem";
 import deployments from "../../../deployments.json" with { type: "json" };
 
 export interface Settings {
-  /** Where the agent's keys are kept. */
+  /** Where the agent's keys are kept, and the running total of what each approval has cost. */
   home: string;
   /** The buyers' web app, with no slash on the end. */
   app: string;
@@ -34,8 +34,8 @@ export const USAGE = `nullfetch-mcp
 An MCP server that runs on this machine and lets an agent pay for APIs through NullFetch. It makes
 its own keys. Nothing has to be pasted into it.
 
-  --home <folder>     where the keys are kept (default ~/.nullfetch). Two agents with a folder each
-                      have a budget each
+  --home <folder>     where the keys and the running totals are kept (default ~/.nullfetch). Two
+                      agents with a folder each have a budget each
   --wallet <0x...>    the only wallet whose approvals count
   --app <url>         the web app to approve on (default ${DEPLOYMENT.app})
   --allow-local       also call sellers on this machine, for trying things out

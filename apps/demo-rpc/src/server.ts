@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { CHARGED_HEADER } from "@nullfetch/client";
 import {
   GateRejection,
   INFO_PATH,
@@ -43,6 +44,7 @@ async function route(options: DemoServerOptions, request: IncomingMessage, respo
 
   try {
     if (path === HEALTH_PATH) {
+      response.setHeader(CHARGED_HEADER, "0");
       serveHealth(options, request, response);
       return;
     }
@@ -58,7 +60,7 @@ async function route(options: DemoServerOptions, request: IncomingMessage, respo
       await rpc(options, request, response);
       return;
     }
-    sendJson(response, 404, { error: "not_found", paths: [RPC_PATH, HEALTH_PATH, INFO_PATH, WHOAMI_PATH] });
+    sendFree(response, 404, { error: "not_found", paths: [RPC_PATH, HEALTH_PATH, INFO_PATH, WHOAMI_PATH] });
   } catch (error) {
     writeError(response, error);
   }
@@ -66,7 +68,7 @@ async function route(options: DemoServerOptions, request: IncomingMessage, respo
 
 async function rpc(options: DemoServerOptions, request: IncomingMessage, response: ServerResponse): Promise<void> {
   if (request.method !== "POST") {
-    sendJson(response, 405, { error: "method_not_allowed" });
+    sendFree(response, 405, { error: "method_not_allowed" });
     return;
   }
 
@@ -77,7 +79,7 @@ async function rpc(options: DemoServerOptions, request: IncomingMessage, respons
   const check = checkRpcBody(body.byteLength > 0 ? body : undefined, options.allowedMethods ?? ALLOWED_METHODS);
   if (!check.ok) {
     const status = check.code === "method_not_allowed" ? 403 : 400;
-    sendJson(response, status, { error: check.code, message: check.message });
+    sendFree(response, status, { error: check.code, message: check.message });
     return;
   }
 
@@ -97,5 +99,17 @@ function writeError(response: ServerResponse, error: unknown): void {
   // carry an internal hostname or a stack.
   response.statusCode = 502;
   response.setHeader("content-type", "application/json");
+  response.setHeader(CHARGED_HEADER, "0");
   response.end(rpcErrorBody(-32603, "The upstream did not answer."));
+}
+
+/**
+ * An answer of this seller's own, which costs nothing.
+ *
+ * It says so because a buyer keeps count. An error that does not say what it cost, and is not one of the gate's
+ * refusals, has to be counted as one that may have been charged.
+ */
+function sendFree(response: ServerResponse, status: number, body: unknown): void {
+  response.setHeader(CHARGED_HEADER, "0");
+  sendJson(response, status, body);
 }

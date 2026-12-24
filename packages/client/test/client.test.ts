@@ -9,6 +9,7 @@ import {
   parseSessionId,
   parseSessionString,
   recoverRequestSigner,
+  unitsCharged,
 } from "../src/index.ts";
 
 const KEY = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as const;
@@ -317,5 +318,32 @@ describe("local development", () => {
     const signed = await nf.sign("http://127.0.0.1:8787/rpc", { method: "POST" });
 
     expect(signed.message.origin).toBe("http://127.0.0.1:8787");
+  });
+});
+
+describe("what a call cost", () => {
+  const answer = (charged?: string, status = 200): Response =>
+    new Response("{}", { status, headers: charged === undefined ? {} : { "x-nf-charged": charged } });
+
+  it("is what the seller's answer says, whatever its status", () => {
+    expect(unitsCharged(answer("5"), "/v1/a")).toBe(5);
+    expect(unitsCharged(answer("0", 404), "/v1/a")).toBe(0);
+    expect(unitsCharged(answer("1", 302), "/v1/a")).toBe(1);
+  });
+
+  it("is nothing for the gate's own pages", () => {
+    for (const path of ["/nf/info", "/nf/healthz", "/nf/whoami"]) {
+      expect(unitsCharged(answer(), path)).toBe(0);
+      expect(unitsCharged(answer(undefined, 503), path)).toBe(0);
+    }
+  });
+
+  // Not the same as free. It may be a seller that would rather not say.
+  it("is not known when nothing says it", () => {
+    for (const silent of [answer(), answer(undefined, 504), answer(""), answer("1.5"), answer("-1"), answer("lots")]) {
+      expect(unitsCharged(silent, "/v1/a")).toBeUndefined();
+    }
+    expect(unitsCharged(answer(), "/nf/other")).toBeUndefined();
+    expect(unitsCharged(answer("1".repeat(10)), "/v1/a")).toBeUndefined();
   });
 });

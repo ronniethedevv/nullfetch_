@@ -157,7 +157,7 @@ export const LIMITATIONS: readonly Limitation[] = [
   {
     title: "Metering is trusted, up to the limit you set",
     detail:
-      "There is no dispute process. Inside what you set aside, the seller's count of your calls is what settles. What the contract guarantees is that it can never take more than that figure.",
+      "There is no dispute process. Inside what you set aside, the seller's count of your calls is what settles. What the contract guarantees is that it can never take more than that figure. You can check the count: each answer says what the call cost, the agent tools and the helper add that up, and this app shows what was taken.",
   },
   {
     title: "Sending the token in any other way loses it",

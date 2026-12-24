@@ -1,9 +1,11 @@
 #!/usr/bin/env node
+import { join } from "node:path";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { createAgent } from "./agent.ts";
 import { openKeyStore } from "./keys.ts";
 import { createServer } from "./server.ts";
 import { USAGE, UsageError, parseSettings } from "./settings.ts";
+import { openTotals } from "./totals.ts";
 import { readVault } from "./vault.ts";
 
 // Standard output belongs to the protocol once this is serving. Anything for a person goes to
@@ -17,6 +19,8 @@ try {
     const agent = createAgent({
       ...settings,
       keys: openKeyStore(settings.home),
+      // By vault, because each one numbers its sessions from 1.
+      totals: openTotals(join(settings.home, "calls", `${settings.chainId}-${settings.vault}`)),
       vault: readVault(settings.vault, settings.rpcUrl),
       vaultAddress: settings.vault,
     });

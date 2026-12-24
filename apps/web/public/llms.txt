@@ -7,6 +7,7 @@ An agent cannot approve itself. A person has to open the web app and approve it 
 - Balances, limits, spending and sellers' revenue are encrypted on chain. The price per call is public, and so is which address approved which API and when.
 - Every seller answers `GET /nf/info` for free, with its routes, its prices and the listing it serves.
 - Anyone can register a listing under any name and address. A listing is the seller's own only if `/nf/info` at its address names that same listing number. Otherwise it may be a copy.
+- An answer to a paid call says what it cost in the `x-nf-charged` header, as a multiple of the price per call. `0` is free.
 - A request with no session gets a 403 that says where the prices are and where to approve.
 - An x402 client cannot pay a NullFetch seller.
 - The demo seller is listing 10, JSON-RPC for BSC testnet at `https://nullfetch-seller.fly.dev/rpc`, 0.001 cUSDC a call.

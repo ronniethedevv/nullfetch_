@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createNullFetchClient } from "@nullfetch/client";
+import { createNullFetchClient, isGateErrorCode, unitsCharged } from "@nullfetch/client";
 import type { NullFetchClient } from "@nullfetch/client";
 import { createGate } from "@nullfetch/gate";
 import type { Gate, SessionRecord } from "@nullfetch/gate";
@@ -125,6 +125,24 @@ describe("the gated path", () => {
     expect(gate.ledger.usageOf(7n).unsettled).toBe(0n);
   });
 
+  // How a client tells a refusal by the gate from an answer that happens to look like one.
+  it("leaves out what a call cost when the gate refused it", async () => {
+    const port = await openPort();
+    const gate = await gateFor(port.url, upstreamAnswering({ result: "0x1" }));
+    port.use(createDemoRequestHandler({ gate, address: { trustedHops: 0 }, ...LISTING }));
+    const headers = [{}, { "x-nf-session": "8" }, { "x-nf-session": "7" }];
+
+    for (const claim of headers) {
+      const response = await fetch(`${port.url}/rpc`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...claim },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_blockNumber" }),
+      });
+      expect(isGateErrorCode(((await response.json()) as { error: unknown }).error)).toBe(true);
+      expect(response.headers.has("x-nf-charged")).toBe(false);
+    }
+  });
+
   // The policy check runs before the gate, so a method this seller does not serve never reaches
   // the upstream and is never charged for.
   it("refuses a method it does not serve without metering it", async () => {
@@ -137,6 +155,7 @@ describe("the gated path", () => {
 
     expect(response.status).toBe(403);
     expect(await response.json()).toMatchObject({ error: "method_not_allowed" });
+    expect(unitsCharged(response, "/rpc")).toBe(0);
     expect(upstream.mock.calls.length).toBe(0);
     expect(gate.ledger.usageOf(7n).unsettled).toBe(0n);
   });
@@ -154,6 +173,7 @@ describe("the gated path", () => {
 
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ error: "batch_not_supported" });
+    expect(unitsCharged(response, "/rpc")).toBe(0);
     expect(upstream.mock.calls.length).toBe(0);
     expect(gate.ledger.usageOf(7n).unsettled).toBe(0n);
   });
@@ -166,6 +186,7 @@ describe("the gated path", () => {
     const response = await fetch(`${port.url}/rpc`);
 
     expect(response.status).toBe(405);
+    expect(unitsCharged(response, "/rpc")).toBe(0);
   });
 
   it("does not charge when the upstream fails", async () => {
@@ -178,6 +199,7 @@ describe("the gated path", () => {
     const response = await client(port.url).fetch(`${port.url}/rpc`, rpcInit("eth_blockNumber"));
 
     expect(response.status).toBe(502);
+    expect(unitsCharged(response, "/rpc")).toBe(0);
     expect(gate.ledger.usageOf(7n).unsettled).toBe(0n);
   });
 });
@@ -201,6 +223,7 @@ describe("the free endpoints", () => {
       takingCalls: true,
       secondsBehindChain: 0,
     });
+    expect(unitsCharged(response, "/healthz")).toBe(0);
     // The session's set-aside and what it has left stay inside the process: they are the buyer's.
     expect(JSON.stringify(body)).not.toContain("10000");
   });

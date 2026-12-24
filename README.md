@@ -389,7 +389,8 @@ into it and give it no wallet:
    and approve with your wallet.
 3. Tell the agent it is done. It finds the session on chain by itself.
 
-It has four tools: `list_apis`, `connect`, `status` and `call`. [apps/mcp/README.md](apps/mcp/README.md)
+It has four tools: `list_apis`, `connect`, `status` and `call`. `status` keeps a running total of what the
+calls cost, which you can compare with what the web app says was taken. [apps/mcp/README.md](apps/mcp/README.md)
 has the setup, which is one entry in the agent's list of MCP servers, and what to know before you approve
 anything. For an agent that reads skills there is
 [skills/nullfetch/SKILL.md](skills/nullfetch/SKILL.md), and the web app serves
@@ -430,6 +431,10 @@ Some things to know about it:
   rather than hand it to this seller, and tells you which. A key written into the address itself is not
   caught.
 - **It never signs a call twice.** The program using it might, if it retries by itself.
+- **It adds up what you are charged.** It prints each call with what the seller's answer said it cost, and the
+  total since it started. The web app shows what was really taken. A call with no clear answer is marked and
+  left out of the total, since it may or may not have been charged. An answer that breaks off halfway stays
+  in the total, though the seller normally gives that charge back.
 - **It connects directly**, so the seller sees your network address. For the mixnet, use the client or
   the agent demo.
 

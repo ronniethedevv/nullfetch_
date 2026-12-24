@@ -47,6 +47,7 @@ describe("finding the seller", () => {
     const open = {
       apiId: 3n,
       sessionKey: privateKeyToAccount(KEY).address,
+      pricePerCall: 1_000n,
       expiresAt: BigInt(NOW + 60),
       revokedAt: 0n,
       closed: false,
@@ -65,7 +66,12 @@ describe("finding the seller", () => {
   const find = (reader: VaultReader) => findSeller(SESSION, reader, () => NOW);
 
   it("takes the address from the listing the session was opened for", async () => {
-    expect(await find(vault())).toEqual({ name: "Weather", origin: "https://api.example.com", apiId: 3n });
+    expect(await find(vault())).toEqual({
+      name: "Weather",
+      origin: "https://api.example.com",
+      apiId: 3n,
+      pricePerCall: 1_000n,
+    });
   });
 
   it("stops when the site says another listing is its own, and only then", async () => {
@@ -155,6 +161,7 @@ describe("the program itself", () => {
     await helper.ended;
 
     expect(helper.output()).toContain("Signing for session 7");
+    expect(helper.output()).toContain("---  unclear  GET /v1/a  (may have been charged)\n");
     expect(helper.output()).not.toContain(KEY.slice(2, 12));
   });
 

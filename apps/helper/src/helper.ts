@@ -6,6 +6,7 @@ import {
   isCredentialHeader,
   isGateErrorCode,
   isLoopbackHost,
+  unitsCharged,
 } from "@nullfetch/client";
 import type { NullFetchClient } from "@nullfetch/client";
 // File by file rather than through `@nullfetch/gate`, whose index loads the Zama SDK. Nothing here
@@ -25,7 +26,7 @@ export interface HelperOptions {
   client: NullFetchClient;
   /** The address this is reached at, such as `http://127.0.0.1:8402`. */
   origin: string;
-  /** Called once for every request that was sent on, when the seller's answer starts. */
+  /** Called once for every request that was sent on, when the seller's answer starts or it is clear that none will. */
   onCall?: (call: Call) => void;
   /** Called the first time a header of each name is kept back. Never given the value. */
   onKeptBack?: (header: string) => void;
@@ -34,9 +35,13 @@ export interface HelperOptions {
 export interface Call {
   method: string;
   path: string;
-  status: number;
-  /** What it cost, as a multiple of the listing's price, 0 when it was free. Undefined when the gate refused it. */
-  units: number | undefined;
+  /** Undefined when there was no answer. */
+  status: number | undefined;
+  /**
+   * What it cost, as a multiple of the listing's price, 0 when it was free. A refusal by the gate costs nothing.
+   * When it is unclear, nothing said what the call cost and it may have been charged.
+   */
+  units: number | "refused" | "unclear";
 }
 
 /**
@@ -66,28 +71,31 @@ export function createHelper(options: HelperOptions): (request: IncomingMessage,
     try {
       const url = `${client.origin}${request.url ?? "/"}`;
       const method = request.method ?? "GET";
-      const body = await readRawBody(request, MAX_BODY_BYTES);
-      const answer = await client.fetch(url, {
-        method,
-        headers: forwarded(request, (header) => {
-          if (keptBack.has(header) || keptBack.size >= 100) return;
-          keptBack.add(header);
-          options.onKeptBack?.(header);
-        }),
-        ...(body.byteLength === 0 ? {} : { body }),
-        signal: gone.signal,
-      });
-
-      // The gate's own free pages carry no price. Neither do its refusals, which are never a success.
-      const charged = answer.headers.get(CHARGED_HEADER) ?? (answer.ok ? "0" : undefined);
       const path = (request.url ?? "/").split("?", 1)[0] ?? "/";
-      options.onCall?.({
-        method,
-        path,
-        status: answer.status,
-        units: charged === undefined ? undefined : Number(charged),
-      });
-      await sendResponse(links.answer(await explained(answer), url), response);
+      const body = await readRawBody(request, MAX_BODY_BYTES);
+      const { answer, refused } = await client
+        .fetch(url, {
+          method,
+          headers: forwarded(request, (header) => {
+            if (keptBack.has(header) || keptBack.size >= 100) return;
+            keptBack.add(header);
+            options.onKeptBack?.(header);
+          }),
+          ...(body.byteLength === 0 ? {} : { body }),
+          signal: gone.signal,
+        })
+        .then(explained)
+        .catch((error: unknown) => {
+          // The client throws its own error before anything is sent.
+          if (!(error instanceof NullFetchClientError)) {
+            options.onCall?.({ method, path, status: undefined, units: "unclear" });
+          }
+          throw error;
+        });
+
+      const units = refused ? "refused" : (unitsCharged(answer, path) ?? "unclear");
+      options.onCall?.({ method, path, status: answer.status, units });
+      await sendResponse(links.answer(answer, url), response);
     } catch (error) {
       fail(response, error);
     }
@@ -166,9 +174,9 @@ function forwarded(request: IncomingMessage, keepBack: (header: string) => void)
 }
 
 /** A refusal by the gate is a bare code. Whoever reads it here is told what to do about it. */
-async function explained(answer: Response): Promise<Response> {
-  if (answer.status < 400 || answer.headers.has(CHARGED_HEADER)) return answer;
-  if (answer.body === null) return answer;
+async function explained(answer: Response): Promise<{ answer: Response; refused: boolean }> {
+  if (answer.status < 400 || answer.headers.has(CHARGED_HEADER)) return { answer, refused: false };
+  if (answer.body === null) return { answer, refused: false };
   const { status, headers } = answer;
   // As much as a refusal could be. What a seller sends instead can be any size, and is passed on as
   // it arrives.
@@ -184,7 +192,9 @@ async function explained(answer: Response): Promise<Response> {
     }
   }
   const code = ended ? errorCode(Buffer.concat(start)) : undefined;
-  if (isGateErrorCode(code)) return Response.json({ error: code, message: GATE_ERROR_HELP[code] }, { status });
+  if (isGateErrorCode(code)) {
+    return { answer: Response.json({ error: code, message: GATE_ERROR_HELP[code] }, { status }), refused: true };
+  }
 
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
@@ -196,7 +206,7 @@ async function explained(answer: Response): Promise<Response> {
     },
     cancel: (reason) => reader.cancel(reason),
   });
-  return new Response(body, { status, headers });
+  return { answer: new Response(body, { status, headers }), refused: false };
 }
 
 function errorCode(bytes: Uint8Array): unknown {
