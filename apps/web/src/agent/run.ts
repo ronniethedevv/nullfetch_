@@ -191,6 +191,21 @@ export interface CompareOptions {
   now?: () => number;
 }
 
+/**
+ * What to say when one half or both are missing. They fail for different reasons, so naming only one of them sends a
+ * person looking in the wrong place.
+ */
+function missingHalf(own: boolean, seller: boolean, role: SourceCheck["routedSourceRole"]): string {
+  if (!own && !seller) {
+    return "Neither answered: not the services that say what your own address is, and not the seller through the tunnel. Your connection may have dropped or be too busy. Try again.";
+  }
+  if (!seller) {
+    return "The seller did not answer /nf/whoami through the tunnel, so there is nothing to compare your address with.";
+  }
+  const nym = role === "active-exit-gateway" || role === "published-node";
+  return `No service answered with your own address, so there is nothing to compare. An ad or tracker blocker can cause that.${nym ? " The address the seller saw belongs to a published Nym node." : ""}`;
+}
+
 export async function compareSourceAddress(options: CompareOptions): Promise<SourceComparison> {
   const now = options.now ?? (() => Date.now());
   const services = options.services ?? ECHO_SERVICES;
@@ -224,14 +239,17 @@ export async function compareSourceAddress(options: CompareOptions): Promise<Sou
   const routedMs = sellerSaw === undefined ? undefined : now() - routedStarted;
 
   if (yourAddress === undefined || sellerSaw === undefined) {
-    const note =
-      yourAddress === undefined
-        ? "No echo service answered, so your own address is unknown and there is nothing to compare."
-        : "The seller did not answer /nf/whoami through the tunnel, so there is nothing to compare it with.";
+    const routedSourceRole =
+      sellerSaw === undefined
+        ? "unknown"
+        : await classifyNymSource(directFetch, sellerSaw, {
+            ...(options.exitSetUrl === undefined ? {} : { exitSetUrl: options.exitSetUrl }),
+            ...(options.nodeSetUrl === undefined ? {} : { nodeSetUrl: options.nodeSetUrl }),
+          });
     const check: SourceCheck = {
       routedSourceDiffersFromDirect: false,
-      routedSourceRole: "unknown",
-      note,
+      routedSourceRole,
+      note: missingHalf(yourAddress !== undefined, sellerSaw !== undefined, routedSourceRole),
     };
     const partial: SourceComparison = { check, directCalls };
     if (yourAddress !== undefined) partial.yourAddress = yourAddress;

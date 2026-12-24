@@ -145,6 +145,15 @@ describe("the pieces the browser console reuses", () => {
     expect(await classifyNymSource(twoLists, "203.0.113.50")).toBe("published-node");
   });
 
+  // A browser otherwise waits minutes on a connection that is not answering, once per service.
+  it("gives up on an echo service that does not answer", async () => {
+    const hangs = ((_input: unknown, init?: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+      })) as unknown as typeof globalThis.fetch;
+    expect(await readEchoAddress(hangs, "https://echo", 20)).toBeUndefined();
+  });
+
   it("fails an address only when both lists were read and neither holds it", async () => {
     expect(await classifyNymSource(twoLists, "192.0.2.1")).toBe("not-published");
   });

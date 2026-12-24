@@ -170,7 +170,7 @@ covers what the guard cannot see.
 ### What a report looks like
 
 The schema below is produced by the report builder in `packages/nym/src/report.ts`. The values are
-placeholders, not a live run: see the gap at the end of this document.
+placeholders. The live runs are further down.
 
 ```json
 {
@@ -293,9 +293,17 @@ runs of the current code did that, two of them on links slowed by 150 and 300 ms
 700 ms added, the tunnel itself failed to come up in 7 of 10 attempts, because Nym's gateway closed the
 connection during setup. Nothing is sent when that happens.
 
-**What still has no live run** is a paid call over the mixnet, end to end: a signed call from an approved
-session, served and settled. Paid calls to the same seller have run directly, from an agent on
-another machine through to the settlement on chain.
+**A paid call** has run end to end: approved session, signed call, answer, settlement. On 2026-12-24
+the live agent console sent it from an ordinary desktop browser to the hosted seller. The tunnel took
+22.9 seconds to come up, the paid call was answered in 686 ms, and it did not go direct. The seller
+[settled it](https://testnet.bscscan.com/tx/0x14c811834e88cc57e7d30df199d39a592087579b41e5609a942be18a77c1c447)
+four minutes later. The amount in that transaction is encrypted; read with the seller's own key, it is
+the price of one call.
+
+That is one call from one browser. Two earlier tries from the same browser failed, and neither was
+charged. They led to the slow-connection switch and the exit check described above. The address
+comparison got no answer from either side in that sitting, so what the seller sees is shown by the
+workflow's runs and not by this one.
 
 The fail-closed behaviour is checked in a browser by counting requests at the network layer: with
 the switch off, six requests to the RPC host; with it on and the tunnel down, zero, including after

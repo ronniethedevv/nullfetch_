@@ -286,6 +286,35 @@ describe("comparing your address with the one the seller saw", () => {
     expect(comparisonSentence(comparison.check)).toMatch(/did not answer/);
   });
 
+  // Seen in a real browser: both halves failed, and the page named only one of them.
+  it("names both halves when neither answered", async () => {
+    const down = (async () => {
+      throw new TypeError("Failed to fetch");
+    }) as typeof globalThis.fetch;
+    const { check, directCalls } = await compareSourceAddress({
+      directFetch: down,
+      routedFetch: down,
+      sellerOrigin: "https://demo.example",
+    });
+    expect(comparisonSentence(check)).toMatch(/^Neither answered: .*your own address.*seller through the tunnel/);
+    expect(directCalls).toBe(3);
+  });
+
+  it("still says what the seller saw when only your own address is missing", async () => {
+    const comparison = await compareSourceAddress({
+      directFetch: (async (input: string | URL | Request) => {
+        if (String(input).includes("nym-nodes")) return json(exitSet);
+        throw new TypeError("Failed to fetch");
+      }) as typeof globalThis.fetch,
+      routedFetch: (async () => json({ source: "198.51.100.7" })) as typeof globalThis.fetch,
+      sellerOrigin: "https://demo.example",
+    });
+    expect(comparison.sellerSaw).toBe("198.51.100.7");
+    expect(comparisonSentence(comparison.check)).toMatch(/blocker can cause that\. The address the seller saw belongs/);
+    // Half a comparison is not a finding, whatever the half says.
+    expect(comparison.check.routedSourceDiffersFromDirect).toBe(false);
+  });
+
   it("says plainly when both addresses are the same", () => {
     expect(
       comparisonSentence({

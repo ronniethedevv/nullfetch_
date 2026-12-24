@@ -18,6 +18,13 @@ export const ECHO_SERVICES: readonly string[] = [
   "https://checkip.amazonaws.com",
 ];
 
+/**
+ * How long one echo service gets.
+ *
+ * Without a limit a browser waits minutes for a connection that is not answering, and there are three to try.
+ */
+export const ECHO_TIMEOUT_MS = 10_000;
+
 /** Marked unstable by Nym, so a failed lookup is `unknown`, never a failed check. */
 export const EXIT_SET_URL = "https://validator.nymtech.net/api/v1/unstable/nym-nodes/skimmed/exit-gateways/active";
 
@@ -116,13 +123,25 @@ export async function checkSourceAddress(options: SourceCheckOptions): Promise<S
  * answer bounded in the same way in both places: an echo service that answers with a page of HTML
  * instead of an address would otherwise end up rendered as "your address".
  */
-export async function readEchoAddress(fetchFn: typeof globalThis.fetch, service: string): Promise<string | undefined> {
-  return echo(fetchFn, service);
+export async function readEchoAddress(
+  fetchFn: typeof globalThis.fetch,
+  service: string,
+  timeoutMs = ECHO_TIMEOUT_MS,
+): Promise<string | undefined> {
+  return echo(fetchFn, service, AbortSignal.timeout(timeoutMs));
 }
 
-async function echo(fetchFn: typeof globalThis.fetch, service: string): Promise<string | undefined> {
+async function echo(
+  fetchFn: typeof globalThis.fetch,
+  service: string,
+  signal?: AbortSignal,
+): Promise<string | undefined> {
   try {
-    const response = await fetchFn(service, { headers: { accept: "text/plain" }, redirect: "error" });
+    const response = await fetchFn(service, {
+      headers: { accept: "text/plain" },
+      redirect: "error",
+      ...(signal === undefined ? {} : { signal }),
+    });
     if (!response.ok) return undefined;
     const text = (await response.text()).trim();
     return text.length === 0 || text.length > 64 ? undefined : text;

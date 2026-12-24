@@ -115,8 +115,8 @@ npm test
 npm run test:contracts
 ```
 
-`npm test` prints one `Tests` line per workspace, which on this commit read 73, 285, 96, 25, 17,
-31, 41 and 214, for 782 in all. `npm run test:contracts` ends with:
+`npm test` prints one `Tests` line per workspace, which on this commit read 73, 285, 97, 25, 17,
+31, 41 and 216, for 785 in all. `npm run test:contracts` ends with:
 
 ```text
 Ran 15 test suites: 144 tests passed, 0 failed, 7 skipped (151 total tests)
@@ -126,7 +126,7 @@ The seven that skip are the fork tests. They print the reason and run only when
 `BNB_SMART_CHAIN_TESTNET_RPC_URL` is set; with it set the line reads 151 passed and 0 skipped, but
 that run reaches chain 97 and is no longer the no-network path. Elapsed times will not match.
 
-782 TypeScript tests and 151 contract tests. What they do not cover: on the path above, nothing
+785 TypeScript tests and 151 contract tests. What they do not cover: on the path above, nothing
 touches a live network, a wallet, or the Zama relayer. The chain side is covered by the transactions
 above and in [docs/gas-and-fhe-costs.md](docs/gas-and-fhe-costs.md).
 
@@ -265,9 +265,12 @@ run recorded, including the one that recorded a failure and why, and what a repo
 cannot tell you.
 
 What it does not do is hide anything on chain. A session's buyer and the listing it pays are public
-whatever route the calls take. A paid call over the mixnet end to end has no live run yet either.
-Signed requests have reached the hosted seller this way and its answers came back, but they were signed
-with a key nobody had approved, so the answer was a refusal.
+whatever route the calls take.
+
+A paid call has gone the whole way. On 2026-12-24 the live agent console, in an ordinary desktop
+browser, sent one through the mixnet to the hosted seller. It was answered in 686 ms and
+[settled on chain](https://testnet.bscscan.com/tx/0x14c811834e88cc57e7d30df199d39a592087579b41e5609a942be18a77c1c447)
+four minutes later, for the price of one call.
 
 ## For sellers
 
@@ -508,7 +511,7 @@ npm run test:contracts
 npm run dev:web
 ```
 
-782 TypeScript tests and 151 contract tests. Both run with no network: the one test that wants a
+785 TypeScript tests and 151 contract tests. Both run with no network: the one test that wants a
 testnet RPC skips itself unless `BNB_SMART_CHAIN_TESTNET_RPC_URL` is set. Two scanners run in CI
 alongside them, one failing the build on any plaintext amount in a public parameter, return value,
 event field or struct member except the price, and one walking the Solidity syntax tree for
