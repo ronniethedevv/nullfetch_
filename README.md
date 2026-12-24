@@ -200,8 +200,8 @@ and usage, and the customer has no way to check the meter.
    the smaller of the cap and the balance, and hands back a session string. That string is shown
    once.
 3. **Use it.** The app signs each request with the session key and sends it to the seller's gate.
-   No API key exists to leak. The gate verifies the signature, checks the session is live, meters
-   the call and forwards it upstream.
+   The app holds no API key that could leak. The gate verifies the signature, checks the session is
+   live, meters the call and forwards it upstream, with the seller's own key if the API wants one.
 4. **Settle.** The gate batches each session's running total and submits them encrypted. The chain
    charges the difference from what it already recorded, clamped to what is left of the set-aside,
    so a resubmitted batch charges nothing and an over-reported total charges only what is there.

@@ -139,7 +139,8 @@ with an encoded control character such as `%0A` in it.
 
 **Your own key, if it wants one.** `NF_UPSTREAM_HEADERS` is a JSON object of headers sent with every
 request, such as `{"x-api-key":"..."}`. They replace whatever a buyer sent under the same names. Treat it as
-a secret. Otherwise your API gets the headers the buyer sent, less the ones described here and any whose
+a secret, and give the gate a key of its own, so that you can change it without touching anything else.
+Otherwise your API gets the headers the buyer sent, less the ones described here and any whose
 name has something other than letters, digits and dashes in it. If your API answers 401, the gate passes
 that on, charges nobody, and prints a line telling you to check this setting.
 

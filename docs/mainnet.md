@@ -101,9 +101,16 @@ watching the tests fail. That is evidence the tests bite, not evidence the contr
 
 ## The settler key
 
-Each API names a settler, and that account is the one piece of operational key material a seller
-runs. It is in the gate's environment as `SETTLER_PRIVATE_KEY`. What it can do if stolen is bounded,
-and worth stating exactly, because the bound is better than it first looks.
+Each API names a settler, and that account's key is in the gate's environment as
+`SETTLER_PRIVATE_KEY`. It is not the only secret there. Beside it are the one that protects the gate's
+decryption key, the address of the RPC endpoint, which often has a key in it, and the seller's own key
+to the API behind the gate, if that API needs one. Whoever breaks into the server has all of them.
+The last two are worth money to a thief and nothing on chain limits them. Give the gate keys of its
+own for both, with a spending limit where the provider has one, and change them if the server is ever
+in doubt.
+
+What the settler key can do if stolen is bounded, and worth stating exactly, because the bound is
+better than it first looks.
 
 A stolen settler key can call `settle` for that API's sessions, and can decrypt the set-aside and
 the spending of each of them. It cannot decrypt the owner's revenue total, which is granted to the

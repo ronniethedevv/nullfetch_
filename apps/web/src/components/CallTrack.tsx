@@ -75,7 +75,7 @@ export function CallTrack(): React.ReactElement {
             </div>
           </dl>
           <p className="toast">
-            <b>No API key</b>There is none to leak
+            <b>No API key</b>The app holds none to leak
           </p>
         </div>
 
