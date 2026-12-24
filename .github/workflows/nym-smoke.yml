@@ -47,6 +47,10 @@ on:
         required: false
         default: false
         type: boolean
+      compare_after_s:
+        description: "With page_url: also compare the two addresses, after the tunnel has been idle this many seconds"
+        required: false
+        type: string
       visits:
         description: "With page_url: how many times to visit in one browser profile"
         required: false
@@ -84,6 +88,7 @@ jobs:
           SETUP_OPTIONS: ${{ inputs.setup_options }}
           FIRST_EXIT: ${{ inputs.first_exit }}
           RECOVER: ${{ inputs.recover }}
+          COMPARE_AFTER_S: ${{ inputs.compare_after_s }}
           VISITS: ${{ inputs.visits }}
           CHROME_CHANNEL: chrome
         run: PLAYWRIGHT_FROM="$RUNNER_TEMP/pw/" node scripts/console-smoke.mjs

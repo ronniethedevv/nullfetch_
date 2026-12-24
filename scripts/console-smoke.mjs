@@ -56,6 +56,17 @@ async function connectAndSend(page) {
   return answer;
 }
 
+/** Waits with the tunnel idle, as a person reading the page would, and then asks for the two addresses. */
+async function compare(page, seconds) {
+  await page.waitForTimeout(seconds * 1000);
+  await page.getByRole("button", { name: "Compare the two" }).click();
+  const button = page.getByRole("button", { name: "Compare the two" });
+  await button.waitFor({ timeout: 200_000 });
+  const card = page.locator(".card", { has: button });
+  // The runner's address is not a person's, and the seller's view is an exit gateway.
+  log(`comparison: ${(await card.locator(".notice").innerText()).replaceAll("\n", " ")}`);
+}
+
 /** One visit: connect, send, and say whether the gate's answer came back. */
 async function visit() {
   const page = await context.newPage();
@@ -78,6 +89,7 @@ async function visit() {
     }
     log((await page.getByText(/through the mixnet,/).allInnerTexts()).join(" "));
     log((await page.locator("dl.figures").innerText()).replaceAll("\n", " "));
+    if (process.env.COMPARE_AFTER_S) await compare(page, Number(process.env.COMPARE_AFTER_S));
     return /unknown_session/.test(answer);
   } catch (error) {
     log(error instanceof Error ? error.message : String(error));
