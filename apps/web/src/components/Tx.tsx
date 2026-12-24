@@ -83,9 +83,13 @@ export function plainError(error: Error): string {
   if (/rate limit|429|too many requests/i.test(message)) {
     return "The RPC endpoint is rate limiting. Wait a moment and try again.";
   }
-  // The three ways a deposit can stop inside the SDK, before a wallet is asked to send anything.
+  // The ways a deposit can stop inside the SDK, before a wallet is asked to send anything.
   if (/insufficient confidential balance/i.test(message)) {
     return "Your wallet does not hold that much cUSDC. Convert more first, or enter less. Nothing was sent.";
+  }
+  // Checking the balance waits for the relayer, which gives up after a minute and a half.
+  if (/not ready for decryption|readiness_check_timed_out/i.test(message)) {
+    return "Zama's network has not made your cUSDC balance readable yet. That can take a while after it changes. Try again in a few minutes. Nothing was sent.";
   }
   if (/balance validation failed/i.test(message)) {
     return "Your cUSDC balance could not be read. Wait a few seconds and try again. Nothing was sent.";

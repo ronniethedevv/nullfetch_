@@ -23,6 +23,12 @@ describe("turning an error into words", () => {
     const short = "Insufficient confidential balance: requested 5000000, available 0 (token: 0xbD87)";
     expect(plainError(new Error(short))).toMatch(/Convert more first.*Nothing was sent/);
     expect(plainError(new Error("Balance validation failed (token: 0xbD87)"))).toMatch(/try again.*Nothing was sent/);
+    // Read off the live page on 24 December 2026, a minute and a half after pressing Deposit.
+    const slow =
+      "User decryption: Relayer API error [readiness_check_timed_out]: Ciphertext not ready for decryption on the gateway chain";
+    expect(plainError(new Error(slow))).toMatch(
+      /not made your cUSDC balance readable yet.*Try again.*Nothing was sent/,
+    );
     expect(plainError(new Error("Encryption failed"))).toMatch(/Reload the page.*Nothing was sent/);
   });
 
