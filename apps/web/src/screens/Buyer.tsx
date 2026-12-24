@@ -32,7 +32,7 @@ export function BuyerScreen(): React.ReactElement {
   const grace = useGrace(deployment?.vault);
   const balanceHandle = useConfidentialBalanceHandle(deployment?.vault, address);
   const { apis, error: apisError } = useApis(deployment?.vault);
-  const { sessions, error: sessionsError } = useBuyerSessions(deployment?.vault, address);
+  const { sessions, isLoading: sessionsLoading, error: sessionsError } = useBuyerSessions(deployment?.vault, address);
   const refresh = useVaultRefresh();
   const { agent, answered } = useAgentRequest();
   const providers = useProviders(deployment, apis);
@@ -69,6 +69,7 @@ export function BuyerScreen(): React.ReactElement {
         grace={grace}
         reveal={reveal}
         onChanged={refresh}
+        reading={sessionsLoading}
         readFailed={readFailed}
       />
       {/* `key` on the account: ApproveCard shows a one-time session private key until it is

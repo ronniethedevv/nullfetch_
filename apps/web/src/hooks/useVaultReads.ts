@@ -1,3 +1,4 @@
+import { keepPreviousData } from "@tanstack/react-query";
 import { useReadContract, useReadContracts } from "wagmi";
 import type { Address, Hex } from "viem";
 import { VAULT_ABI } from "../lib/vault.ts";
@@ -11,6 +12,9 @@ import type { Api, Session } from "../lib/vault.ts";
  * testnet endpoints cap `eth_getLogs` ranges and a demo that breaks on a rate limit is worse than
  * one that does a little more work. The counts are small by construction: `MAX_LIVE_SESSIONS`
  * bounds what one buyer can have open against one API.
+ *
+ * One more session or API makes the multicall a different one, with no answer yet. The list it had
+ * stays until then, or approving an app would clear the page and say there are none.
  */
 export interface VaultReads {
   isLoading: boolean;
@@ -67,7 +71,7 @@ export function useApis(vault: Address | undefined): VaultReads & { apis: ApiWit
       functionName: "getApi" as const,
       args: [apiId] as const,
     })),
-    query: { enabled: vault !== undefined && ids.length > 0 },
+    query: { enabled: vault !== undefined && ids.length > 0, placeholderData: keepPreviousData },
   });
 
   const apis: ApiWithId[] = [];
@@ -107,7 +111,7 @@ export function useAllSessions(vault: Address | undefined): VaultReads & { sessi
       functionName: "getSession" as const,
       args: [sessionId] as const,
     })),
-    query: { enabled: vault !== undefined && ids.length > 0 },
+    query: { enabled: vault !== undefined && ids.length > 0, placeholderData: keepPreviousData },
   });
 
   const sessions: SessionWithId[] = [];

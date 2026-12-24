@@ -40,7 +40,7 @@ export function SellerScreen(): React.ReactElement {
   const grace = useGrace(deployment?.vault);
   const maxTextBytes = useMaxTextBytes(deployment?.vault);
   const revenueHandle = useConfidentialRevenueHandle(deployment?.vault, address);
-  const { apis, error: apisError } = useApis(deployment?.vault);
+  const { apis, isLoading: apisLoading, error: apisError } = useApis(deployment?.vault);
   const { sessions, error: sessionsError } = useAllSessions(deployment?.vault);
   const providers = useProviders(deployment, apis);
   const refresh = useVaultRefresh();
@@ -72,6 +72,7 @@ export function SellerScreen(): React.ReactElement {
         sessions={sessions}
         grace={grace}
         onChanged={refresh}
+        reading={apisLoading}
         readFailed={readFailed}
       />
       {/* `key` on the account: the settler field is seeded from the connected address once, so

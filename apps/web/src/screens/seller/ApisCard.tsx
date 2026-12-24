@@ -24,6 +24,7 @@ export function ApisCard({
   sessions,
   grace,
   onChanged,
+  reading,
   readFailed,
 }: {
   deployment: Deployment;
@@ -31,7 +32,9 @@ export function ApisCard({
   sessions: SessionWithId[];
   grace: bigint | undefined;
   onChanged: () => void;
-  /** The read failed, so an empty list means nothing. */
+  /** The first read is not back, so an empty list means nothing. */
+  reading: boolean;
+  /** The read failed, and an empty list means nothing either. */
   readFailed: boolean;
 }): React.ReactElement {
   const write = useWriteContract();
@@ -55,7 +58,9 @@ export function ApisCard({
         <p className="dim">
           {readFailed
             ? "Your listings could not be read just now, so this list is unknown rather than empty."
-            : "No listings yet. Register one and it appears here."}
+            : reading
+              ? "Reading your listings."
+              : "No listings yet. Register one and it appears here."}
         </p>
       ) : (
         <ul className="app-rows">
