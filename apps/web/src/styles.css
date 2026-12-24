@@ -775,16 +775,16 @@ button.wide {
   }
   /* As tall as whatever it sits beside. */
   .screen > .fill,
-  .screen > .track {
+  .screen > .rail {
     align-self: stretch;
   }
 }
 /* A form beside a list that can be much longer than it. It follows the list down, but only in a
    window tall enough to hold all of it: a form pinned with its button off the screen is worse. The
-   track around it is what stops it at the end of the list. Pinned straight to the grid, it went on
+   rail around it is what stops it at the end of the list. Pinned straight to the grid, it went on
    over the cards below. */
 @media (min-width: 960px) and (min-height: 960px) {
-  .track > .follow {
+  .rail > .follow {
     position: sticky;
     top: 92px;
   }

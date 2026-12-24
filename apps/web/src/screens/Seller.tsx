@@ -76,7 +76,7 @@ export function SellerScreen(): React.ReactElement {
       />
       {/* `key` on the account: the settler field is seeded from the connected address once, so
           without this a switch left the previous account proposed as settler. */}
-      <div className="w5 track">
+      <div className="w5 rail">
         <RegisterCard
           key={address}
           deployment={deployment}

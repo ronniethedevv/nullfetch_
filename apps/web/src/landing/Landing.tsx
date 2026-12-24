@@ -150,7 +150,7 @@ export function Landing(): React.ReactElement {
             Prepaid API access with <span className="boxed">private</span> balances
           </h1>
           <p className="lede">
-            Sellers store no keys. You give each app its own budget, and the amounts stay encrypted on chain.
+            Each app gets its own budget instead of an API key, and the amounts stay encrypted on chain.
           </p>
           <p className="aside">Testnet only. The demo token mints on request.</p>
           <div className="hero-actions">
