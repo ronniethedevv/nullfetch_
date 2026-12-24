@@ -84,7 +84,7 @@ export function BuyerScreen(): React.ReactElement {
           agent={agent}
           onAnswered={answered}
           // Known without a permit for an account that has never deposited, and after Show for the rest.
-          nothingToSpend={balanceHandle !== undefined && reveal.values[balanceHandle] === 0n}
+          nothingToSpend={reveal.read(balanceHandle) === 0n}
           onOpened={refresh}
           readFailed={readFailed}
         />

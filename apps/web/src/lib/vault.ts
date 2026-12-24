@@ -1,5 +1,6 @@
 import { isLoopbackHost } from "@nullfetch/client";
 import type { Address, Hex } from "viem";
+import type { Amount } from "./amounts.ts";
 // The ABI is generated from the Foundry build by `npm run abi:gate` and checked in CI by
 // `npm run abi:gate:check`. Importing the generated file rather than copying it keeps the app from
 // drifting away from the deployed contract, which is the failure a hand-copied ABI always ends in.
@@ -90,8 +91,8 @@ export function statusLabel(status: SessionStatus, when: (at: bigint) => string)
  * `undefined` until both numbers are revealed. The length of that bar is the amount spent, so a
  * caller with nothing to go on has to draw nothing, not zero.
  */
-export function spentPercent(setAside: bigint | undefined, spent: bigint | undefined): number | undefined {
-  if (setAside === undefined || spent === undefined) return undefined;
+export function spentPercent(setAside: Amount, spent: Amount): number | undefined {
+  if (typeof setAside !== "bigint" || typeof spent !== "bigint") return undefined;
   if (setAside <= 0n) return 0;
   return spent >= setAside ? 100 : Number((spent * 100n) / setAside);
 }

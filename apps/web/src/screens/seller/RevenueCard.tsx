@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useWaitForTransactionReceipt, useWriteContract } from "wagmi";
 import type { Hex } from "viem";
+import { RevealNotice } from "../../components/RevealNotice.tsx";
 import { TxState } from "../../components/Tx.tsx";
 import { EncryptedAmount } from "../../components/Value.tsx";
 import { CHAIN } from "../../config/rpc.ts";
@@ -35,20 +36,13 @@ export function RevenueCard({
   useEffect(() => {
     if (mined !== undefined) onWithdrawn();
   }, [mined, onWithdrawn]);
-  const value = handle === undefined ? undefined : reveal.values[handle];
 
   return (
     <section className="card split lead-card">
       <div>
         <h2>Revenue, across all your APIs</h2>
         <p className="figure">
-          <EncryptedAmount
-            value={value}
-            decimals={TOKEN_DECIMALS}
-            unreadable={reveal.unlocked && handle !== undefined}
-            loading={reveal.loading}
-          />{" "}
-          <span className="unit">cUSDC</span>
+          <EncryptedAmount amount={reveal.read(handle)} decimals={TOKEN_DECIMALS} /> <span className="unit">cUSDC</span>
         </p>
         <p className="dim small">
           Only you can read this. The contract keeps one total per seller, not one per listing.
@@ -92,6 +86,7 @@ export function RevenueCard({
         )}
       </div>
 
+      <RevealNotice reveal={reveal} />
       <TxState
         explorer={deployment.explorer}
         hash={write.data}

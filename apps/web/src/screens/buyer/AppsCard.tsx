@@ -1,8 +1,9 @@
 import { useState, useEffect } from "react";
 import { useWaitForTransactionReceipt, useWriteContract } from "wagmi";
 import type { Address } from "viem";
-import { EncryptedAmount, HiddenValue } from "../../components/Value.tsx";
+import { EncryptedAmount } from "../../components/Value.tsx";
 import { TxState } from "../../components/Tx.tsx";
+import type { Amount } from "../../lib/amounts.ts";
 import { formatTimestamp, shortAddress, timeUntil } from "../../lib/format.ts";
 import { TOKEN_DECIMALS } from "../../lib/token.ts";
 import { CHAIN } from "../../config/rpc.ts";
@@ -84,9 +85,9 @@ export function AppsCard({
           // Without GRACE the settling window is unknown, so the row says live or closed and
           // offers no button rather than guessing a deadline.
           const status = grace === undefined ? undefined : sessionStatus(session, now, grace);
-          const setAside = reveal.values[session.setAside];
-          const spent = reveal.values[session.spent];
-          const left = setAside !== undefined && spent !== undefined ? saturatingSub(setAside, spent) : undefined;
+          // A number that was never written reads as 0 without a permit. Until there is one, all three stay dots.
+          const setAside = reveal.unlocked ? reveal.read(session.setAside) : "hidden";
+          const spent = reveal.unlocked ? reveal.read(session.spent) : "hidden";
           const percent = spentPercent(setAside, spent);
 
           return (
@@ -111,31 +112,19 @@ export function AppsCard({
                 <div>
                   <dt>Set aside</dt>
                   <dd>
-                    {reveal.unlocked ? (
-                      <EncryptedAmount value={setAside} decimals={TOKEN_DECIMALS} unreadable loading={reveal.loading} />
-                    ) : (
-                      <HiddenValue />
-                    )}
+                    <EncryptedAmount amount={setAside} decimals={TOKEN_DECIMALS} />
                   </dd>
                 </div>
                 <div>
                   <dt>Spent</dt>
                   <dd>
-                    {reveal.unlocked ? (
-                      <EncryptedAmount value={spent} decimals={TOKEN_DECIMALS} unreadable loading={reveal.loading} />
-                    ) : (
-                      <HiddenValue />
-                    )}
+                    <EncryptedAmount amount={spent} decimals={TOKEN_DECIMALS} />
                   </dd>
                 </div>
                 <div>
                   <dt>Left</dt>
                   <dd>
-                    {reveal.unlocked ? (
-                      <EncryptedAmount value={left} decimals={TOKEN_DECIMALS} unreadable loading={reveal.loading} />
-                    ) : (
-                      <HiddenValue />
-                    )}
+                    <EncryptedAmount amount={remaining(setAside, spent)} decimals={TOKEN_DECIMALS} />
                   </dd>
                 </div>
               </dl>
@@ -221,12 +210,14 @@ export function AppsCard({
 }
 
 /**
- * `setAside - spent`, floored at zero.
+ * `setAside - spent`, floored at zero, or why it is not known.
  *
  * The chain's own arithmetic saturates for the same reason: an encrypted subtraction that went
  * below zero would wrap to an enormous number, and here a negative would read as a buyer owing
  * money they do not owe.
  */
-export function saturatingSub(setAside: bigint, spent: bigint): bigint {
+export function remaining(setAside: Amount, spent: Amount): Amount {
+  if (typeof setAside !== "bigint") return setAside;
+  if (typeof spent !== "bigint") return spent;
   return spent >= setAside ? 0n : setAside - spent;
 }

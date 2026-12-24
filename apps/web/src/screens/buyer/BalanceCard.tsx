@@ -1,3 +1,4 @@
+import { RevealNotice } from "../../components/RevealNotice.tsx";
 import { EncryptedAmount } from "../../components/Value.tsx";
 import { TOKEN_DECIMALS } from "../../lib/token.ts";
 import type { Reveal } from "../../hooks/useReveal.ts";
@@ -12,19 +13,12 @@ import type { Hex } from "viem";
  * true.
  */
 export function BalanceCard({ handle, reveal }: { handle: Hex | undefined; reveal: Reveal }): React.ReactElement {
-  const value = handle === undefined ? undefined : reveal.values[handle];
   return (
     <section className="card split lead-card">
       <div>
         <h2>Your balance</h2>
         <p className="figure">
-          <EncryptedAmount
-            value={value}
-            decimals={TOKEN_DECIMALS}
-            unreadable={reveal.unlocked && handle !== undefined}
-            loading={reveal.loading}
-          />{" "}
-          <span className="unit">cUSDC</span>
+          <EncryptedAmount amount={reveal.read(handle)} decimals={TOKEN_DECIMALS} /> <span className="unit">cUSDC</span>
         </p>
         <p className="dim small">Visible only to you.</p>
       </div>
@@ -38,7 +32,7 @@ export function BalanceCard({ handle, reveal }: { handle: Hex | undefined; revea
           </p>
         </div>
       )}
-      {reveal.error !== null && <p className="notice err">{reveal.error.message.split("\n")[0]}</p>}
+      <RevealNotice reveal={reveal} />
     </section>
   );
 }

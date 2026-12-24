@@ -10,7 +10,7 @@ import {
   statusLabel,
 } from "../src/lib/vault.ts";
 import type { Session } from "../src/lib/vault.ts";
-import { saturatingSub } from "../src/screens/buyer/AppsCard.tsx";
+import { remaining } from "../src/screens/buyer/AppsCard.tsx";
 
 const GRACE = 7_200n;
 const NOW = 1_800_000_000n;
@@ -140,22 +140,28 @@ describe("an expiry in days", () => {
 
 describe("what is left on a session", () => {
   it("is the set-aside less what was spent", () => {
-    expect(saturatingSub(5_000n, 1_250n)).toBe(3_750n);
+    expect(remaining(5_000n, 1_250n)).toBe(3_750n);
   });
 
   it("floors at zero rather than going negative", () => {
     // A settlement that landed between the two reads can put spent ahead for a moment. A negative
     // here would read as the buyer owing money.
-    expect(saturatingSub(5_000n, 5_000n)).toBe(0n);
-    expect(saturatingSub(5_000n, 9_000n)).toBe(0n);
+    expect(remaining(5_000n, 5_000n)).toBe(0n);
+    expect(remaining(5_000n, 9_000n)).toBe(0n);
+  });
+
+  it("says why it is not known when one of the two is not, and never guesses", () => {
+    expect(remaining("waiting", 0n)).toBe("waiting");
+    expect(remaining(5_000n, "waiting")).toBe("waiting");
+    expect(remaining("hidden", "hidden")).toBe("hidden");
   });
 });
 
 describe("the bar that shows how much is spent", () => {
   it("has no length until both numbers are revealed, because its length is one of them", () => {
-    expect(spentPercent(undefined, undefined)).toBeUndefined();
-    expect(spentPercent(5_000_000n, undefined)).toBeUndefined();
-    expect(spentPercent(undefined, 1n)).toBeUndefined();
+    expect(spentPercent("hidden", "hidden")).toBeUndefined();
+    expect(spentPercent(5_000_000n, "waiting")).toBeUndefined();
+    expect(spentPercent("waiting", 1n)).toBeUndefined();
   });
 
   it("measures spent against set aside, and stops at the end", () => {
