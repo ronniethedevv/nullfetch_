@@ -50,7 +50,7 @@ export const STEPS: readonly Step[] = [
     title: "You revoke, or the app expires",
     by: "Buyer",
     brief: "The gate stops serving the app. After a settlement window, what is left returns to your balance.",
-    body: "The gate stops serving a revoked app within one polling interval. A settlement window then runs, so an outage cannot cost the seller the calls it already served. After it closes, anyone can close the session and whatever is left returns to your balance.",
+    body: "The gate stops serving a revoked app a few seconds after the revoke lands, or within about a minute if it loses sight of the chain. A settlement window then runs, so an outage cannot cost the seller the calls it already served. After it closes, anyone can close the session and whatever is left returns to your balance.",
     visible: "That the session was revoked or expired, and when it closed.",
   },
   {

@@ -51,15 +51,21 @@ export function makeSession(overrides: SessionOverrides = {}): SessionRecord {
   return base;
 }
 
-/** A session source that answers from an array the test can change between refreshes. */
-export function fakeSource(sessions: SessionRecord[]): SessionSource & { sessions: SessionRecord[] } {
+/**
+ * A session source that answers from an array the test can change between refreshes.
+ *
+ * Its last block is always recent enough, whatever clock the test runs on, unless the test sets one.
+ */
+export function fakeSource(sessions: SessionRecord[]) {
   const source = {
     sessions,
+    lastBlock: Number.POSITIVE_INFINITY,
+    lastBlockTime: () => source.lastBlock,
     async snapshot() {
       return source.sessions;
     },
   };
-  return source;
+  return source satisfies SessionSource;
 }
 
 export function makeClient(

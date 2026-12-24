@@ -228,6 +228,21 @@ buyers only listings that their own address confirms. A gate started with the ri
 address you registered, answers correctly by itself. If you register again, change `NF_API_ID` to the new
 number: from then on the old listing counts as out of date.
 
+### When the gate refuses calls by itself
+
+**It cannot see the chain.** The gate has to read the chain to know which apps have been revoked. Once the
+newest block it has read is more than a minute old, it answers every paid call with a 503 and
+`chain_unavailable`, forwards nothing, charges nobody and prints a line. It takes calls again by itself as
+soon as it can read. The free pages keep working, and `/nf/healthz` says `"takingCalls": false` and how many
+seconds behind the chain it is. The health check still answers 200 meanwhile. A host would answer a failed
+one by restarting the gate, which cannot help: a gate has to read the chain to start. So watch `takingCalls`,
+and use an RPC endpoint that stays up.
+
+**A session is too new.** The gate has to decrypt a session's budget before it can serve it, and Zama's
+network does that a moment after the session is opened. It takes seconds as a rule, and it has taken more than
+half an hour on testnet. Until then a call from that session gets a 503 and `session_not_ready`, and is not
+charged. The gate goes on asking, and other sessions are not held up.
+
 ### The state file needs a volume
 
 The gate keeps one state file: the nonces it has seen and the usage it has metered but not yet

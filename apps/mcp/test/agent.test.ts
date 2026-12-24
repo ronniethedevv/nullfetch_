@@ -1,6 +1,6 @@
 import { readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { pairingCode } from "@nullfetch/client";
+import { GATE_ERROR_CODES, pairingCode } from "@nullfetch/client";
 import type { Address } from "viem";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Refusal, callableOrigin } from "../src/agent.ts";
@@ -202,6 +202,19 @@ describe("a paid call", () => {
     await call({});
     await expect(call({})).rejects.toThrow(/budget.*Use connect.*Nothing was charged/);
     expect(seller.received).toHaveLength(1);
+  });
+
+  it("says once, for each refusal by the gate, that nothing was charged", async () => {
+    const { agent, vault, approve } = await agentWith();
+    const gate = await listen();
+    vault.listed.push(listing(1n, gate.url));
+    await approve(1n);
+
+    for (const code of GATE_ERROR_CODES) {
+      gate.use(json({ error: code }, 503));
+      const told = await agent.call({ api: 1n, path: "/" }).catch((error: Error) => error.message);
+      expect(String(told).match(/nothing was charged/gi), `${code}: ${told}`).toHaveLength(1);
+    }
   });
 
   // An API can use the same words as the gate. Only an answer that carries no price is the gate's.

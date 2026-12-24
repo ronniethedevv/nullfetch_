@@ -2,6 +2,7 @@ import type { Hex } from "viem";
 import type { Gate } from "./gate.ts";
 import { isSettleable, sessionEnd } from "./sessions.ts";
 import type { SessionRecord } from "./sessions.ts";
+import { retryAfterMs } from "./wait.ts";
 
 /** Seconds before `end + GRACE` at which a session must be settled whatever else is pending. */
 export const DEADLINE_MARGIN_SECONDS = 900n;
@@ -254,8 +255,9 @@ export function createSettlementLoop(options: SettlementOptions): SettlementLoop
       await options.gate.refresh();
       reconcileFromCache(batch);
     } catch {
-      // A refresh that fails leaves `reported` where it was, which is the safe side: the next
-      // attempt re-sends the same cumulative totals and the contract treats a repeat as a no-op.
+      // A refresh that fails leaves `reported` where it was, and so does one the relayer is too slow
+      // for. That is the safe side: the next attempt re-sends the same cumulative totals and the
+      // contract treats a repeat as a no-op.
     }
   }
 
@@ -322,17 +324,4 @@ export function createSettlementLoop(options: SettlementOptions): SettlementLoop
       if (timer !== undefined) clearTimeout(timer);
     },
   };
-}
-
-/**
- * The relayer's own retry hint, in milliseconds.
- *
- * `RelayerRequestFailedError` carries `retryAfterSeconds`. Waiting what the relayer asks for beats
- * a backoff of our own, which would either hammer it or sit idle through the grace window.
- */
-export function retryAfterMs(error: unknown): number | null {
-  if (typeof error !== "object" || error === null) return null;
-  const seconds = (error as { retryAfterSeconds?: unknown }).retryAfterSeconds;
-  if (typeof seconds === "number" && Number.isFinite(seconds) && seconds > 0) return Math.ceil(seconds * 1_000);
-  return null;
 }

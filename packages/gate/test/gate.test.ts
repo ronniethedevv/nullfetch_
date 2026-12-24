@@ -4,12 +4,13 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { CHARGED_HEADER, NF_HEADERS } from "@nullfetch/client";
 import { GateRejection, GateStartupError } from "../src/errors.ts";
-import { createGate } from "../src/gate.ts";
+import { MAX_CHAIN_AGE_SECONDS, createGate } from "../src/gate.ts";
 import type { GateOptions } from "../src/gate.ts";
 import {
   API_ID,
   CHAIN_ID,
   ORIGIN,
+  OTHER_KEY,
   PRICE,
   SESSION_ACCOUNT,
   VAULT,
@@ -466,6 +467,197 @@ describe("the restart state", () => {
       sessions: fakeSource([makeSession({ apiId: 4n })]),
     });
     expect(other.ledger.usageOf(7n).unsettled).toBe(0n);
+  });
+});
+
+describe("when a session's amounts are not decrypted yet", () => {
+  const upstream = () => vi.fn(async (_url: unknown) => jsonResponse({ ok: true }));
+
+  it.each([
+    ["either of them", { setAside: undefined, spent: undefined }],
+    ["what it may spend", { setAside: undefined }],
+    ["what it has spent, which is not nothing", { spent: undefined }],
+  ])("serves nothing and says to wait, when it cannot read %s", async (_, unread) => {
+    const api = upstream();
+    const gate = await buildGate({
+      sessions: fakeSource([makeSession(unread)]),
+      fetch: api as unknown as typeof globalThis.fetch,
+    });
+
+    const refusal = gate.handle(await signed(makeClient({ now: () => NOW }), "/rpc"));
+
+    await expect(refusal).rejects.toMatchObject({ code: "session_not_ready", status: 503 });
+    expect(api).not.toHaveBeenCalled();
+    expect(gate.ledger.cumulative(7n)).toBe(0n);
+  });
+
+  it("serves the next call as soon as they are, without waiting for another read of the chain", async () => {
+    const session = makeSession({ setAside: undefined, spent: undefined });
+    const gate = await buildGate({ sessions: fakeSource([session]) });
+    const client = makeClient({ now: () => NOW });
+    await expect(gate.handle(await signed(client, "/rpc"))).rejects.toMatchObject({ code: "session_not_ready" });
+
+    Object.assign(session, { setAside: 10_000n, spent: 0n });
+
+    expect((await gate.handle(await signed(client, "/rpc"))).charged).toBe(true);
+  });
+
+  // Only the holder of the key learns this much, and a caller is told first about what waiting will not mend.
+  it("says so only to the app itself, and only when nothing else is wrong", async () => {
+    const session = makeSession({ setAside: undefined, spent: undefined });
+    const gate = await buildGate({ sessions: fakeSource([session]), routes: ["GET /v1/*"] });
+    const stranger = makeClient({ now: () => NOW, key: OTHER_KEY });
+    const client = makeClient({ now: () => NOW });
+
+    await expect(gate.handle(await signed(stranger, "/v1/a"))).rejects.toMatchObject({ code: "bad_signature" });
+    await expect(gate.handle(await signed(client, "/other"))).rejects.toMatchObject({ code: "route_not_served" });
+    session.revokedAt = BigInt(NOW - 1);
+    await expect(gate.handle(await signed(client, "/v1/a"))).rejects.toMatchObject({ code: "session_revoked" });
+  });
+});
+
+// The contract charges for whatever a seller settles in time, whenever the calls were made. So a gate that cannot
+// see the chain, and goes on, bills a buyer for calls made after they revoked the app.
+describe("when the chain cannot be read", () => {
+  async function outage(options: Partial<GateOptions> = {}) {
+    const clock = { now: NOW };
+    const session = makeSession();
+    const source = fakeSource([session]);
+    source.lastBlock = NOW;
+    let up = true;
+    const snapshot = vi.fn(async () => {
+      // Later, as an answer over a network comes, so a gate that does not wait for it is found out.
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      if (!up) throw new Error("connect ECONNREFUSED");
+      source.lastBlock = clock.now;
+      return source.sessions;
+    });
+    source.snapshot = snapshot;
+    const upstream = vi.fn(async () => jsonResponse({ ok: true }));
+    const gate = await buildGate({
+      sessions: source,
+      now: () => clock.now,
+      fetch: upstream as unknown as typeof globalThis.fetch,
+      ...options,
+    });
+    snapshot.mockClear();
+    const client = makeClient({ now: () => clock.now });
+    return {
+      gate,
+      session,
+      source,
+      snapshot,
+      upstream,
+      sign: () => signed(client, "/rpc"),
+      call: async () => gate.handle(await signed(client, "/rpc")),
+      cut: () => void (up = false),
+      restore: () => void (up = true),
+      wait: (seconds: number) => void (clock.now += seconds),
+    };
+  }
+
+  it("takes no calls once the last block it read is over a minute old, and charges for none", async () => {
+    const { gate, call, cut, wait, upstream } = await outage();
+    cut();
+    wait(MAX_CHAIN_AGE_SECONDS);
+    await call();
+    expect(upstream).toHaveBeenCalledTimes(1);
+    expect(gate.chain()).toEqual({ secondsBehind: MAX_CHAIN_AGE_SECONDS, takingCalls: true });
+
+    wait(1);
+    const refusal = await call().catch((error: unknown) => error);
+    expect(refusal).toBeInstanceOf(GateRejection);
+    expect(refusal).toMatchObject({ code: "chain_unavailable", status: 503 });
+    expect((refusal as GateRejection).body()).toEqual({ error: "chain_unavailable" });
+    expect(gate.chain()).toEqual({ secondsBehind: MAX_CHAIN_AGE_SECONDS + 1, takingCalls: false });
+    expect(upstream).toHaveBeenCalledTimes(1);
+    expect(gate.ledger.cumulative(7n)).toBe(PRICE);
+  });
+
+  it("does not go on serving an app that was revoked while it could not see", async () => {
+    const { gate, call, cut, restore, wait, session } = await outage();
+    cut();
+    // On chain, and nothing here knows it.
+    const revokedAt = BigInt(NOW + 1);
+    wait(10);
+    await call();
+    for (const later of [51, 540, 6_400]) {
+      wait(later);
+      await expect(call()).rejects.toMatchObject({ code: "chain_unavailable" });
+    }
+
+    session.revokedAt = revokedAt;
+    restore();
+    await expect(call()).rejects.toMatchObject({ code: "session_revoked" });
+    // The one call from before the minute was up is all there is to settle.
+    expect(gate.ledger.cumulative(7n)).toBe(PRICE);
+  });
+
+  it("goes by the block, so an endpoint stuck on an old one does not pass for a chain that can be read", async () => {
+    const { call, wait, source } = await outage();
+    source.snapshot = async () => source.sessions;
+    wait(MAX_CHAIN_AGE_SECONDS + 1);
+
+    await expect(call()).rejects.toMatchObject({ code: "chain_unavailable" });
+  });
+
+  it("says that, and not that it has never heard of a session opened since", async () => {
+    const { gate, cut, wait, source } = await outage();
+    source.sessions = [];
+    await gate.refresh();
+    cut();
+    wait(MAX_CHAIN_AGE_SECONDS + 1);
+    const later = makeClient({ now: () => NOW + MAX_CHAIN_AGE_SECONDS + 1 });
+
+    await expect(gate.handle(await signed(later, "/rpc"))).rejects.toMatchObject({ code: "chain_unavailable" });
+  });
+
+  it("tries once more first, for a process that has only been asleep", async () => {
+    const { gate, call, wait, snapshot, upstream } = await outage();
+    wait(3_600);
+    await Promise.all([call(), call(), call()]);
+
+    expect(snapshot).toHaveBeenCalledTimes(1);
+    expect(upstream).toHaveBeenCalledTimes(3);
+    expect(gate.chain()).toEqual({ secondsBehind: 0, takingCalls: true });
+    // Nothing has to be read again for the next one.
+    await call();
+    expect(snapshot).toHaveBeenCalledTimes(1);
+  });
+
+  it("learns of a revoke from that try, when it was asleep through one", async () => {
+    const { call, wait, session } = await outage();
+    wait(3_600);
+    session.revokedAt = BigInt(NOW + 5);
+
+    await expect(call()).rejects.toMatchObject({ code: "session_revoked" });
+  });
+
+  it("does not keep a caller waiting on an endpoint that never answers", async () => {
+    const { sign, gate, wait, source } = await outage();
+    source.snapshot = () => new Promise(() => {});
+    wait(MAX_CHAIN_AGE_SECONDS + 1);
+    const request = await sign();
+    vi.useFakeTimers();
+    try {
+      const refused = expect(gate.handle(request)).rejects.toMatchObject({ code: "chain_unavailable" });
+      await vi.advanceTimersByTimeAsync(5_000);
+      await refused;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaves the request good to send again", async () => {
+    const { sign, gate, cut, restore, wait } = await outage();
+    cut();
+    wait(MAX_CHAIN_AGE_SECONDS + 1);
+    const request = await sign();
+    await expect(gate.handle(request)).rejects.toMatchObject({ code: "chain_unavailable" });
+    restore();
+    wait(5);
+
+    expect((await gate.handle(request)).charged).toBe(true);
   });
 });
 

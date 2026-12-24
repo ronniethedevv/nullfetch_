@@ -1,6 +1,7 @@
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { RelayerRequestFailedError } from "@zama-fhe/sdk";
 import { describe, expect, it, vi } from "vitest";
 import type { Hex } from "viem";
 import { assertBatch } from "../src/chain-settler.ts";
@@ -10,11 +11,11 @@ import {
   BACKOFF_START_MS,
   DEADLINE_MARGIN_SECONDS,
   createSettlementLoop,
-  retryAfterMs,
   selectBatch,
   shouldSettleNow,
 } from "../src/settlement.ts";
 import type { BatchSender, SettlementBatch } from "../src/settlement.ts";
+import { retryAfterMs } from "../src/wait.ts";
 import { API_ID, CHAIN_ID, ORIGIN, PRICE, VAULT, fakeSource, jsonResponse, makeSession } from "./helpers.ts";
 import type { SessionRecord } from "../src/sessions.ts";
 
@@ -320,8 +321,10 @@ describe("the relayer's retry hint", () => {
   // Waiting what the relayer asks beats a backoff of our own, which would either hammer it or sit
   // idle through the grace window.
   it("is used when the error carries one", () => {
-    expect(retryAfterMs({ retryAfterSeconds: 12 })).toBe(12_000);
-    expect(retryAfterMs({ retryAfterSeconds: 0 })).toBeNull();
+    // The SDK's own class, because a made-up error once agreed with a field the real one does not have.
+    expect(retryAfterMs(new RelayerRequestFailedError("Too many requests", 429, { retryAfter: 12 }))).toBe(12_000);
+    expect(retryAfterMs(new RelayerRequestFailedError("Too many requests", 429))).toBeNull();
+    expect(retryAfterMs({ retryAfter: 0 })).toBeNull();
     expect(retryAfterMs(new Error("nope"))).toBeNull();
     expect(retryAfterMs(null)).toBeNull();
   });

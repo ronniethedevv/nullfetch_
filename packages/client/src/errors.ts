@@ -25,6 +25,8 @@ export const GATE_ERROR_CODES = [
   "stale_request",
   "replay",
   "route_not_served",
+  "session_not_ready",
+  "chain_unavailable",
 ] as const;
 
 export type GateErrorCode = (typeof GATE_ERROR_CODES)[number];

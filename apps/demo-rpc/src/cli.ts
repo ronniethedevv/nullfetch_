@@ -1,13 +1,14 @@
+import { oneLine } from "@nullfetch/gate";
 import { startSeller } from "./main.ts";
 
 /**
  * Runs the demo seller until the process is told to stop.
  *
- * A startup failure exits non-zero with its message and nothing else: the message is written by
- * the configuration loader and names settings, never values.
+ * A startup failure exits non-zero with its reason and nothing else: no stack, and no address or key of
+ * the RPC endpoint.
  */
 const seller = await startSeller().catch((error: unknown) => {
-  process.stderr.write(`${error instanceof Error ? error.message : "the seller failed to start"}\n`);
+  process.stderr.write(`The seller could not start: ${oneLine(error)}\n`);
   process.exit(1);
 });
 

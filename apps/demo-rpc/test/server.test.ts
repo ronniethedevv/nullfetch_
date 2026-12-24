@@ -74,11 +74,7 @@ async function gateFor(origin: string, upstream: typeof globalThis.fetch, sessio
     apiId: API_ID,
     publicOrigin: origin,
     upstreamUrl: "https://upstream.example.com/rpc",
-    sessions: {
-      async snapshot() {
-        return sessions;
-      },
-    },
+    sessions: { snapshot: async () => sessions, lastBlockTime: () => Date.now() / 1000 },
     statePath: join(await mkdtemp(join(tmpdir(), "nf-demo-")), "state.json"),
     fetch: upstream,
   });
@@ -197,7 +193,14 @@ describe("the free endpoints", () => {
     const body = (await response.json()) as Record<string, unknown>;
 
     expect(response.status).toBe(200);
-    expect(body).toEqual({ ok: true, apiId: "3", chainId: CHAIN_ID, sessions: 1 });
+    expect(body).toEqual({
+      ok: true,
+      apiId: "3",
+      chainId: CHAIN_ID,
+      sessions: 1,
+      takingCalls: true,
+      secondsBehindChain: 0,
+    });
     // The session's set-aside and what it has left stay inside the process: they are the buyer's.
     expect(JSON.stringify(body)).not.toContain("10000");
   });

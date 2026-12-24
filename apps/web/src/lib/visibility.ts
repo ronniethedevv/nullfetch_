@@ -150,9 +150,9 @@ export const LIMITATIONS: readonly Limitation[] = [
       "The console's content security policy keeps the seller's host out of everything HTTP shaped: fetch, XHR, images, scripts, forms and frames. It has to allow wss: for the mixnet's own gateways, and wss: matches any host, so page code that opened a WebSocket straight to the seller would reach it. The leak guard does not see WebSocket either; it wraps fetch and XMLHttpRequest. Nothing in the console opens one, but the policy is not what stops it.",
   },
   {
-    title: "Revoking takes a few seconds",
+    title: "Revoking is not instant",
     detail:
-      "The gate stops serving an app within one polling interval of the revoke landing on chain, not the instant you press the button.",
+      "The gate stops serving an app a few seconds after the revoke lands on chain. If it cannot read the chain, it takes no calls at all once the last block it read is a minute old. The contract does not check when a call was made, so a seller running a changed gate could go on counting, up to what you set aside.",
   },
   {
     title: "Metering is trusted, up to the limit you set",

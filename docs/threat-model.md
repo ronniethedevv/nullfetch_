@@ -291,8 +291,15 @@ other. Leaving a balance wrapped is what keeps it private.
 path is not credited to anyone and cannot be swept out. There is no recovery function, because a
 recovery function is a privileged function.
 
-**Revoking takes a few seconds.** The gate stops serving an app within one polling interval of the
-revoke landing on chain, not the instant the button is pressed.
+**Revoking is not instant.** The gate looks at the chain every three seconds, so it stops serving an app a
+few seconds after the revoke lands. If it cannot read the chain, or its RPC endpoint is stuck on an old
+block, it takes no paid calls at all once the newest block it has read is a minute old, because by then it
+could be serving an app that was revoked. Calls it served before that are charged, and a stream that is
+already open is not cut off.
+
+That is how the published gate behaves. The vault does not hold a seller to it: it accepts a settlement until
+the grace window ends, whenever the calls in it were made, so a seller who runs changed code could go on
+counting. The most they can take is what is left of the set-aside.
 
 ## What is tested, and what is not
 

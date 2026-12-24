@@ -4,6 +4,7 @@ import { bscTestnet as bscTestnetFhe, node } from "@zama-fhe/sdk/node";
 import { createConfig } from "@zama-fhe/sdk/viem";
 import { createPublicClient, createWalletClient, http } from "viem";
 import { bscTestnet } from "viem/chains";
+import { encryptionFailure } from "./encryption-thread.ts";
 import type { EncryptionResult, EncryptionTask } from "./encryption-thread.ts";
 
 /** The program of the thread that encrypts a batch. See `createEncryptionThread`. */
@@ -31,11 +32,7 @@ async function encrypt(): Promise<EncryptionResult> {
     );
     return { input: { encryptedValues, inputProof } };
   } catch (error) {
-    const { message, retryAfterSeconds } = error as { message?: unknown; retryAfterSeconds?: unknown };
-    return {
-      message: typeof message === "string" ? message : "The batch could not be encrypted.",
-      ...(typeof retryAfterSeconds === "number" ? { retryAfterSeconds } : {}),
-    };
+    return encryptionFailure(error);
   }
 }
 

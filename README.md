@@ -205,8 +205,9 @@ and usage, and the customer has no way to check the meter.
 4. **Settle.** The gate batches each session's running total and submits them encrypted. The chain
    charges the difference from what it already recorded, clamped to what is left of the set-aside,
    so a resubmitted batch charges nothing and an over-reported total charges only what is there.
-5. **Revoke.** The buyer revokes. The gate stops serving within one poll interval. After the grace
-   window anyone can close the session, and the unspent remainder goes back to the buyer.
+5. **Revoke.** The buyer revokes. The gate sees that on chain a few seconds later and stops serving
+   the app. After the grace window anyone can close the session, and the unspent remainder goes back
+   to the buyer.
 6. **Withdraw.** Buyer or seller withdraws their free balance whenever they like. Nothing in the
    contract can stop it. A set-aside committed to a live session comes back when the session closes.
 
@@ -500,8 +501,8 @@ nothing in the console opens one, but that is a property of the code rather than
 API owner picks the settler key and can repoint it, and a key that held a grant keeps it. The gate's
 nonce set lives in one process, so two instances behind a load balancer would each accept a replay
 the other had seen. An app learns its own limit by spending until the gate refuses. Wrapping and
-unwrapping the token are public amounts. Revoking takes effect within one poll interval, not
-instantly.
+unwrapping the token are public amounts. Revoking takes effect in a few seconds, or in about a
+minute if the seller's gate has lost sight of the chain, and not instantly.
 
 Zama's access control list and the token's own blocklists sit outside this code and can both stop a
 transfer. That is in the threat model, not in a claim that withdrawals cannot be blocked at all.

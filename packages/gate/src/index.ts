@@ -17,9 +17,9 @@ export type { ZamaDecryptorOptions } from "./decrypt.ts";
 export { loadDeployment } from "./deployment.ts";
 export type { Deployment } from "./deployment.ts";
 export type { Reservation, Usage } from "./allowance.ts";
-export { GateRejection, GateStartupError, REJECTION_STATUS } from "./errors.ts";
-export { createGate } from "./gate.ts";
-export type { Gate, GateOptions, GateResult, GateSnapshotEntry, GateTerms, SessionSource } from "./gate.ts";
+export { GateRejection, GateStartupError, REJECTION_STATUS, oneLine } from "./errors.ts";
+export { MAX_CHAIN_AGE_SECONDS, createGate } from "./gate.ts";
+export type { ChainView, Gate, GateOptions, GateResult, GateSnapshotEntry, GateTerms, SessionSource } from "./gate.ts";
 export { listingOriginError, listingOriginProblem } from "./listing-origin.ts";
 export type { ListingOriginProblem } from "./listing-origin.ts";
 export { BOOT_GUARD_SECONDS, NONCE_TTL_SECONDS, NonceSet } from "./nonces.ts";
@@ -52,7 +52,6 @@ export {
   DEADLINE_MARGIN_SECONDS,
   DEFAULT_SETTLE_INTERVAL_MS,
   createSettlementLoop,
-  retryAfterMs,
   selectBatch,
   shouldSettleNow,
 } from "./settlement.ts";
@@ -63,6 +62,7 @@ export type { ForwardMode } from "./upstream.ts";
 export { VAULT_ABI } from "./vault-abi.ts";
 export { MAX_REQUEST_AGE_SECONDS, verifyRequest } from "./verify.ts";
 export type { IncomingRequest, VerifiedRequest, VerifyOptions } from "./verify.ts";
+export { retryAfterMs } from "./wait.ts";
 export {
   MAX_BODY_BYTES,
   PayloadTooLarge,

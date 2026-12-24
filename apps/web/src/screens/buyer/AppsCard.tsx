@@ -155,8 +155,9 @@ export function AppsCard({
                 (confirming === session.sessionId ? (
                   <div className="confirm">
                     <p className="small">
-                      The gate stops serving the app within a few seconds of this landing on chain. What is left comes
-                      back to your balance once the seller&apos;s settlement window has passed.
+                      The gate stops serving the app a few seconds after this lands on chain, or within about a minute
+                      if it loses sight of the chain. What is left comes back to your balance once the seller&apos;s
+                      settlement window has passed.
                     </p>
                     <div className="buttons">
                       <button

@@ -10,7 +10,8 @@ import type { GateConfig } from "./config.ts";
 import { createZamaDecryptor } from "./decrypt.ts";
 import { loadDeployment } from "./deployment.ts";
 import { createEncryptionThread } from "./encryption-thread.ts";
-import { createGate } from "./gate.ts";
+import { GateStartupError, oneLine } from "./errors.ts";
+import { MAX_CHAIN_AGE_SECONDS, createGate } from "./gate.ts";
 import { listingOriginError, listingOriginProblem } from "./listing-origin.ts";
 import { startPolling } from "./poll.ts";
 import { closeServer, createSellerHandler } from "./server.ts";
@@ -62,6 +63,7 @@ export async function startGate(
     vault: deployment.vault,
     apiId: config.apiId,
     decryptor,
+    onUnread: (sessionId, error) => report(`reading the amounts of session ${sessionId}`, error),
   });
 
   // The listing is the chain's to define as well, and disagreeing with it about the origin costs
@@ -77,7 +79,7 @@ export async function startGate(
     });
   const api = await readApi();
   const problem = listingOriginProblem(api.endpoint, config.publicOrigin);
-  if (problem !== undefined) throw new Error(listingOriginError(config.apiId, problem));
+  if (problem !== undefined) throw new GateStartupError(listingOriginError(config.apiId, problem));
 
   // `GRACE` comes off the contract rather than from configuration: the settlement window is the
   // chain's to define, and a seller that disagreed about it would either settle too late or give
@@ -132,6 +134,12 @@ export async function startGate(
   const stopPolling = startPolling(gate, {
     persist: true,
     onError: (error) => report("session refresh", error),
+    onTakingCalls: (taking) =>
+      void process.stderr.write(
+        taking
+          ? "The chain can be read again. Taking calls.\n"
+          : `No block from the last ${MAX_CHAIN_AGE_SECONDS} seconds could be read, so no calls are taken until one can. Check BNB_SMART_CHAIN_TESTNET_RPC_URL.\n`,
+      ),
   });
 
   const server = createServer(
@@ -236,13 +244,7 @@ function unknownChain(id: number, rpcUrl: string) {
   });
 }
 
-/**
- * Errors from the background loops.
- *
- * The message only. An error object from viem or the SDK can carry request bodies, which on the
- * settlement path means encrypted inputs and on the decryption path means a permit.
- */
+/** Errors from the background loops. */
 function report(what: string, error: unknown): void {
-  const message = error instanceof Error ? error.message : "unknown error";
-  process.stderr.write(`${what} failed: ${message}\n`);
+  process.stderr.write(`${what} failed: ${oneLine(error)}\n`);
 }

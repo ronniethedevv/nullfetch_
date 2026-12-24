@@ -355,6 +355,10 @@ const REFUSED: Readonly<Record<GateErrorCode, string>> = {
   bad_signature:
     "The seller did not accept the signature. It may be running at another address than the one it is listed at.",
   route_not_served: "This API does not sell that method and path. list_apis with its number shows what it does.",
+  session_not_ready:
+    "The seller has seen this approval but cannot read its budget yet. That takes a few seconds as a rule, and minutes when Zama's network is slow. Wait a minute and try again.",
+  chain_unavailable:
+    "The seller cannot read the chain just now, so it could not tell if this approval had been stopped, and it is taking no calls. Wait a minute and try again.",
 };
 
 /**

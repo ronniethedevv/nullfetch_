@@ -1,11 +1,12 @@
 import { loadGateConfig } from "./config.ts";
+import { oneLine } from "./errors.ts";
 import { startGate } from "./runner.ts";
 
 /**
  * Runs a gate in front of the API in `NF_UPSTREAM_URL` until the process is told to stop.
  *
- * A startup failure exits non-zero with its message and nothing else: the message is written by
- * the configuration loader and names settings, never values.
+ * A startup failure exits non-zero with its reason and nothing else: no stack, and no address or key of
+ * the RPC endpoint.
  */
 async function main(): Promise<void> {
   const gate = await startGate(loadGateConfig(process.env));
@@ -19,6 +20,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-  process.stderr.write(`${error instanceof Error ? error.message : "the gate failed to start"}\n`);
+  process.stderr.write(`The gate could not start: ${oneLine(error)}\n`);
   process.exit(1);
 });

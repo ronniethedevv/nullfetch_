@@ -13,11 +13,27 @@ import { createUpstream } from "./upstream.ts";
 import type { ForwardMode } from "./upstream.ts";
 import { verifyRequest } from "./verify.ts";
 import type { IncomingRequest } from "./verify.ts";
+import { stillPending } from "./wait.ts";
+
+/**
+ * Calls stop when the last block read is older than this.
+ *
+ * A gate learns of a revoke by reading the chain, and the contract cannot tell a call made before a revoke from
+ * one made after it. A gate that went on without the chain would serve a revoked app and charge the buyer for it,
+ * for as long as the outage lasted. The time is the block's own and not when it was asked for, because an
+ * endpoint that has fallen behind goes on answering.
+ */
+export const MAX_CHAIN_AGE_SECONDS = 60;
+
+/** How long a call waits for one more try at reading the chain before it is refused. */
+const CATCH_UP_MS = 5_000;
 
 /** Where sessions come from. The chain reader implements this; tests pass a fake. */
 export interface SessionSource {
   /** Every session of this gate's API that the source knows about. */
   snapshot(): Promise<SessionRecord[]>;
+  /** When the last block it has read was made, in Unix seconds. It has not seen a revoke later than that. */
+  lastBlockTime(): number;
 }
 
 export interface GateOptions {
@@ -84,6 +100,14 @@ export interface GateSnapshotEntry {
   unsettled: string;
 }
 
+/** How far behind the chain a gate is. */
+export interface ChainView {
+  /** The age of the last block it has read. */
+  secondsBehind: number;
+  /** False once that is too old to tell whether a session has been revoked. */
+  takingCalls: boolean;
+}
+
 export interface Gate {
   /** Verifies, reserves, forwards and meters one request. Throws `GateRejection` on refusal. */
   handle(request: IncomingRequest): Promise<GateResult>;
@@ -91,6 +115,7 @@ export interface Gate {
   refresh(): Promise<void>;
   /** Writes the restart state. */
   persist(): Promise<void>;
+  chain(): ChainView;
   session(sessionId: bigint): SessionRecord | undefined;
   /** Every session the gate serves, with what each has left. No handles, no keys. */
   snapshot(): GateSnapshotEntry[];
@@ -148,12 +173,35 @@ export async function createGate(options: GateOptions): Promise<Gate> {
     }
   }
 
+  function chain(): ChainView {
+    const secondsBehind = Math.max(0, now() - options.sessions.lastBlockTime());
+    return { secondsBehind, takingCalls: secondsBehind <= MAX_CHAIN_AGE_SECONDS };
+  }
+
+  let catchingUp: Promise<void> | undefined;
+
+  /**
+   * Refuses every call while the last block read is too old, after one more try at reading the chain.
+   *
+   * The try is for a process that was put to sleep, which some hosts do between requests. Its first call would
+   * otherwise be refused with nothing wrong. Calls that arrive together share it.
+   */
+  async function assertChainInView(): Promise<void> {
+    if (chain().takingCalls) return;
+    catchingUp ??= refresh().finally(() => {
+      catchingUp = undefined;
+    });
+    await stillPending(catchingUp, CATCH_UP_MS);
+    if (!chain().takingCalls) throw new GateRejection("chain_unavailable");
+  }
+
   await refresh();
 
   return {
     ledger,
     nonces,
     refresh,
+    chain,
     terms: {
       origin: options.publicOrigin,
       routes: sold.routes,
@@ -178,6 +226,9 @@ export async function createGate(options: GateOptions): Promise<Gate> {
       await saveState(options.statePath, buildState(options.apiId, ledger, nonces, now()));
     },
     async handle(request) {
+      // Before anything about the session. One opened since the last read is not known here, and to say so would
+      // send its buyer looking for a mistake of their own.
+      await assertChainInView();
       const nowSeconds = now();
       const verified = await verifyRequest(request, {
         chainId: options.chainId,
@@ -191,6 +242,10 @@ export async function createGate(options: GateOptions): Promise<Gate> {
       const { method, path } = verified.message;
       const units = sold.unitsFor(method, path);
       if (units === undefined) throw new GateRejection("route_not_served");
+      // The session is open, and what it can pay has not been decrypted yet. Nothing is served on a guess.
+      if (verified.session.setAside === undefined || verified.session.spent === undefined) {
+        throw new GateRejection("session_not_ready");
+      }
 
       // Reserved before the request is dispatched, so the gate never has more calls in flight for a
       // session than it can pay for. See AllowanceLedger for why checking after serving is wrong.

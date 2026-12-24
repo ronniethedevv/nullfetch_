@@ -70,7 +70,7 @@ const LIMITS = [
   },
   {
     title: "Stop an app instantly",
-    body: "The gate stops serving within one polling interval of the revoke landing on chain.",
+    body: "The gate stops a few seconds after the revoke lands, or within about a minute if it loses sight of the chain.",
   },
   {
     title: "Hide the ledger",

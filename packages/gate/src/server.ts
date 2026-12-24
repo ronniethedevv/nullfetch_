@@ -55,13 +55,19 @@ export function serveHealth(seller: SellerIdentity, request: IncomingMessage, re
     sendJson(response, 405, { error: "method_not_allowed" });
     return;
   }
+  const { secondsBehind, takingCalls } = seller.gate.chain();
   // Counts and ids only. The snapshot's amounts stay inside the process: they are what the seller
   // has decrypted, and a public endpoint that served them would publish the buyer's spending.
+  //
+  // Still a 200 while no calls are taken. A host restarts what fails its health check, or stops sending it
+  // anything, and neither helps here: a gate has to read the chain to start.
   sendJson(response, 200, {
     ok: true,
     apiId: seller.apiId.toString(10),
     chainId: seller.chainId,
     sessions: seller.gate.snapshot().length,
+    takingCalls,
+    secondsBehindChain: secondsBehind,
   });
 }
 

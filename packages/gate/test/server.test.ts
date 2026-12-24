@@ -73,9 +73,35 @@ describe("a gate in front of any API", () => {
 
     expect(await (await fetch(`${url}/nf/whoami`)).json()).toMatchObject({ source: "127.0.0.1" });
     const health = await (await fetch(`${url}/nf/healthz`)).json();
-    expect(health).toEqual({ ok: true, apiId: "3", chainId: CHAIN_ID, sessions: 1 });
+    expect(health).toEqual({
+      ok: true,
+      apiId: "3",
+      chainId: CHAIN_ID,
+      sessions: 1,
+      takingCalls: true,
+      secondsBehindChain: 0,
+    });
     expect((await fetch(`${url}/nf/whoami`, { method: "POST" })).status).toBe(405);
     expect(gate.ledger.usageOf(7n).unsettled).toBe(0n);
+  });
+
+  // A host that restarted it for this would only make it worse, because a gate reads the chain to start.
+  it("says it is taking no calls while the chain cannot be read, and is still healthy", async () => {
+    const source = fakeSource([makeSession()]);
+    source.lastBlock = Math.floor(Date.now() / 1000) - 300;
+    const { url, gate, client } = await seller({ sessions: source });
+
+    const refused = await client.fetch(`${url}/v1/users/42`);
+    expect([refused.status, await refused.json()]).toEqual([503, { error: "chain_unavailable" }]);
+    expect(gate.ledger.usageOf(7n).unsettled).toBe(0n);
+
+    const answer = await fetch(`${url}/nf/healthz`);
+    expect(answer.status).toBe(200);
+    const health = (await answer.json()) as { ok: boolean; takingCalls: boolean; secondsBehindChain: number };
+    expect(health).toMatchObject({ ok: true, takingCalls: false });
+    expect(health.secondsBehindChain).toBeGreaterThanOrEqual(300);
+    expect(health.secondsBehindChain).toBeLessThan(310);
+    expect((await fetch(`${url}/nf/info`)).status).toBe(200);
   });
 
   it("tells anyone what is on sale and what it costs, before they open a session", async () => {

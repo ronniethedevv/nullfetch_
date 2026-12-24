@@ -19,4 +19,8 @@ export const GATE_ERROR_HELP: Readonly<Record<GateErrorCode, string>> = {
   replay: "That request was already sent. Each signed request can be used once, and the seller remembers the nonce.",
   bad_signature: "The signature did not match. Check the session string and the origin.",
   route_not_served: "This seller does not sell that method and path. Nothing was charged.",
+  session_not_ready:
+    "The seller knows this session but cannot read its budget yet. Zama's network has to decrypt it, which takes seconds as a rule and minutes when that network is slow. Nothing was charged. Try again in a minute.",
+  chain_unavailable:
+    "The seller cannot read the chain right now, so it could not tell if a session had been revoked, and it is taking no calls. Nothing was charged. Try again in a minute.",
 };

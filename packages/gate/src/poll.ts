@@ -1,6 +1,6 @@
 import type { Gate } from "./gate.ts";
 
-/** Seconds between event polls. Revocation takes effect within one of these. */
+/** Between event polls. A revoke takes effect within one of these, as long as the chain can be read. */
 export const DEFAULT_POLL_INTERVAL_MS = 3_000;
 
 export interface PollOptions {
@@ -9,6 +9,8 @@ export interface PollOptions {
   onError?: (error: unknown) => void;
   /** Also write the restart state after each poll. */
   persist?: boolean;
+  /** Called when the gate stops taking calls because it cannot see the chain, and when it takes them again. */
+  onTakingCalls?: (taking: boolean) => void;
 }
 
 /**
@@ -16,11 +18,13 @@ export interface PollOptions {
  *
  * Polls never overlap: the next one is scheduled after the last finishes, so a slow RPC endpoint
  * cannot pile up requests behind itself. A failed poll is logged and the loop continues, because
- * the alternative is a gate that stops noticing revocations after one timeout.
+ * the alternative is a gate that stops noticing revocations after one timeout. The gate itself stops
+ * taking calls when they have failed for too long.
  */
 export function startPolling(gate: Gate, options: PollOptions = {}): () => void {
   const intervalMs = options.intervalMs ?? DEFAULT_POLL_INTERVAL_MS;
   let stopped = false;
+  let wasTaking = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const tick = async (): Promise<void> => {
@@ -29,6 +33,10 @@ export function startPolling(gate: Gate, options: PollOptions = {}): () => void 
     } catch (error) {
       options.onError?.(error);
     }
+    // An endpoint that is stuck on an old block answers every poll, so nothing above says so.
+    const { takingCalls } = gate.chain();
+    if (takingCalls !== wasTaking) options.onTakingCalls?.(takingCalls);
+    wasTaking = takingCalls;
     // Its own try, because the two fail for different reasons and only one of them is the chain's.
     // Sharing one meant an RPC outage stopped the state file being written for the whole outage,
     // so a restart during one lost every call served since the last good poll.

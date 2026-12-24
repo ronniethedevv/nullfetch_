@@ -1,8 +1,10 @@
 import type { Address, Hex, PublicClient } from "viem";
 import { GateStartupError } from "./errors.ts";
 import type { SessionSource } from "./gate.ts";
+import { blockReason } from "./sessions.ts";
 import type { SessionRecord } from "./sessions.ts";
 import { VAULT_ABI } from "./vault-abi.ts";
+import { retryAfterMs, stillPending } from "./wait.ts";
 
 /** An uninitialized `euint64` handle. The value behind it is zero and no relayer call is needed. */
 const ZERO_HANDLE = `0x${"0".repeat(64)}` as Hex;
@@ -25,17 +27,37 @@ export interface ChainSessionSourceOptions {
   decryptor: Decryptor;
   /** Blocks per `getLogs` window. Public RPC endpoints cap the range they will scan. */
   logWindow?: bigint;
+  /** Milliseconds between reads of the chain while the relayer has not answered. */
+  readAgainMs?: number;
+  /** Called when a session's amounts could not be decrypted, once until they can be. They are asked for again. */
+  onUnread?: (sessionId: bigint, error: unknown) => void;
 }
 
-/** What the chain says about a session, before any decryption. */
-interface RawSession {
+/** A session on the chain, and how reading its two amounts is going. */
+interface KnownSession {
   record: SessionRecord;
   /** `spent` has to be read again: the session is new, or a settlement has landed since. */
   spentDirty: boolean;
+  /** How many settlements have named it, to tell when one lands while its `spent` is being decrypted. */
+  settlements: number;
+  reading: boolean;
+  /** How many times in a row reading them has failed. */
+  failures: number;
+  /** Not before this, in milliseconds. */
+  tryAgainAt: number;
 }
 
 /** Sessions read from the contract at once. */
 const SESSIONS_AT_ONCE = 25n;
+
+/** Sessions whose amounts are asked for at once, each in a request of its own. */
+const AMOUNTS_AT_ONCE = 5;
+
+/** How many times the chain is read again while the relayer has not answered, before going on without it. */
+const READS_WHILE_WAITING = 3;
+
+/** The longest pause before a session's amounts are asked for again. */
+const LONGEST_PAUSE_MS = 60_000;
 
 /**
  * How many blocks before the first head to read events from. A public endpoint is many nodes, and the one that
@@ -62,29 +84,51 @@ const EVENTS = {
 export async function createChainSessionSource(options: ChainSessionSourceOptions): Promise<SessionSource> {
   const { client, vault, apiId, decryptor } = options;
   const logWindow = options.logWindow ?? 2_000n;
+  const readAgainMs = options.readAgainMs ?? 3_000;
   if (logWindow <= 0n) throw new GateStartupError("logWindow must be positive.");
+  // It is also what the pause after a failure is measured in, and with no pause one that fails is asked about for ever.
+  if (!(readAgainMs > 0)) throw new GateStartupError("readAgainMs must be positive.");
 
-  const known = new Map<string, RawSession>();
+  const known = new Map<string, KnownSession>();
   const timestamps = new Map<string, bigint>();
   /** The next block to read events from. Unset until the sessions have been read once. */
   let cursor: bigint | undefined;
+  /** When the last block whose events have been read was made. */
+  let lastBlockTime = 0n;
   /** The highest session id read so far. */
   let lastSession = 0n;
+  /** How many requests to the relayer are out. */
+  let asking = 0;
 
   return {
+    lastBlockTime: () => Number(lastBlockTime),
     async snapshot(): Promise<SessionRecord[]> {
-      // The head first: anything that happens after it is in a block the next poll reads.
-      const head = await client.getBlockNumber();
-      await findNewSessions();
-      cursor ??= head > START_OVERLAP ? head - START_OVERLAP : 0n;
-      if (head >= cursor) {
-        await readLogs(cursor, head);
-        cursor = head + 1n;
+      await readChain();
+      const amounts = readAmounts();
+      // Worth a short wait, because the relayer usually answers in a few seconds and a session cannot be used until
+      // it has. It can also take a minute to give up, and neither a revoke nor another session must wait for that:
+      // the chain is read again meanwhile, and an answer that comes later goes into the record it is for.
+      for (let reads = 0; reads < READS_WHILE_WAITING && (await stillPending(amounts, readAgainMs)); reads += 1) {
+        // A read that fails here is left to the next one.
+        await readChain().catch(() => {});
+        void readAmounts();
       }
-      await fillInPlaintext();
       return [...known.values()].map((entry) => entry.record);
     },
   };
+
+  async function readChain(): Promise<void> {
+    // The head first: anything that happens after it is in a block the next read covers.
+    const head = await client.getBlock();
+    await findNewSessions();
+    cursor ??= head.number > START_OVERLAP ? head.number - START_OVERLAP : 0n;
+    if (head.number >= cursor) await readLogs(cursor, head.number);
+    // Checked again, because the settlement loop reads the chain too. Of two reads under way at once, the one
+    // that began first can be the last to finish.
+    if (head.number < cursor) return;
+    cursor = head.number + 1n;
+    lastBlockTime = head.timestamp;
+  }
 
   async function findNewSessions(): Promise<void> {
     const count = await client.readContract({ address: vault, abi: VAULT_ABI, functionName: "sessionCount" });
@@ -93,15 +137,20 @@ export async function createChainSessionSource(options: ChainSessionSourceOption
       const ids = Array.from({ length: Number(last - lastSession) }, (_, index) => lastSession + 1n + BigInt(index));
       const found = await Promise.all(ids.map(async (sessionId) => ({ sessionId, ...(await readSession(sessionId)) })));
       for (const session of found) {
-        // The count is for the whole vault, so most of these may belong to other sellers.
-        if (session.apiId !== apiId) continue;
+        // The count is for the whole vault, so most of these may belong to other sellers. One that is here
+        // already came from another read under way at the same time.
+        if (session.apiId !== apiId || known.has(session.sessionId.toString(10))) continue;
         const { sessionId, buyer, sessionKey, pricePerCall, expiresAt, revokedAt, closed } = session;
         known.set(sessionId.toString(10), {
           spentDirty: true,
+          settlements: 0,
+          reading: false,
+          failures: 0,
+          tryAgainAt: 0,
           record: { sessionId, buyer, apiId, sessionKey, pricePerCall, expiresAt, revokedAt, closed },
         });
       }
-      lastSession = last;
+      if (last > lastSession) lastSession = last;
     }
   }
 
@@ -142,7 +191,9 @@ export async function createChainSessionSource(options: ChainSessionSourceOption
     for (const log of settled) {
       for (const sessionId of log.args.sessionIds ?? []) {
         const entry = known.get(sessionId.toString(10));
-        if (entry !== undefined) entry.spentDirty = true;
+        if (entry === undefined) continue;
+        entry.spentDirty = true;
+        entry.settlements += 1;
       }
     }
   }
@@ -158,63 +209,106 @@ export async function createChainSessionSource(options: ChainSessionSourceOption
   }
 
   /**
-   * Reads the handles and decrypts them.
+   * Asks for the amounts that are missing, and resolves once everything it asked for has been answered or has failed.
    *
-   * `setAside` is fixed for the life of a session, so it is decrypted once. `spent` is decrypted
-   * when the session first appears and after every settlement that named it.
+   * One request for each session. A request for several fails as a whole when one of them is not ready, and one that
+   * has just been opened may not be: Zama's network has still to compute what is in it, which can take minutes.
    */
-  async function fillInPlaintext(): Promise<void> {
-    const needed = [...known.values()].filter((entry) => entry.record.setAside === undefined || entry.spentDirty);
-    if (needed.length === 0) return;
-
-    const handles = new Map<string, { setAside: Hex; spent: Hex }>();
-    for (const entry of needed) {
-      const session = await readSession(entry.record.sessionId);
-      // The view is the authority on these, and a log the gate missed would otherwise leave them
-      // wrong until the next restart.
-      entry.record.closed = session.closed;
-      entry.record.revokedAt = session.revokedAt;
-      entry.record.expiresAt = session.expiresAt;
-      entry.record.pricePerCall = session.pricePerCall;
-      handles.set(entry.record.sessionId.toString(10), {
-        setAside: session.setAside,
-        spent: session.spent,
-      });
+  async function readAmounts(): Promise<void> {
+    const started: Promise<void>[] = [];
+    while (asking < AMOUNTS_AT_ONCE) {
+      const entry = nextToRead();
+      if (entry === undefined) break;
+      started.push(readOneAfterAnother(entry));
     }
+    await Promise.all(started);
+  }
 
-    // Only the fields that still need a value. `setAside` is fixed for the life of a session, so
-    // asking for it again after every settlement would spend a rate-limited relayer round trip on
-    // a number that cannot have moved.
-    const toDecrypt = new Set<Hex>();
-    for (const entry of needed) {
-      const pair = handles.get(entry.record.sessionId.toString(10));
-      /* v8 ignore next -- every needed entry got a handle pair above. */
-      if (pair === undefined) continue;
-      if (entry.record.setAside === undefined && pair.setAside !== ZERO_HANDLE) toDecrypt.add(pair.setAside);
-      if (entry.spentDirty && pair.spent !== ZERO_HANDLE) toDecrypt.add(pair.spent);
+  async function readOneAfterAnother(first: KnownSession): Promise<void> {
+    asking += 1;
+    try {
+      for (let entry: KnownSession | undefined = first; entry !== undefined; entry = nextToRead()) await readOne(entry);
+    } finally {
+      asking -= 1;
     }
+  }
 
-    const values = toDecrypt.size === 0 ? new Map<Hex, bigint>() : await decryptor.decrypt([...toDecrypt]);
+  /**
+   * Which session to ask about next: one that has not failed before one that has, and then one that cannot be used
+   * until its amounts are in before one whose spending is only being brought up to date.
+   */
+  function nextToRead(): KnownSession | undefined {
+    const now = Date.now();
+    return [...known.values()]
+      .filter((entry) => !entry.reading && entry.tryAgainAt <= now && isMissingAmounts(entry))
+      .sort((a, b) => a.failures - b.failures || Number(isUsable(a)) - Number(isUsable(b)))[0];
+  }
 
-    for (const entry of needed) {
-      const pair = handles.get(entry.record.sessionId.toString(10));
-      /* v8 ignore next -- every needed entry got a handle pair above. */
-      if (pair === undefined) continue;
+  /** A session that has ended needs none: it takes no more calls, and settling one goes by what the gate metered. */
+  function isMissingAmounts(entry: KnownSession): boolean {
+    return (entry.spentDirty || !isUsable(entry)) && blockReason(entry.record, lastBlockTime) === null;
+  }
 
-      // A handle that would not decrypt stays undefined. The gate then treats the session as
-      // having nothing available, which refuses calls rather than serving them unpaid.
-      if (entry.record.setAside === undefined) {
-        const setAside = pair.setAside === ZERO_HANDLE ? 0n : values.get(pair.setAside);
-        if (setAside !== undefined) entry.record.setAside = setAside;
+  function isUsable({ record }: KnownSession): boolean {
+    return record.setAside !== undefined && record.spent !== undefined;
+  }
+
+  async function readOne(entry: KnownSession): Promise<void> {
+    entry.reading = true;
+    try {
+      await decryptInto(entry);
+      entry.failures = 0;
+    } catch (error) {
+      entry.failures += 1;
+      const pause = Math.min(readAgainMs * 2 ** entry.failures, LONGEST_PAUSE_MS);
+      entry.tryAgainAt = Date.now() + (retryAfterMs(error) ?? pause);
+      if (entry.failures === 1) options.onUnread?.(entry.record.sessionId, error);
+    } finally {
+      entry.reading = false;
+    }
+  }
+
+  /**
+   * Reads a session's handles and decrypts those that are needed.
+   *
+   * `setAside` is fixed for the life of a session, so it is decrypted once: asking for it again after every
+   * settlement would spend the relayer's time on a number that cannot have moved. `spent` is decrypted when the
+   * session first appears and after every settlement that named it.
+   */
+  async function decryptInto(entry: KnownSession): Promise<void> {
+    const { record, settlements } = entry;
+    const session = await readSession(record.sessionId);
+    // The view is the authority on these, and a log the gate missed would otherwise leave them
+    // wrong until the next restart. The first two are never undone on chain, so they are not undone
+    // here either: a public endpoint is many nodes, and this one may be behind the one that told of them.
+    record.closed ||= session.closed;
+    if (record.revokedAt === 0n) record.revokedAt = session.revokedAt;
+    record.expiresAt = session.expiresAt;
+    record.pricePerCall = session.pricePerCall;
+
+    const needed: Hex[] = [];
+    if (record.setAside === undefined) needed.push(session.setAside);
+    if (entry.spentDirty) needed.push(session.spent);
+    const encrypted = needed.filter((handle) => handle !== ZERO_HANDLE);
+    const values = encrypted.length === 0 ? new Map<Hex, bigint>() : await decryptor.decrypt(encrypted);
+    const valueOf = (handle: Hex): bigint | undefined => (handle === ZERO_HANDLE ? 0n : values.get(handle));
+
+    // An amount that would not decrypt stays undefined, never zero. Zero would read as "nothing spent", and let the
+    // gate serve calls that the chain will not charge for.
+    if (record.setAside === undefined) {
+      const setAside = valueOf(session.setAside);
+      if (setAside !== undefined) record.setAside = setAside;
+    }
+    if (entry.spentDirty) {
+      const spent = valueOf(session.spent);
+      if (spent !== undefined) {
+        // What a session has spent only goes up, so the larger of two answers is the later one.
+        if (record.spent === undefined || spent > record.spent) record.spent = spent;
+        if (entry.settlements === settlements) entry.spentDirty = false;
       }
-      if (entry.spentDirty) {
-        const spent = pair.spent === ZERO_HANDLE ? 0n : values.get(pair.spent);
-        if (spent !== undefined) {
-          entry.record.spent = spent;
-          entry.spentDirty = false;
-        }
-      }
     }
+    // A failure like any other, so that it is asked for again after a pause and not at once, over and over.
+    if (needed.some((handle) => valueOf(handle) === undefined)) throw new Error("The relayer left an amount out.");
   }
 }
 

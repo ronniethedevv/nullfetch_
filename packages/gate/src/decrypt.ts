@@ -39,8 +39,7 @@ export interface ZamaDecryptorOptions {
  *
  * The settler can read `setAside` and `spent` for its own API's sessions, which is what the
  * "who can decrypt" table grants it. It has no rights over a buyer's balance or another seller's
- * revenue, so a handle outside that set simply fails to decrypt and the gate treats the session as
- * having nothing available.
+ * revenue, so a handle outside that set simply fails to decrypt and the gate serves nothing on it.
  */
 export function createZamaDecryptor(options: ZamaDecryptorOptions): Decryptor {
   assertSecret(options.transportKeyPairDerivationSecret);

@@ -68,7 +68,7 @@ async function setUp(api: Handler, options: Partial<GateOptions> = {}, setAside 
     ...LISTING,
     publicOrigin: seller.url,
     upstreamUrl: behind.url,
-    sessions: { snapshot: async () => [session] },
+    sessions: { snapshot: async () => [session], lastBlockTime: () => Date.now() / 1000 },
     statePath: join(await mkdtemp(join(tmpdir(), "nf-helper-")), "state.json"),
     ...options,
   });

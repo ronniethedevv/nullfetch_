@@ -1,5 +1,6 @@
 import { Worker } from "node:worker_threads";
 import type { Address, Hex } from "viem";
+import { retryAfterMs } from "./wait.ts";
 
 /** Totals to encrypt, for one contract and one sender. The proof is good for no other pair. */
 export interface EncryptionRequest {
@@ -21,8 +22,23 @@ export interface EncryptionTask extends EncryptionRequest {
   relayerTimeoutMs: number;
 }
 
-/** What it sends back. An error loses its class on the way, so the part the retry logic reads is carried. */
-export type EncryptionResult = { input: EncryptedInput } | { message: string; retryAfterSeconds?: number };
+/** What it sends back. */
+export type EncryptionResult = { input: EncryptedInput } | EncryptionFailure;
+
+export interface EncryptionFailure {
+  message: string;
+  /** In seconds, as on the SDK's own errors. */
+  retryAfter?: number;
+}
+
+/** An error as the thread sends it: it would lose its class on the way, so the part the retry logic reads is carried. */
+export function encryptionFailure(error: unknown): EncryptionFailure {
+  const pause = retryAfterMs(error);
+  return {
+    message: error instanceof Error ? error.message : "The batch could not be encrypted.",
+    ...(pause === null ? {} : { retryAfter: pause / 1_000 }),
+  };
+}
 
 /** A small shared machine is held to a fraction of a processor, and half a minute's work can take it many. */
 const THREAD_TIMEOUT_MS = 600_000;
@@ -73,8 +89,8 @@ export function createEncryptionThread(options: {
           resolve(result.input);
           return;
         }
-        const { message, retryAfterSeconds } = result;
-        fail(Object.assign(new Error(message), retryAfterSeconds === undefined ? {} : { retryAfterSeconds }));
+        const { message, ...hint } = result;
+        fail(Object.assign(new Error(message), hint));
       });
       worker.once("error", (error) => fail(error instanceof Error ? error : new Error(String(error))));
       // After a message this finds the promise settled already and changes nothing.

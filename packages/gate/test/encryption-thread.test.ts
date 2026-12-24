@@ -1,6 +1,7 @@
+import { RelayerRequestFailedError } from "@zama-fhe/sdk";
 import { describe, expect, it } from "vitest";
-import { createEncryptionThread } from "../src/encryption-thread.ts";
-import { retryAfterMs } from "../src/settlement.ts";
+import { createEncryptionThread, encryptionFailure } from "../src/encryption-thread.ts";
+import { retryAfterMs } from "../src/wait.ts";
 
 const REQUEST = {
   values: [7n],
@@ -58,7 +59,9 @@ describe("the thread that encrypts a batch", () => {
   });
 
   it("passes on why it failed, and how long the relayer asked to be left alone", async () => {
-    const encrypt = threadRunning(`parentPort.postMessage({ message: "Too many requests", retryAfterSeconds: 30 });`);
+    // As the thread would send it, from the error the SDK throws.
+    const sent = encryptionFailure(new RelayerRequestFailedError("Too many requests", 429, { retryAfter: 30 }));
+    const encrypt = threadRunning(`parentPort.postMessage(${JSON.stringify(sent)});`);
 
     const error: unknown = await encrypt(REQUEST).catch((reason: unknown) => reason);
 

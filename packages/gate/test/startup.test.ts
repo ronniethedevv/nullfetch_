@@ -126,10 +126,15 @@ describe("the chain settler", () => {
 });
 
 describe("the poll loop", () => {
-  function fakeGate(refresh: () => Promise<void>, persist: () => Promise<void> = async () => {}): Gate {
+  function fakeGate(
+    refresh: () => Promise<void>,
+    persist: () => Promise<void> = async () => {},
+    chain: Gate["chain"] = () => ({ secondsBehind: 0, takingCalls: true }),
+  ): Gate {
     return {
       refresh,
       persist,
+      chain,
       handle: async () => {
         throw new Error("not used");
       },
@@ -173,6 +178,33 @@ describe("the poll loop", () => {
     const stop = startPolling(gate, { intervalMs: 1, persist: true, onError: () => {} });
     await vi.waitFor(() => expect(persists).toBeGreaterThanOrEqual(2), { timeout: 1_000 });
     stop();
+  });
+
+  // A stuck endpoint answers every poll, so without this a seller whose gate refuses everything reads nothing.
+  it("says once that calls have stopped, and once that they are taken again", async () => {
+    let takingCalls = true;
+    let polls = 0;
+    const said: boolean[] = [];
+    const gate = fakeGate(
+      async () => void (polls += 1),
+      undefined,
+      () => ({ secondsBehind: takingCalls ? 1 : 61, takingCalls }),
+    );
+    const pollsPass = async (): Promise<void> => {
+      const from = polls;
+      await vi.waitFor(() => expect(polls).toBeGreaterThanOrEqual(from + 3), { timeout: 1_000 });
+    };
+
+    const stop = startPolling(gate, { intervalMs: 1, onTakingCalls: (taking) => said.push(taking) });
+    await pollsPass();
+    expect(said).toEqual([]);
+    takingCalls = false;
+    await pollsPass();
+    takingCalls = true;
+    await pollsPass();
+    stop();
+
+    expect(said).toEqual([false, true]);
   });
 
   it("stops when told to", async () => {
