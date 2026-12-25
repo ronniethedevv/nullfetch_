@@ -1,6 +1,6 @@
 # NullFetch
 
-> Prepaid access to APIs on BNB Chain with encrypted amounts. A person deposits once, approves an agent or an app for one API with a limit and an end date, and it signs each request instead of holding an API key. It runs on BSC Testnet, so the money is test money.
+> Pay per API call on BNB Chain. No account, no API key, no public record of how much you use. A person deposits once, approves an agent or an app for one API with a limit and an end date, and it signs each request instead of holding an API key. It runs on BSC Testnet, so the money is test money.
 
 An agent cannot approve itself. A person has to open the web app and approve it with a wallet.
 

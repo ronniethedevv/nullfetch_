@@ -1,11 +1,14 @@
 # NullFetch
 
-Confidential prepaid access for APIs and agents on BNB Chain.
+**Pay per API call. No account, no API key, no public record of how much you use.**
+
+NullFetch is confidential prepaid access for APIs and agents on BNB Chain.
 
 A buyer funds an account once, approves an app for a spending limit, with a second limit for each day if
 they like, and the app calls a paid API with a signed session instead of an API key. The seller meters usage
 and settles on chain in batches. The balance, the limits, the spending so far and the seller's revenue are all
-encrypted. The price per call is public. The chain enforces that an app cannot spend past its limits without
+encrypted. The price per call is public. Calls are not transactions, so anyone watching can see that a
+session was settled, and not how many calls it made. The chain enforces that an app cannot spend past its limits without
 those limits being published on chain.
 
 ![The buyer page. The balance, and what each app has set aside, spent and left, are shown as dots. Beside them an agent asks for a budget with the code 2PBP-N0HN-A67V, and the provider nullfetch-seller.fly.dev is marked as confirmed by its own site.](docs/images/buyer.png)
@@ -246,6 +249,11 @@ The seller's side is no better. Prepaid credit means the seller holds customer m
 customer trusts them to count honestly. Postpaid means the seller carries the default risk. Either
 way both sides can see exactly what the other is doing: the seller learns every customer's budget
 and usage, and the customer has no way to check the meter.
+
+Paying on chain removes the key and the account, and in the open it adds a new problem. The amounts are
+there for anyone to read. Hiding the amounts is not enough by itself: if every call is a payment, the
+payments can be counted, the price is known, and together they give the bill away. So here the calls
+stay off the chain, and what they add up to is settled encrypted.
 
 ## How it works
 
