@@ -4,10 +4,10 @@ import type { Address } from "viem";
 import { EncryptedAmount } from "../../components/Value.tsx";
 import { TxState } from "../../components/Tx.tsx";
 import type { Amount } from "../../lib/amounts.ts";
-import { formatTimestamp, shortAddress, timeUntil } from "../../lib/format.ts";
+import { formatAmount, formatTimestamp, shortAddress, timeUntil } from "../../lib/format.ts";
 import { TOKEN_DECIMALS } from "../../lib/token.ts";
 import { CHAIN } from "../../config/rpc.ts";
-import { VAULT_ABI, sessionStatus, spentPercent, statusLabel } from "../../lib/vault.ts";
+import { VAULT_ABI, dailyAllowance, sessionStatus, spentPercent, statusLabel } from "../../lib/vault.ts";
 import type { SessionStatus } from "../../lib/vault.ts";
 import { readLabels } from "../../lib/labels.ts";
 import type { ApiWithId, SessionWithId } from "../../hooks/useVaultReads.ts";
@@ -94,6 +94,8 @@ export function AppsCard({
           const setAside = reveal.unlocked ? reveal.read(session.setAside) : "hidden";
           const spent = reveal.unlocked ? reveal.read(session.spent) : "hidden";
           const percent = spentPercent(setAside, spent);
+          const daily =
+            reveal.unlocked && status?.kind === "live" ? dailyAllowance(session, reveal.read, Number(now)) : undefined;
 
           return (
             <li key={session.sessionId.toString(10)} className="app-row">
@@ -137,6 +139,13 @@ export function AppsCard({
               <div className="meter" aria-hidden="true">
                 {percent === undefined ? null : <i style={{ width: `${percent}%` }} />}
               </div>
+
+              {daily === undefined ? null : (
+                <p className="small">
+                  At most {formatAmount(daily.limit, TOKEN_DECIMALS)} cUSDC a day, with{" "}
+                  {formatAmount(daily.left, TOKEN_DECIMALS)} left until midnight UTC.
+                </p>
+              )}
 
               {/* The pill says the rest. This one is waiting on someone, so it says who and until when. */}
               {status?.kind !== "settling" ? null : (

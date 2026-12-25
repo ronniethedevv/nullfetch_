@@ -63,7 +63,7 @@ contract NullFetchVaultSettleTest is TestFhevm {
     function _open(uint256 api, address key, uint64 cap) internal returns (uint256 id) {
         (externalEuint64 encrypted, bytes memory proof) = encryptUint64(cap, address(vault), buyer);
         vm.prank(buyer);
-        id = vault.openSession(api, key, encrypted, proof, expiresAt);
+        id = vault.openSession(api, key, encrypted, encrypted, proof, expiresAt);
     }
 
     function _one(uint256 id) internal pure returns (uint256[] memory ids) {
@@ -507,11 +507,22 @@ contract NullFetchVaultBatchSizeTest is TestFhevm {
         for (uint256 i = 0; i < vault.MAX_BATCH(); i++) {
             (externalEuint64 cap, bytes memory proof) = encryptUint64(1_000_000, address(vault), buyer);
             vm.prank(buyer);
-            ids.push(vault.openSession(apiId, address(uint160(0xA11CE + i)), cap, proof, expiresAt));
+            ids.push(vault.openSession(apiId, address(uint160(0xA11CE + i)), cap, cap, proof, expiresAt));
         }
     }
 
     function test_aFullBatchFitsTheHcuBudget() public {
+        _measureAFullBatch();
+    }
+
+    /// The dearest batch there is: every session in it settles for the first time that day, so every
+    /// one of them has its ceiling worked out again.
+    function test_aFullBatchOnANewDayFitsTheHcuBudget() public {
+        vm.warp(block.timestamp + 1 days);
+        _measureAFullBatch();
+    }
+
+    function _measureAFullBatch() internal {
         uint256 size = vault.MAX_BATCH();
         TypedValue[] memory values = new TypedValue[](size);
         for (uint256 i = 0; i < size; i++) {

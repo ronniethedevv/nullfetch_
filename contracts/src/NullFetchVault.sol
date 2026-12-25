@@ -46,8 +46,15 @@ contract NullFetchVault is ZamaBscConfig, ReentrancyGuardTransient, IERC7984Rece
     }
 
     /// @notice One app's approval against one API.
-    /// @param setAside min(cap, the buyer's balance at open). Moved out of the balance at open.
-    /// @param spent    Cumulative, and only ever rises. Always <= setAside (I2).
+    /// @param day        The UTC day `dayCeiling` belongs to, as days since 1970. Public, and says no
+    ///                   more than the `Settled` events already do.
+    /// @param setAside   min(cap, the buyer's balance at open). Moved out of the balance at open.
+    /// @param spent      Cumulative, and only ever rises. Always <= dayCeiling <= setAside (I2).
+    /// @param dailyLimit The most that may be charged in one UTC day. min(what the buyer asked for,
+    ///                   setAside), so a buyer who wants no limit asks for the whole cap, and nobody
+    ///                   watching can tell the two apart.
+    /// @param dayCeiling What `spent` may reach by the end of `day`. Worked out again by the first
+    ///                   settlement of each new day.
     struct Session {
         address buyer;
         uint256 apiId;
@@ -56,8 +63,11 @@ contract NullFetchVault is ZamaBscConfig, ReentrancyGuardTransient, IERC7984Rece
         uint64 expiresAt;
         uint64 revokedAt;
         bool closed;
+        uint32 day;
         euint64 setAside;
         euint64 spent;
+        euint64 dailyLimit;
+        euint64 dayCeiling;
     }
 
     // ---------------------------------------------------------------------
@@ -145,6 +155,7 @@ contract NullFetchVault is ZamaBscConfig, ReentrancyGuardTransient, IERC7984Rece
     event Settled(uint256 indexed apiId, uint256 indexed batchId, uint256[] sessionIds);
     event SessionRevoked(uint256 indexed sessionId);
     event SessionClosed(uint256 indexed sessionId);
+    event Refunded(uint256 indexed sessionId, address indexed buyer);
     event Withdrawn(address indexed account);
     event SessionOpened(
         uint256 indexed sessionId,
@@ -182,6 +193,7 @@ contract NullFetchVault is ZamaBscConfig, ReentrancyGuardTransient, IERC7984Rece
     error AlreadyRevoked(uint256 sessionId);
     error StillSettleable(uint256 sessionId, uint64 until);
     error NothingToWithdraw(address account);
+    error NothingToRefund(address owner);
 
     /// @notice An encrypted input arrived with no proof. See `_reserve` for why that is refused.
     error MissingInputProof();
@@ -248,7 +260,7 @@ contract NullFetchVault is ZamaBscConfig, ReentrancyGuardTransient, IERC7984Rece
         emit ApiUpdated(apiId, settler, pricePerCall, active);
     }
 
-    /// @notice Re-grant one session's set-aside and spending to its API's current settler.
+    /// @notice Re-grant one session's encrypted numbers to its API's current settler.
     /// @dev    Bound to the owner of *that session's own* API. Registration is permissionless, so
     ///         "the caller owns some API" is not a check: without this binding anyone could re-grant
     ///         another seller's session to their own settler and decrypt a different buyer's set-aside,
@@ -266,6 +278,8 @@ contract NullFetchVault is ZamaBscConfig, ReentrancyGuardTransient, IERC7984Rece
         // handle was never written.
         session.setAside = FHE.allow(session.setAside, api.settler);
         session.spent = FHE.allow(session.spent, api.settler);
+        session.dailyLimit = FHE.allow(session.dailyLimit, api.settler);
+        session.dayCeiling = FHE.allow(session.dayCeiling, api.settler);
     }
 
     // ---------------------------------------------------------------------
@@ -340,7 +354,10 @@ contract NullFetchVault is ZamaBscConfig, ReentrancyGuardTransient, IERC7984Rece
     /// @param  sessionKey   The address that will sign this session's requests. One non-closed
     ///                      session per (buyer, API, key) (I11).
     /// @param  encryptedCap The budget ceiling, encrypted for this contract and this caller.
-    /// @param  inputProof   The input proof for `encryptedCap`.
+    /// @param  encryptedDailyLimit The most that may be charged in one UTC day, encrypted under the
+    ///                      same proof. For no daily limit, encrypt the cap a second time; passing
+    ///                      the same handle twice works too, but tells everyone there is no limit.
+    /// @param  inputProof   The one input proof for both.
     /// @param  expiresAt    Unix seconds. Between MIN_DURATION and MAX_DURATION from now.
     /// @return sessionId    The new session's id. Ids start at 1, so 0 can mean "none".
     ///
@@ -349,13 +366,17 @@ contract NullFetchVault is ZamaBscConfig, ReentrancyGuardTransient, IERC7984Rece
     ///         buyer's balance falls by exactly the set-aside, so the money is committed at open and
     ///         the sum over open sessions is bounded by what was deposited (I1, I3).
     ///
+    ///         The daily limit bounds what an app can use and what a seller can take in one day,
+    ///         whatever either of them claims. The whole set-aside is still committed at open.
+    ///
     ///         Every guard below reads public state only. The cap is encrypted, so the contract
     ///         cannot and does not refuse a cap for its value: a zero cap opens a session that can
-    ///         never be charged, which is the buyer's own business.
+    ///         never be charged, which is the buyer's own business. So does a zero daily limit.
     function openSession(
         uint256 apiId,
         address sessionKey,
         externalEuint64 encryptedCap,
+        externalEuint64 encryptedDailyLimit,
         bytes calldata inputProof,
         uint64 expiresAt
     ) external nonReentrant returns (uint256 sessionId) {
@@ -375,8 +396,6 @@ contract NullFetchVault is ZamaBscConfig, ReentrancyGuardTransient, IERC7984Rece
         bytes32 buyerApi = _buyerApi(msg.sender, apiId);
         if (_liveSessionCount[buyerApi] >= MAX_LIVE_SESSIONS) revert TooManySessions(msg.sender, apiId);
 
-        (euint64 setAside, euint64 spent) = _reserve(msg.sender, api.settler, encryptedCap, inputProof);
-
         sessionId = ++sessionCount;
         // Written field by field rather than as a struct literal, which does not fit on the stack.
         // The id comes from a counter that only rises, so `revokedAt` and `closed` start clear.
@@ -387,8 +406,8 @@ contract NullFetchVault is ZamaBscConfig, ReentrancyGuardTransient, IERC7984Rece
         // Snapshot, so a later price change cannot alter a session already open.
         session.pricePerCall = api.pricePerCall;
         session.expiresAt = expiresAt;
-        session.setAside = setAside;
-        session.spent = spent;
+        session.day = _today();
+        _reserve(session, api.settler, encryptedCap, encryptedDailyLimit, inputProof);
 
         _liveSessionOfKey[keyScope] = sessionId;
         _liveSessionCount[buyerApi] += 1;
@@ -462,6 +481,11 @@ contract NullFetchVault is ZamaBscConfig, ReentrancyGuardTransient, IERC7984Rece
     ///         an honest gate that retries would charge the buyer twice. A total below what is
     ///         already settled saturates to zero rather than wrapping.
     ///
+    ///         Usage counts on the UTC day it is settled, not the day it was served, because the
+    ///         chain only knows the first. A gate that never lets a session past the ceiling it can
+    ///         see is always payable in full, also when midnight falls in between: the next day's
+    ///         ceiling is worked out from what has been spent by then, so it is never lower.
+    ///
     ///         Three things make the loop safe. Strictly increasing ids dedupe the batch, because a
     ///         repeated id with a stale remaining would push `spent` past `setAside` (I2). `spent` is
     ///         re-read from storage inside the loop, never carried from before it. And a session that
@@ -532,6 +556,38 @@ contract NullFetchVault is ZamaBscConfig, ReentrancyGuardTransient, IERC7984Rece
         emit Settled(apiId, batchId, _chargedIds(sessionIds, charged));
     }
 
+    /// @notice Gives a buyer some of their money back, from the API owner's own revenue.
+    /// @param  sessionId       The session being made good. Open or closed. Names the buyer.
+    /// @param  encryptedAmount How much, encrypted for this contract and this caller.
+    /// @param  inputProof      The input proof for `encryptedAmount`.
+    ///
+    /// @dev    Voluntary. Nothing here judges who is right, and nobody but the owner can start one.
+    ///
+    ///         Moves min(amount, revenue) to the buyer's free balance and leaves the session's `spent`
+    ///         alone. `spent` is the figure the next cumulative total is compared with, so lowering
+    ///         it would let the very next settlement charge the refund back.
+    function refund(uint256 sessionId, externalEuint64 encryptedAmount, bytes calldata inputProof)
+        external
+        nonReentrant
+    {
+        Session storage session = _requireSession(sessionId);
+        if (_apis[session.apiId].owner != msg.sender) revert NotApiOwner(session.apiId, msg.sender);
+        // See `_reserve`.
+        if (inputProof.length == 0) revert MissingInputProof();
+
+        euint64 revenue = _revenueOf[msg.sender];
+        if (!FHE.isInitialized(revenue)) revert NothingToRefund(msg.sender);
+
+        euint64 amount = FHE.min(FHE.fromExternal(encryptedAmount, inputProof), revenue);
+        revenue = FHESafeMath.saturatingSub(revenue, amount);
+        revenue = FHE.allowThis(revenue);
+        revenue = FHE.allow(revenue, msg.sender);
+        _revenueOf[msg.sender] = revenue;
+
+        _addToBalance(session.buyer, amount);
+        emit Refunded(sessionId, session.buyer);
+    }
+
     // ---------------------------------------------------------------------
     // Withdrawals
     // ---------------------------------------------------------------------
@@ -571,7 +627,7 @@ contract NullFetchVault is ZamaBscConfig, ReentrancyGuardTransient, IERC7984Rece
         return _liveSessionCount[_buyerApi(buyer, apiId)];
     }
 
-    /// @notice A session's public metadata and its two handles, for user decryption.
+    /// @notice A session's public metadata and its four handles, for user decryption.
     function getSession(uint256 sessionId) external view returns (Session memory) {
         if (sessionId == 0 || sessionId > sessionCount) revert UnknownSession(sessionId);
         return _sessions[sessionId];
@@ -653,13 +709,16 @@ contract NullFetchVault is ZamaBscConfig, ReentrancyGuardTransient, IERC7984Rece
         session = _sessions[sessionId];
     }
 
-    /// @dev Moves `min(cap, balance)` out of the buyer's balance and returns the session's two
-    ///      handles, granted exactly as the "who can decrypt" table allows. Split out of
+    /// @dev Moves `min(cap, balance)` out of the buyer's balance and writes the session's encrypted
+    ///      numbers, granted exactly as the "who can decrypt" table allows. Split out of
     ///      `openSession` because the two frames together do not fit on the stack.
-    function _reserve(address buyer, address settler, externalEuint64 encryptedCap, bytes calldata inputProof)
-        private
-        returns (euint64 setAside, euint64 spent)
-    {
+    function _reserve(
+        Session storage session,
+        address settler,
+        externalEuint64 encryptedCap,
+        externalEuint64 encryptedDailyLimit,
+        bytes calldata inputProof
+    ) private {
         // fromExternal checks that the proof binds this contract and this caller, which is what makes
         // an encrypted input safe to use without an isSenderAllowed check. That holds only for a
         // non-empty proof: with an empty one it falls through to an ACL check that a transient grant
@@ -668,14 +727,21 @@ contract NullFetchVault is ZamaBscConfig, ReentrancyGuardTransient, IERC7984Rece
         if (inputProof.length == 0) revert MissingInputProof();
         euint64 cap = FHE.fromExternal(encryptedCap, inputProof);
 
+        address buyer = session.buyer;
         euint64 balance = _balanceOf[buyer];
         // Whether a handle was ever written is public metadata, not an encrypted value.
         if (!FHE.isInitialized(balance)) balance = FHE.asEuint64(0);
 
-        setAside = FHE.min(cap, balance);
+        euint64 setAside = FHE.min(cap, balance);
         // setAside <= balance by construction, so this subtraction is exact. It still saturates,
         // because a bare FHE.sub on an encrypted pair wraps and is a review failure here.
         euint64 remaining = FHESafeMath.saturatingSub(balance, setAside);
+
+        remaining = FHE.allowThis(remaining);
+        remaining = FHE.allow(remaining, buyer);
+        _balanceOf[buyer] = remaining;
+
+        session.setAside = _grant(setAside, buyer, settler);
 
         // `spent` starts at a zero of this session's own. The obvious `FHE.asEuint64(0)` is the one
         // handle every trivially-encrypted zero on the chain shares, so every session's `spent` was
@@ -686,19 +752,22 @@ contract NullFetchVault is ZamaBscConfig, ReentrancyGuardTransient, IERC7984Rece
         // and no other contract can reproduce. Not the scalar `FHE.add(x, uint64(0))` that the
         // revenue chain uses: a batch that settles one session against an unset revenue row would
         // derive that same handle and bring back the leak the revenue fix closed.
-        spent = FHE.min(setAside, FHE.asEuint64(0));
+        session.spent = _grant(FHE.min(setAside, FHE.asEuint64(0)), buyer, settler);
 
-        remaining = FHE.allowThis(remaining);
-        remaining = FHE.allow(remaining, buyer);
-        _balanceOf[buyer] = remaining;
+        // Held to the set-aside, so that adding it to `spent` later cannot wrap. See `_charge`.
+        euint64 dailyLimit =
+            _grant(FHE.min(FHE.fromExternal(encryptedDailyLimit, inputProof), setAside), buyer, settler);
+        session.dailyLimit = dailyLimit;
+        // Nothing is spent yet, so the first day may reach exactly the limit.
+        session.dayCeiling = dailyLimit;
+    }
 
-        setAside = FHE.allowThis(setAside);
-        setAside = FHE.allow(setAside, buyer);
-        setAside = FHE.allow(setAside, settler);
-
-        spent = FHE.allowThis(spent);
-        spent = FHE.allow(spent, buyer);
-        spent = FHE.allow(spent, settler);
+    /// @dev The grants a session's encrypted numbers carry: this contract, the buyer, and the
+    ///      settler of that session's API. Nobody else, ever.
+    function _grant(euint64 value, address buyer, address settler) private returns (euint64) {
+        value = FHE.allowThis(value);
+        value = FHE.allow(value, buyer);
+        return FHE.allow(value, settler);
     }
 
     /// @dev Pays out everything one ledger holds for the caller. Shared by both withdrawals, so a
@@ -773,20 +842,32 @@ contract NullFetchVault is ZamaBscConfig, ReentrancyGuardTransient, IERC7984Rece
     {
         euint64 total = FHE.fromExternal(reported, inputProof);
 
-        // Read inside the loop, every time. A remaining carried from before the loop would let a
+        // Read inside the loop, every time. A figure carried from before the loop would let a
         // repeated session id charge twice against the same headroom.
         euint64 spent = session.spent;
-        euint64 setAside = session.setAside;
+        euint64 ceiling = session.dayCeiling;
 
-        // Both subtractions saturate at zero: a reported total below what is settled, or a `spent`
-        // somehow above `setAside`, must give nothing rather than wrap to roughly 2^64.
-        charge = FHE.min(FHESafeMath.saturatingSub(total, spent), FHESafeMath.saturatingSub(setAside, spent));
+        // The day is public state, so this is not a branch on a secret.
+        uint32 today = _today();
+        if (session.day != today) {
+            // `dailyLimit` and `spent` are both at most `setAside`, so the sum wraps only for a
+            // set-aside past 2^63 base units, about nine trillion dollars, and wrapping would lower
+            // the ceiling, never raise it.
+            ceiling = _grant(FHE.min(FHE.add(spent, session.dailyLimit), session.setAside), session.buyer, settler);
+            session.dayCeiling = ceiling;
+            session.day = today;
+        }
 
-        euint64 updated = FHE.add(spent, charge);
-        updated = FHE.allowThis(updated);
-        updated = FHE.allow(updated, session.buyer);
-        updated = FHE.allow(updated, settler);
-        session.spent = updated;
+        // Clamped first, then subtracted. Saturating, so that a reported total below what is settled
+        // gives nothing rather than wrapping to roughly 2^64.
+        charge = FHESafeMath.saturatingSub(FHE.min(total, ceiling), spent);
+
+        session.spent = _grant(FHE.add(spent, charge), session.buyer, settler);
+    }
+
+    /// @dev Days since 1970, in UTC.
+    function _today() private view returns (uint32) {
+        return uint32(block.timestamp / 1 days);
     }
 
     function _end(Session storage session) private view returns (uint64) {

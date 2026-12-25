@@ -50,6 +50,19 @@ const SESSIONS = await (async () => {
 })();
 /** Not closed yet, so its key is still taken and its access list can still be refreshed. */
 const OPEN = SESSIONS.find((session) => !session.closed && session.buyer === buyer.address);
+/** Any session at all on an API the seller owns, for the refund that names one. */
+const SOLD = await (async () => {
+  for (const session of SESSIONS) {
+    const api = await publicClient.readContract({
+      address: VAULT,
+      abi: ABI,
+      functionName: "getApi",
+      args: [session.apiId],
+    });
+    if (api.owner === seller.address) return session;
+  }
+  return undefined;
+})();
 /** Revoked and not closed yet, for the double-revoke attack. */
 const REVOKED = SESSIONS.find(
   (session) => !session.closed && session.revokedAt !== 0n && session.buyer === buyer.address,
@@ -215,7 +228,7 @@ const attacks = [
     what: "open a second live session on a key that already has one",
     expect: "KeyInUse",
     fn: "openSession",
-    args: [OPEN?.apiId ?? 0n, OPEN?.sessionKey ?? OUTSIDER, HANDLE, "0x00", now() + 86400n],
+    args: [OPEN?.apiId ?? 0n, OPEN?.sessionKey ?? OUTSIDER, HANDLE, HANDLE, "0x00", now() + 86400n],
     skipWhen: OPEN === undefined,
     skipReason: "every session on this vault is closed, so no key is taken",
   },
@@ -275,7 +288,7 @@ const attacks = [
     what: "open a session that has already expired",
     expect: "BadExpiry",
     fn: "openSession",
-    args: [1n, OUTSIDER, HANDLE, "0x00", now() - 1n],
+    args: [1n, OUTSIDER, HANDLE, HANDLE, "0x00", now() - 1n],
   },
   {
     id: "A23",
@@ -284,7 +297,7 @@ const attacks = [
     what: "open a session lasting a year, past the 30 day cap",
     expect: "BadExpiry",
     fn: "openSession",
-    args: [1n, OUTSIDER, HANDLE, "0x00", now() + 31536000n],
+    args: [1n, OUTSIDER, HANDLE, HANDLE, "0x00", now() + 31536000n],
   },
   {
     id: "A24",
@@ -293,7 +306,7 @@ const attacks = [
     what: "open a session against an API id that was never registered",
     expect: "UnknownApi",
     fn: "openSession",
-    args: [999999n, OUTSIDER, HANDLE, "0x00", now() + 86400n],
+    args: [999999n, OUTSIDER, HANDLE, HANDLE, "0x00", now() + 86400n],
   },
 
   // I7: a withdrawal of nothing is refused, and refused the same way for everyone.
@@ -325,6 +338,30 @@ const attacks = [
     expect: "NotToken",
     fn: "onConfidentialTransferReceived",
     args: [buyer.address, buyer.address, HANDLE, "0x"],
+  },
+
+  // A refund spends the seller's own revenue, so nobody else may start one.
+  {
+    id: "A28",
+    inv: "I8",
+    sender: "buyer",
+    what: "refund yourself out of a seller's revenue",
+    expect: "NotApiOwner",
+    fn: "refund",
+    args: [OPEN?.id ?? 0n, HANDLE, "0x00"],
+    skipWhen: OPEN === undefined,
+    skipReason: "no session of the buyer's to name",
+  },
+  {
+    id: "A29",
+    inv: "I4",
+    sender: "seller",
+    what: "refund with an empty proof, so a lent handle would pass as an amount",
+    expect: "MissingInputProof",
+    fn: "refund",
+    args: [SOLD?.id ?? 0n, HANDLE, "0x"],
+    skipWhen: SOLD === undefined,
+    skipReason: "no session on an API of the seller's",
   },
 ];
 

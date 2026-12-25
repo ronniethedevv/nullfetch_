@@ -8,6 +8,7 @@ import { API_ID, PRICE, SESSION_ACCOUNT, VAULT } from "./helpers.ts";
 const BUYER = "0x2222222222222222222222222222222222222222" as Address;
 const SET_ASIDE_HANDLE = "0xaa00000000000000000000000000000000000000000000000000000000000001" as Hex;
 const SPENT_HANDLE = "0xbb00000000000000000000000000000000000000000000000000000000000002" as Hex;
+const DAILY_HANDLE = "0xdd00000000000000000000000000000000000000000000000000000000000009" as Hex;
 const NEW_SPENT_HANDLE = "0xcc00000000000000000000000000000000000000000000000000000000000003" as Hex;
 const ZERO_HANDLE = `0x${"0".repeat(64)}` as Hex;
 
@@ -25,8 +26,11 @@ interface OnChain {
   expiresAt: bigint;
   revokedAt: bigint;
   closed: boolean;
+  day: number;
   setAside: Hex;
   spent: Hex;
+  dailyLimit: Hex;
+  dayCeiling: Hex;
 }
 
 interface FakeChain {
@@ -99,8 +103,12 @@ function baseChain(overrides: Partial<FakeChain> = {}): FakeChain {
       expiresAt: 2_000_000_000n,
       revokedAt: 0n,
       closed: false,
+      day: 0,
       setAside: SET_ASIDE_HANDLE,
       spent: SPENT_HANDLE,
+      // No daily limit. On chain it has a handle of its own; one for both keeps these tests to their subject.
+      dailyLimit: SET_ASIDE_HANDLE,
+      dayCeiling: SET_ASIDE_HANDLE,
     },
     more: {},
     timestamps: {},
@@ -129,7 +137,11 @@ async function sourceFor(
 function sessionOf(id: number) {
   const setAside = `0xaa${id.toString(16).padStart(62, "0")}` as Hex;
   const spent = `0xbb${id.toString(16).padStart(62, "0")}` as Hex;
-  return { onChain: { apiId: API_ID, setAside, spent }, amounts: { [setAside]: BigInt(id) * 1_000n, [spent]: 0n } };
+  const limits = { dailyLimit: setAside, dayCeiling: setAside };
+  return {
+    onChain: { apiId: API_ID, setAside, spent, ...limits },
+    amounts: { [setAside]: BigInt(id) * 1_000n, [spent]: 0n },
+  };
 }
 
 /** Looks again at once and not every fifty milliseconds, for what happens within a few of them. */
@@ -173,6 +185,9 @@ describe("reading sessions off the chain", () => {
       closed: false,
       setAside: 10_000n,
       spent: 1_000n,
+      dailyLimit: 10_000n,
+      dayCeiling: 10_000n,
+      day: 0,
     });
   });
 
@@ -753,9 +768,10 @@ describe("decryption", () => {
     expect(session?.spent).toBeUndefined();
   });
 
-  it("asks again later for a handle that did not decrypt, and only for that one", async () => {
+  it("asks again later for a handle that did not decrypt, and not for what it has", async () => {
     const chain = baseChain();
-    const amounts: Record<string, bigint> = { [SET_ASIDE_HANDLE]: 10_000n };
+    Object.assign(chain.session, { dailyLimit: DAILY_HANDLE, dayCeiling: DAILY_HANDLE });
+    const amounts: Record<string, bigint> = { [SET_ASIDE_HANDLE]: 10_000n, [DAILY_HANDLE]: 4_000n };
     const decryptor = fakeDecryptor(amounts);
     const onUnread = vi.fn();
     const { source } = await sourceFor(chain, decryptor, { onUnread });
@@ -768,6 +784,88 @@ describe("decryption", () => {
       await source.snapshot();
       expect(session?.spent).toBe(1_000n);
     });
-    expect(decryptor.calls).toEqual([[SET_ASIDE_HANDLE, SPENT_HANDLE], [SPENT_HANDLE]]);
+    // The day's ceiling goes with `spent`: the two are taken over together.
+    expect(decryptor.calls).toEqual([
+      [SET_ASIDE_HANDLE, DAILY_HANDLE, SPENT_HANDLE],
+      [SPENT_HANDLE, DAILY_HANDLE],
+    ]);
+  });
+});
+
+describe("the daily limit", () => {
+  const CEILING = "0xee00000000000000000000000000000000000000000000000000000000000005" as Hex;
+  const AMOUNTS = {
+    [SET_ASIDE_HANDLE]: 10_000n,
+    [DAILY_HANDLE]: 4_000n,
+    [SPENT_HANDLE]: 1_000n,
+    [NEW_SPENT_HANDLE]: 3_000n,
+    [CEILING]: 5_000n,
+  };
+  const limitedChain = () => {
+    const chain = baseChain();
+    Object.assign(chain.session, { day: 40, dailyLimit: DAILY_HANDLE, dayCeiling: DAILY_HANDLE });
+    return chain;
+  };
+  const settledAt = (chain: FakeChain, blockNumber: bigint, session: Partial<OnChain>): void => {
+    chain.logs.push({ event: "Settled", blockNumber, args: { apiId: API_ID, sessionIds: [7n] } });
+    Object.assign(chain.session, session);
+    chain.head = blockNumber;
+  };
+
+  it("is read with the rest, in one question for the two that start out the same", async () => {
+    const decryptor = fakeDecryptor(AMOUNTS);
+    const { source } = await sourceFor(limitedChain(), decryptor);
+    const [session] = await source.snapshot();
+
+    expect(session).toMatchObject({ setAside: 10_000n, dailyLimit: 4_000n, dayCeiling: 4_000n, day: 40 });
+    expect(decryptor.calls).toEqual([[SET_ASIDE_HANDLE, DAILY_HANDLE, SPENT_HANDLE]]);
+  });
+
+  it("reads the day's ceiling again after the first settlement of a day, and only then", async () => {
+    const chain = limitedChain();
+    const decryptor = fakeDecryptor(AMOUNTS);
+    const { source } = await sourceFor(chain, decryptor);
+    const [session] = await source.snapshot();
+
+    settledAt(chain, 105n, { spent: NEW_SPENT_HANDLE });
+    await source.snapshot();
+    expect(decryptor.calls.at(-1)).toEqual([NEW_SPENT_HANDLE]);
+
+    settledAt(chain, 110n, { day: 41, dayCeiling: CEILING });
+    await source.snapshot();
+    expect(decryptor.calls.at(-1)).toEqual([NEW_SPENT_HANDLE, CEILING]);
+    expect(session).toMatchObject({ spent: 3_000n, dayCeiling: 5_000n, day: 41 });
+  });
+
+  // What was spent today beside yesterday's day would read as a day with nothing spent on it yet.
+  it("does not take over what was spent on a new day until it has that day's ceiling", async () => {
+    const chain = limitedChain();
+    const amounts: Record<string, bigint> = { ...AMOUNTS };
+    delete amounts[CEILING];
+    const { source } = await sourceFor(chain, fakeDecryptor(amounts));
+    const [session] = await source.snapshot();
+
+    settledAt(chain, 105n, { spent: NEW_SPENT_HANDLE, day: 41, dayCeiling: CEILING });
+    await source.snapshot();
+    expect(session).toMatchObject({ spent: 1_000n, dayCeiling: 4_000n, day: 40 });
+
+    amounts[CEILING] = 5_000n;
+    await vi.waitFor(async () => {
+      await source.snapshot();
+      expect(session).toMatchObject({ spent: 3_000n, dayCeiling: 5_000n, day: 41 });
+    });
+  });
+
+  it("does not go back a day when a node that is behind describes the session", async () => {
+    const chain = limitedChain();
+    const { source } = await sourceFor(chain, fakeDecryptor(AMOUNTS));
+    const [session] = await source.snapshot();
+    settledAt(chain, 105n, { spent: NEW_SPENT_HANDLE, day: 41, dayCeiling: CEILING });
+    await source.snapshot();
+
+    // Settled again for nothing new, and described by a node still on the day before.
+    settledAt(chain, 106n, { day: 40, dayCeiling: DAILY_HANDLE });
+    await source.snapshot();
+    expect(session).toMatchObject({ dayCeiling: 5_000n, day: 41 });
   });
 });

@@ -148,7 +148,14 @@ export async function sellerFor(
       snapshot: async () =>
         vault.opened
           .filter((session) => session.apiId === apiId)
-          .map((session) => ({ ...session, setAside, spent: 0n })),
+          .map((session) => ({
+            ...session,
+            setAside,
+            spent: 0n,
+            dailyLimit: setAside,
+            dayCeiling: setAside,
+            day: 0,
+          })),
       lastBlockTime: () => Date.now() / 1000,
     },
     statePath: join(await temporaryHome(), "state.json"),

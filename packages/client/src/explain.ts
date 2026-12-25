@@ -11,6 +11,8 @@ import { MAX_CLOCK_SKEW_SECONDS, MAX_REQUEST_AGE_SECONDS } from "./sign.ts";
 export const GATE_ERROR_HELP: Readonly<Record<GateErrorCode, string>> = {
   allowance_exhausted:
     "This app does not have enough of its budget left for that call. Open another session, or raise the cap on a new one.",
+  daily_limit_reached:
+    "This app has used what its buyer allows it in one day. More becomes available at midnight UTC. Nothing was charged.",
   session_revoked: "The buyer revoked this app. Nothing more can be spent on this session.",
   session_expired: "This session has expired. Open a new one.",
   unknown_session:

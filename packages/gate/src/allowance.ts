@@ -1,3 +1,4 @@
+import { ceilingOn } from "./sessions.ts";
 import type { SessionRecord } from "./sessions.ts";
 
 /**
@@ -56,8 +57,12 @@ export class AllowanceLedger {
   }
 
   /**
-   * What is left to spend: the set-aside less the greater of what the chain has charged and what
-   * this gate has metered.
+   * What is left to spend on `day`: what the chain would let the session reach, less the greater of what
+   * it has charged and what this gate has metered.
+   *
+   * `day` has to be the chain's, from a block already read. Everything served is settled in a later one, so
+   * the chain is on that day or past it, and past it the ceiling is never lower. A gate that went by its own
+   * clock could be a minute into a day the chain had not reached, and serve what the chain would not yet pay.
    *
    * The two books have to be compared rather than added. `spent` comes from the chain and lags:
    * `markSettled` runs when a batch is *broadcast*, not when it mines, so from that moment until
@@ -80,19 +85,28 @@ export class AllowanceLedger {
    * and this over-counts that batch until `reconcile` runs. That direction refuses calls the buyer
    * could afford for a few seconds, which is the safe way to be wrong here.
    */
-  public remaining(session: SessionRecord): bigint {
-    const setAside = session.setAside ?? 0n;
+  public remaining(session: SessionRecord, day: number): bigint {
+    return this.#left(session, ceilingOn(session, day));
+  }
+
+  /** Whether it is only the daily limit that stands in the way of a call `remaining` has no room for. */
+  public canPayAnotherDay(session: SessionRecord, units = 1n): boolean {
+    const price = session.pricePerCall * units;
+    return price <= (session.dailyLimit ?? 0n) && this.#left(session, session.setAside ?? 0n) >= price;
+  }
+
+  #left(session: SessionRecord, ceiling: bigint): bigint {
     const spent = session.spent ?? 0n;
     const usage = this.usageOf(session.sessionId);
     const settled = spent > usage.reported ? spent : usage.reported;
     const used = settled + usage.unsettled + (this.#waiting.get(session.sessionId.toString(10)) ?? 0n);
-    return used >= setAside ? 0n : setAside - used;
+    return used >= ceiling ? 0n : ceiling - used;
   }
 
   /** How many more calls at the listing's price this session can pay for right now. */
-  public callsLeft(session: SessionRecord): bigint {
+  public callsLeft(session: SessionRecord, day: number): bigint {
     if (session.pricePerCall === 0n) return 0n;
-    return this.remaining(session) / session.pricePerCall;
+    return this.remaining(session, day) / session.pricePerCall;
   }
 
   /**
@@ -103,16 +117,16 @@ export class AllowanceLedger {
    * the start, a call that was still waiting when one ran, and then failed, was paid for.
    *
    * `units` is what the route costs as a multiple of the session's price. The chain never sees it:
-   * what settles is one encrypted total, clamped to the set-aside, however the calls in it were
-   * priced.
+   * what settles is one encrypted total, clamped to the daily limit and the set-aside, however the
+   * calls in it were priced.
    *
    * No await between the read and the write, so two requests in flight can never both pass on the
    * same headroom.
    */
-  public reserve(session: SessionRecord, units = 1n): Reservation | null {
+  public reserve(session: SessionRecord, day: number, units = 1n): Reservation | null {
     const price = session.pricePerCall * units;
     if (price <= 0n) return null;
-    if (this.remaining(session) < price) return null;
+    if (this.remaining(session, day) < price) return null;
 
     const reservation = { sessionId: session.sessionId, amount: price };
     this.#hold(session.sessionId, price);

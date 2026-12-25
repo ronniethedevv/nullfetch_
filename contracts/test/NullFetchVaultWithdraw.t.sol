@@ -62,7 +62,7 @@ contract NullFetchVaultWithdrawTest is TestFhevm {
         (externalEuint64 encrypted, bytes memory proof) = encryptUint64(cap, address(vault), buyer);
         resetHCU();
         vm.prank(buyer);
-        id = vault.openSession(apiId, key, encrypted, proof, expiresAt);
+        id = vault.openSession(apiId, key, encrypted, encrypted, proof, expiresAt);
     }
 
     function _settle(uint256 id, uint64 total) internal {

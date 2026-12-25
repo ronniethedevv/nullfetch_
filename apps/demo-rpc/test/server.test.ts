@@ -38,6 +38,9 @@ function session(overrides: Partial<SessionRecord> = {}): SessionRecord {
     closed: false,
     setAside: 10_000n,
     spent: 0n,
+    dailyLimit: 10_000n,
+    dayCeiling: 10_000n,
+    day: 0,
     ...overrides,
   };
 }

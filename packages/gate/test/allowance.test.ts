@@ -1,9 +1,81 @@
 import { describe, expect, it } from "vitest";
 import { AllowanceLedger } from "../src/allowance.ts";
-import { isSettleable, sessionEnd } from "../src/sessions.ts";
-import { makeSession } from "./helpers.ts";
+import { ceilingOn, isSettleable, sessionEnd } from "../src/sessions.ts";
+import type { SessionRecord } from "../src/sessions.ts";
+import { makeSession, TODAY } from "./helpers.ts";
 
 const GRACE = 7_200n;
+
+/** The contract's rule, as `NullFetchVault._charge` has it: what one settlement makes of a session. */
+function settle(session: SessionRecord, day: number, total: bigint): void {
+  const least = (...values: bigint[]) => values.reduce((a, b) => (a < b ? a : b));
+  if (session.day !== day) {
+    session.dayCeiling = least(session.spent! + session.dailyLimit!, session.setAside!);
+    session.day = day;
+  }
+  const allowed = least(total, session.dayCeiling!);
+  if (allowed > session.spent!) session.spent = allowed;
+}
+
+describe("the daily limit", () => {
+  it("is what the contract would let the session reach that day", () => {
+    const session = makeSession({ setAside: 10_000n, spent: 1_000n, dailyLimit: 3_000n, dayCeiling: 3_000n });
+    expect(ceilingOn(session, TODAY)).toBe(3_000n);
+    expect(ceilingOn(session, TODAY + 1)).toBe(4_000n);
+    expect(ceilingOn(session, TODAY + 9)).toBe(4_000n);
+    expect(ceilingOn({ ...session, spent: 9_000n }, TODAY + 1)).toBe(10_000n);
+  });
+
+  // The day comes from one block and the session from another, which can be a later one.
+  it("is not counted twice when the session is already on the day after", () => {
+    const session = makeSession({ setAside: 10_000n, spent: 4_000n, dailyLimit: 3_000n, dayCeiling: 5_000n });
+    expect(ceilingOn(session, TODAY - 1)).toBe(5_000n);
+  });
+
+  // The promise to a seller: whatever is served is paid, however days, settlements and late readings fall.
+  it("never lets a call through that the contract would not pay for", () => {
+    let seed = 7;
+    const below = (limit: number): number => {
+      seed = (seed * 48_271) % 2_147_483_647;
+      return seed % limit;
+    };
+    let served = 0;
+    for (let run = 0; run < 400; run += 1) {
+      const ledger = new AllowanceLedger();
+      const setAside = BigInt(below(30) + 1) * 500n;
+      const limit = BigInt(below(12) + 1) * 500n;
+      const daily = limit < setAside ? limit : setAside;
+      const onChain = makeSession({ setAside, dailyLimit: daily, dayCeiling: daily });
+      // What the gate has read of it, which can be old.
+      let read = { ...onChain };
+      let day = TODAY;
+      let seen = day;
+      for (let step = 0; step < 60; step += 1) {
+        const move = below(10);
+        if (move < 6) {
+          const taken = ledger.reserve(read, seen, BigInt(below(3) + 1));
+          if (taken !== null) {
+            ledger.owe(taken);
+            served += 1;
+          }
+        } else if (move === 6) {
+          day += below(3);
+        } else if (move === 7) {
+          // A block is read before anything in it is known, and never one from the future.
+          seen = day;
+        } else if (move === 8) {
+          read = { ...onChain };
+        } else {
+          const total = ledger.cumulative(7n);
+          settle(onChain, day, total);
+          expect(onChain.spent, `run ${run}, step ${step}`).toBe(total);
+          ledger.markSettled(7n, total);
+        }
+      }
+    }
+    expect(served).toBeGreaterThan(1_000);
+  });
+});
 
 describe("remaining", () => {
   it("is the set-aside less what the chain charged and what this process has served", () => {
@@ -11,24 +83,24 @@ describe("remaining", () => {
     const session = makeSession({ setAside: 10_000n, spent: 2_000n });
     ledger.setUsage(session.sessionId, { reported: 2_000n, unsettled: 3_000n });
 
-    expect(ledger.remaining(session)).toBe(5_000n);
-    expect(ledger.callsLeft(session)).toBe(5n);
+    expect(ledger.remaining(session, TODAY)).toBe(5_000n);
+    expect(ledger.callsLeft(session, TODAY)).toBe(5n);
   });
 
   it("never goes below zero, even if the chain charged more than the gate knows about", () => {
     const ledger = new AllowanceLedger();
     const session = makeSession({ setAside: 1_000n, spent: 4_000n });
 
-    expect(ledger.remaining(session)).toBe(0n);
-    expect(ledger.callsLeft(session)).toBe(0n);
+    expect(ledger.remaining(session, TODAY)).toBe(0n);
+    expect(ledger.callsLeft(session, TODAY)).toBe(0n);
   });
 
   it("treats an undecrypted session as having nothing, rather than guessing", () => {
     const ledger = new AllowanceLedger();
     const session = makeSession({ setAside: undefined, spent: undefined });
 
-    expect(ledger.remaining(session)).toBe(0n);
-    expect(ledger.reserve(session)).toBeNull();
+    expect(ledger.remaining(session, TODAY)).toBe(0n);
+    expect(ledger.reserve(session, TODAY)).toBeNull();
   });
 
   // The window between a batch going out and the chain confirming it. `markSettled` runs on
@@ -40,14 +112,14 @@ describe("remaining", () => {
     const session = makeSession({ setAside: 5_000n, spent: 0n, pricePerCall: 1_000n });
 
     // Five calls served and metered, then the batch goes out.
-    for (let call = 0; call < 5; call += 1) expect(ledger.reserve(session)).not.toBeNull();
-    expect(ledger.remaining(session)).toBe(0n);
+    for (let call = 0; call < 5; call += 1) expect(ledger.reserve(session, TODAY)).not.toBeNull();
+    expect(ledger.remaining(session, TODAY)).toBe(0n);
     ledger.markSettled(session.sessionId, ledger.cumulative(session.sessionId));
 
     // `spent` is still the pre-settlement value, because the transaction has not mined.
-    expect(ledger.remaining(session)).toBe(0n);
-    expect(ledger.callsLeft(session)).toBe(0n);
-    expect(ledger.reserve(session)).toBeNull();
+    expect(ledger.remaining(session, TODAY)).toBe(0n);
+    expect(ledger.callsLeft(session, TODAY)).toBe(0n);
+    expect(ledger.reserve(session, TODAY)).toBeNull();
   });
 
   // A fresh process meets a session the chain has already charged: `reported` starts at zero, so
@@ -56,10 +128,10 @@ describe("remaining", () => {
     const ledger = new AllowanceLedger();
     const session = makeSession({ setAside: 10_000n, spent: 9_000n, pricePerCall: 1_000n });
 
-    expect(ledger.remaining(session)).toBe(1_000n);
-    expect(ledger.reserve(session)).not.toBeNull();
-    expect(ledger.remaining(session)).toBe(0n);
-    expect(ledger.reserve(session)).toBeNull();
+    expect(ledger.remaining(session, TODAY)).toBe(1_000n);
+    expect(ledger.reserve(session, TODAY)).not.toBeNull();
+    expect(ledger.remaining(session, TODAY)).toBe(0n);
+    expect(ledger.reserve(session, TODAY)).toBeNull();
   });
 });
 
@@ -68,12 +140,12 @@ describe("reservations", () => {
     const ledger = new AllowanceLedger();
     const session = makeSession({ setAside: 3_000n, spent: 0n });
 
-    const first = ledger.reserve(session);
+    const first = ledger.reserve(session, TODAY);
     expect(first).not.toBeNull();
-    expect(ledger.remaining(session)).toBe(2_000n);
+    expect(ledger.remaining(session, TODAY)).toBe(2_000n);
 
     ledger.release(first!);
-    expect(ledger.remaining(session)).toBe(3_000n);
+    expect(ledger.remaining(session, TODAY)).toBe(3_000n);
   });
 
   // What a settlement carries to the chain, nothing brings back. One that ran while a call was still
@@ -81,24 +153,24 @@ describe("reservations", () => {
   it("are owed only once there is an answer to pay for", () => {
     const ledger = new AllowanceLedger();
     const session = makeSession({ setAside: 3_000n });
-    const failing = ledger.reserve(session)!;
-    const answered = ledger.reserve(session)!;
+    const failing = ledger.reserve(session, TODAY)!;
+    const answered = ledger.reserve(session, TODAY)!;
 
     expect(ledger.cumulative(session.sessionId)).toBe(0n);
     ledger.owe(answered);
     expect(ledger.cumulative(session.sessionId)).toBe(1_000n);
-    expect(ledger.remaining(session)).toBe(1_000n);
+    expect(ledger.remaining(session, TODAY)).toBe(1_000n);
 
     ledger.markSettled(session.sessionId, 1_000n);
     ledger.release(failing);
     expect(ledger.usageOf(session.sessionId)).toEqual({ reported: 1_000n, unsettled: 0n });
-    expect(ledger.remaining(session)).toBe(2_000n);
+    expect(ledger.remaining(session, TODAY)).toBe(2_000n);
   });
 
   it("are owed once, and not after being given back", () => {
     const ledger = new AllowanceLedger();
     const session = makeSession();
-    const [first, second] = [ledger.reserve(session)!, ledger.reserve(session)!];
+    const [first, second] = [ledger.reserve(session, TODAY)!, ledger.reserve(session, TODAY)!];
 
     ledger.owe(first);
     ledger.owe(first);
@@ -106,7 +178,7 @@ describe("reservations", () => {
     ledger.owe(second);
 
     expect(ledger.usageOf(session.sessionId).unsettled).toBe(1_000n);
-    expect(ledger.remaining(session)).toBe(9_000n);
+    expect(ledger.remaining(session, TODAY)).toBe(9_000n);
   });
 
   // The rule is that the gate never has more calls in flight for a session than
@@ -118,24 +190,24 @@ describe("reservations", () => {
 
     const taken = [];
     for (let i = 0; i < 10; i += 1) {
-      const reservation = ledger.reserve(session);
+      const reservation = ledger.reserve(session, TODAY);
       if (reservation !== null) taken.push(reservation);
     }
 
     expect(taken.length).toBe(3);
-    expect(ledger.remaining(session)).toBe(500n);
+    expect(ledger.remaining(session, TODAY)).toBe(500n);
   });
 
   it("refuse a session whose price is zero, which no call could ever meter", () => {
     const ledger = new AllowanceLedger();
-    expect(ledger.reserve(makeSession({ pricePerCall: 0n }))).toBeNull();
-    expect(ledger.callsLeft(makeSession({ pricePerCall: 0n }))).toBe(0n);
+    expect(ledger.reserve(makeSession({ pricePerCall: 0n }), TODAY)).toBeNull();
+    expect(ledger.callsLeft(makeSession({ pricePerCall: 0n }), TODAY)).toBe(0n);
   });
 
   // A long stream can break off after a settlement has carried its charge to the chain.
   it("does not take back what has already been settled", () => {
     const ledger = new AllowanceLedger();
-    const reservation = ledger.reserve(makeSession());
+    const reservation = ledger.reserve(makeSession(), TODAY);
     if (reservation === null) throw new Error("expected a reservation");
     ledger.owe(reservation);
     const settled = ledger.cumulative(reservation.sessionId);
@@ -147,17 +219,17 @@ describe("reservations", () => {
   it("cannot be released twice into free headroom", () => {
     const ledger = new AllowanceLedger();
     const session = makeSession({ setAside: 2_000n });
-    const reservation = ledger.reserve(session)!;
+    const reservation = ledger.reserve(session, TODAY)!;
 
     ledger.release(reservation);
     ledger.release(reservation);
-    expect(ledger.remaining(session)).toBe(2_000n);
+    expect(ledger.remaining(session, TODAY)).toBe(2_000n);
 
-    const owed = ledger.reserve(session)!;
+    const owed = ledger.reserve(session, TODAY)!;
     ledger.owe(owed);
     ledger.release(owed);
     ledger.release(owed);
-    expect(ledger.remaining(session)).toBe(2_000n);
+    expect(ledger.remaining(session, TODAY)).toBe(2_000n);
     expect(ledger.usageOf(session.sessionId).unsettled).toBe(0n);
   });
 });
@@ -187,7 +259,7 @@ describe("settlement bookkeeping", () => {
     ledger.setUsage(session.sessionId, { reported: 4_000n, unsettled: 2_000n });
 
     // One more call was served after the batch was built.
-    ledger.reserve(makeSession({ setAside: 100_000n, spent: 4_000n }));
+    ledger.reserve(makeSession({ setAside: 100_000n, spent: 4_000n }), TODAY);
     ledger.setUsage(session.sessionId, { reported: 4_000n, unsettled: 3_000n });
     ledger.markSettled(session.sessionId, 6_000n);
 

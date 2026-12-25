@@ -3,6 +3,8 @@ pragma solidity ^0.8.27;
 
 import {Test} from "forge-std/Test.sol";
 import {TestFhevm} from "@fhevm/forge/TestFhevm.sol";
+import {EncryptedInput} from "@fhevm/forge/LibEncryptedInput.sol";
+import {TypedValue} from "@fhevm/forge/TypedValue.sol";
 import {FHE, euint64, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
 
 /// @dev The FHEVM helpers live on the test contract, because a contract that inherits `TestFhevm`
@@ -12,6 +14,9 @@ interface IFhevmHelper {
     function encryptFor(uint64 value, address target, address user)
         external
         returns (externalEuint64 handle, bytes memory proof);
+    function encryptTwoFor(uint64 first, uint64 second, address target, address user)
+        external
+        returns (externalEuint64 firstHandle, externalEuint64 secondHandle, bytes memory proof);
     function plainOf(bytes32 handle) external returns (uint64);
 }
 
@@ -41,6 +46,13 @@ contract VaultHandler is Test {
     uint256 public openedWithBudget;
     uint256 public settleAttempts;
     uint256 public settleOk;
+    uint256 public settledOnANewDay;
+    uint256 public refunded;
+
+    /// What each session was charged on each UTC day, added up from the outside.
+    mapping(uint256 sessionId => mapping(uint256 day => uint256 amount)) public chargedOn;
+    /// The largest of them for each session.
+    mapping(uint256 sessionId => uint256 amount) public mostInOneDay;
 
     constructor(
         NullFetchVault vault_,
@@ -87,7 +99,7 @@ contract VaultHandler is Test {
         deposits += amount;
     }
 
-    function openSession(uint256 who, uint256 api, uint256 key, uint64 cap, uint64 duration) external {
+    function openSession(uint256 who, uint256 api, uint256 key, uint64 cap, uint64 daily, uint64 duration) external {
         address buyer = _buyer(who);
         cap = uint64(bound(cap, 1, 5_000_000));
         // Just above the floor, not up to 30 days. `passTime` steps 90 minutes at most, so a run of
@@ -108,9 +120,14 @@ contract VaultHandler is Test {
             deposits += cap;
         }
 
-        (externalEuint64 encrypted, bytes memory proof) = helper.encryptFor(cap, address(vault), buyer);
+        // Half the cap and more as often as not, so that both the day and the set-aside get to bind.
+        daily = uint64(bound(daily, 0, uint256(cap) * 2));
+        (externalEuint64 encryptedCap, externalEuint64 encryptedDaily, bytes memory proof) =
+            helper.encryptTwoFor(cap, daily, address(vault), buyer);
         vm.prank(buyer);
-        try vault.openSession(_api(api), sessionKey, encrypted, proof, uint64(block.timestamp) + duration) returns (
+        try vault.openSession(
+            _api(api), sessionKey, encryptedCap, encryptedDaily, proof, uint64(block.timestamp) + duration
+        ) returns (
             uint256 id
         ) {
             opened++;
@@ -132,11 +149,17 @@ contract VaultHandler is Test {
         ids[0] = sessionId;
 
         uint64 before = _plain(vault.getSession(sessionId).spent);
+        uint32 dayBefore = vault.getSession(sessionId).day;
         settleAttempts++;
         vm.prank(settler);
         try vault.settle(apiId, ids, handles, proof) {
             settleOk++;
-            if (_plain(vault.getSession(sessionId).spent) > before) charged++;
+            uint64 rise = _plain(vault.getSession(sessionId).spent) - before;
+            if (rise == 0) return;
+            charged++;
+            if (vault.getSession(sessionId).day != dayBefore) settledOnANewDay++;
+            uint256 today = chargedOn[sessionId][block.timestamp / 1 days] += rise;
+            if (today > mostInOneDay[sessionId]) mostInOneDay[sessionId] = today;
         } catch {}
     }
 
@@ -161,6 +184,20 @@ contract VaultHandler is Test {
         vault.settle(apiId, ids, handles, proof);
         require(_plain(vault.getSession(sessionId).spent) == before, "a session of another API was charged");
         skipped++;
+    }
+
+    function refund(uint256 session, uint64 amount) external {
+        if (vault.sessionCount() == 0) return;
+        uint256 sessionId = bound(session, 1, vault.sessionCount());
+        address owner = vault.getApi(vault.getSession(sessionId).apiId).owner;
+        amount = uint64(bound(amount, 1, 5_000_000));
+        uint64 before = _plain(vault.confidentialRevenueOf(owner));
+
+        (externalEuint64 handle, bytes memory proof) = helper.encryptFor(amount, address(vault), owner);
+        vm.prank(owner);
+        try vault.refund(sessionId, handle, proof) {
+            if (_plain(vault.confidentialRevenueOf(owner)) < before) refunded++;
+        } catch {}
     }
 
     function revokeSession(uint256 who, uint256 session) external {
@@ -249,7 +286,8 @@ contract NullFetchVaultInvariantTest is TestFhevm {
 
         token = new ConfidentialTokenMock("Confidential USDC (Mock)", "cUSDCMock");
         vault = new NullFetchVault(token);
-        vm.warp(1_800_000_000);
+        // 20:00 UTC, so that most runs live through a midnight.
+        vm.warp(1_800_000_000 + 12 hours);
 
         buyers = [makeAddr("buyerA"), makeAddr("buyerB"), makeAddr("buyerC")];
         sellers = [makeAddr("sellerA"), makeAddr("sellerB")];
@@ -296,6 +334,16 @@ contract NullFetchVaultInvariantTest is TestFhevm {
         for (uint256 id = 1; id <= vault.sessionCount(); id++) {
             NullFetchVault.Session memory session = vault.getSession(id);
             assertLe(_plain(session.spent), _plain(session.setAside), "spent never exceeds the set-aside");
+        }
+    }
+
+    /// I2, a day at a time. No session is ever charged more on one UTC day than its buyer allowed.
+    function invariant_noDayIsChargedPastItsLimit() public {
+        for (uint256 id = 1; id <= vault.sessionCount(); id++) {
+            NullFetchVault.Session memory session = vault.getSession(id);
+            assertLe(handler.mostInOneDay(id), _plain(session.dailyLimit), "one day never exceeds the limit");
+            assertLe(_plain(session.spent), _plain(session.dayCeiling), "spent never exceeds the day's ceiling");
+            assertLe(_plain(session.dayCeiling), _plain(session.setAside), "which never exceeds the set-aside");
         }
     }
 
@@ -355,13 +403,17 @@ contract NullFetchVaultInvariantTest is TestFhevm {
         handler.deposit(0, 4_000_000);
         assertGt(handler.deposits(), 0, "deposited");
 
-        handler.openSession(0, 0, 0, 2_000_000, 7 days);
+        handler.openSession(0, 0, 0, 2_000_000, 400_000, 7 days);
         assertEq(handler.opened(), 1, "opened");
         assertEq(handler.openedWithBudget(), 1, "with something set aside");
 
         handler.settle(1, 500_000);
         assertEq(handler.settleOk(), 1, "settled");
         assertEq(handler.charged(), 1, "and charged");
+        assertEq(handler.mostInOneDay(1), 400_000, "up to the daily limit");
+
+        handler.refund(1, 50_000);
+        assertEq(handler.refunded(), 1, "and some of it given back");
 
         handler.settleUnderTheWrongApi(1, 1, 500_000);
         assertEq(handler.skipped(), 1, "a session of another API was taken and charged nothing");
@@ -372,11 +424,12 @@ contract NullFetchVaultInvariantTest is TestFhevm {
         // 90 minutes is passTime's own ceiling, so two of them clear the two hour grace.
         handler.passTime(90 minutes);
         handler.passTime(90 minutes);
+        handler.passTime(90 minutes);
         handler.closeSession(1);
         assertTrue(vault.getSession(1).closed, "closed");
         assertEq(handler.closed(), 1, "and the handler counted it");
 
-        handler.openSession(0, 0, 1, 1_000_000, 7 days);
+        handler.openSession(0, 0, 1, 1_000_000, 1_000_000, 7 days);
         handler.closeAfterTheWindow(2);
         assertTrue(vault.getSession(2).closed, "closed out of its own window");
         assertEq(handler.closed(), 2, "both closes counted");
@@ -398,6 +451,17 @@ contract NullFetchVaultInvariantTest is TestFhevm {
         returns (externalEuint64 handle, bytes memory proof)
     {
         return encryptUint64(value, target, user);
+    }
+
+    function encryptTwoFor(uint64 first, uint64 second, address target, address user)
+        external
+        returns (externalEuint64 firstHandle, externalEuint64 secondHandle, bytes memory proof)
+    {
+        TypedValue[] memory values = new TypedValue[](2);
+        values[0] = tvUint64(first);
+        values[1] = tvUint64(second);
+        EncryptedInput memory input = encryptValues(values, target, user);
+        return (externalEuint64.wrap(input._h[0]), externalEuint64.wrap(input._h[1]), input._ip);
     }
 
     function plainOf(bytes32 handle) external returns (uint64) {

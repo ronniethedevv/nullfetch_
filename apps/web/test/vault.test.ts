@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { Amount } from "../src/lib/amounts.ts";
 import {
+  dailyAllowance,
   expiryFromDays,
   inOfferOrder,
   isLinkableEndpoint,
@@ -14,6 +16,7 @@ import { remaining } from "../src/screens/buyer/AppsCard.tsx";
 
 const GRACE = 7_200n;
 const NOW = 1_800_000_000n;
+const DAY = Math.floor(Number(NOW) / 86_400);
 
 function session(overrides: Partial<Session> = {}): Session {
   return {
@@ -24,11 +27,45 @@ function session(overrides: Partial<Session> = {}): Session {
     expiresAt: NOW + 3_600n,
     revokedAt: 0n,
     closed: false,
+    day: DAY,
     setAside: `0x${"ab".repeat(32)}`,
     spent: `0x${"cd".repeat(32)}`,
+    dailyLimit: `0x${"ef".repeat(32)}`,
+    dayCeiling: `0x${"01".repeat(32)}`,
     ...overrides,
   };
 }
+
+describe("what an app may use in a day", () => {
+  const amounts = (setAside: Amount, spent: Amount, limit: Amount, ceiling: Amount) => {
+    const row = session();
+    const known = new Map([
+      [row.setAside, setAside],
+      [row.spent, spent],
+      [row.dailyLimit, limit],
+      [row.dayCeiling, ceiling],
+    ]);
+    return (at: number) => dailyAllowance(row, (handle) => known.get(handle) ?? "refused", at);
+  };
+  const now = Number(NOW);
+
+  it("is what is left of today's share, and the whole of it again tomorrow", () => {
+    const left = amounts(10_000n, 2_500n, 3_000n, 3_000n);
+    expect(left(now)).toEqual({ limit: 3_000n, left: 500n });
+    expect(left(now + 86_400)).toEqual({ limit: 3_000n, left: 3_000n });
+  });
+
+  it("is never more than what is left of the session", () => {
+    expect(amounts(10_000n, 9_000n, 3_000n, 9_000n)(now + 86_400)).toEqual({ limit: 3_000n, left: 1_000n });
+    expect(amounts(10_000n, 3_000n, 3_000n, 3_000n)(now)).toEqual({ limit: 3_000n, left: 0n });
+  });
+
+  it("is not there for a session with no daily limit, or before every number is", () => {
+    expect(amounts(10_000n, 0n, 10_000n, 10_000n)(now)).toBeUndefined();
+    expect(amounts(10_000n, 0n, 3_000n, "reading")(now)).toBeUndefined();
+    expect(amounts("hidden", "hidden", "hidden", "hidden")(now)).toBeUndefined();
+  });
+});
 
 describe("a session's end", () => {
   it("is the expiry when it was never revoked", () => {

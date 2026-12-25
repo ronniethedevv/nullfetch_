@@ -65,6 +65,9 @@ async function setUp(api: Handler, options: Partial<GateOptions> = {}, setAside 
     closed: false,
     setAside,
     spent: 0n,
+    dailyLimit: setAside,
+    dayCeiling: setAside,
+    day: 0,
   };
   const gate = await createGate({
     ...LISTING,

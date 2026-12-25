@@ -64,6 +64,7 @@ export function ApproveCard({
   const [known, setKnown] = useState<bigint | undefined>(undefined);
   const [label, setLabel] = useState("");
   const [capTyped, setCapTyped] = useState<string | undefined>(undefined);
+  const [dailyInput, setDailyInput] = useState("");
   const [days, setDays] = useState<number>(7);
   const [mode, setMode] = useState<"generate" | "address">("generate");
   const [pastedAddress, setPastedAddress] = useState("");
@@ -82,6 +83,8 @@ export function ApproveCard({
   const asking = agent === "damaged" ? undefined : agent;
   const capInput = capTyped ?? (asking === undefined ? "1" : "");
   const cap = parseAmount(capInput, TOKEN_DECIMALS);
+  /** Left empty, the cap: a limit that never binds. The chain is given two encrypted numbers either way. */
+  const daily = dailyInput.trim().length === 0 ? cap : parseAmount(dailyInput, TOKEN_DECIMALS);
   const generates = asking === undefined && mode === "generate";
   /** The key the app already holds. A generated one is made when Approve is pressed. */
   const appAddress = asking ?? (isAddress(pastedAddress) ? pastedAddress : undefined);
@@ -99,6 +102,8 @@ export function ApproveCard({
     canApprove(chosen, known) &&
     cap !== undefined &&
     cap > 0n &&
+    daily !== undefined &&
+    daily > 0n &&
     !nothingToSpend &&
     (generates || appAddress !== undefined) &&
     (asking === undefined || checked === asking) &&
@@ -153,6 +158,7 @@ export function ApproveCard({
     setShown(null);
     setLabel("");
     setCapTyped(undefined);
+    setDailyInput("");
     setPastedAddress("");
     // Or the finished transaction would go on blocking the button.
     open.reset();
@@ -324,6 +330,20 @@ export function ApproveCard({
         />
       </label>
 
+      <label>
+        Most in one day, if you want a limit
+        <input
+          inputMode="decimal"
+          value={dailyInput}
+          onChange={(event) => setDailyInput(event.target.value)}
+          placeholder="No daily limit"
+          aria-invalid={dailyInput.trim().length > 0 && (daily === undefined || daily === 0n)}
+        />
+      </label>
+      {cap !== undefined && daily !== undefined && dailyInput.trim().length > 0 && daily >= cap ? (
+        <p className="dim small">That is not less than the cap, so it limits nothing.</p>
+      ) : null}
+
       <fieldset>
         <legend>Expires in</legend>
         <div className="seg">
@@ -366,7 +386,7 @@ export function ApproveCard({
         className="primary wide"
         disabled={!ready}
         onClick={() => {
-          if (chosen === undefined || cap === undefined) return;
+          if (chosen === undefined || cap === undefined || daily === undefined) return;
           const key = generates ? generateSessionKey() : null;
           setGenerated(key);
           const keyAddress = key?.address ?? appAddress;
@@ -375,14 +395,17 @@ export function ApproveCard({
           // Encrypted for the vault, because the vault is what imports it with `fromExternal`.
           encrypt.mutate(
             {
-              values: [{ value: cap, type: "euint64" }],
+              values: [
+                { value: cap, type: "euint64" },
+                { value: daily, type: "euint64" },
+              ],
               contractAddress: deployment.vault,
               userAddress: account,
             },
             {
               onSuccess: (result) => {
-                const encrypted = result.encryptedValues[0];
-                if (encrypted === undefined) return;
+                const [encryptedCap, encryptedDaily] = result.encryptedValues;
+                if (encryptedCap === undefined || encryptedDaily === undefined) return;
                 open.writeContract({
                   address: deployment.vault,
                   abi: VAULT_ABI,
@@ -390,7 +413,8 @@ export function ApproveCard({
                   args: [
                     chosen.apiId,
                     keyAddress,
-                    encrypted as Hex,
+                    encryptedCap as Hex,
+                    encryptedDaily as Hex,
                     result.inputProof,
                     expiryFromDays(days, BigInt(Math.floor(Date.now() / 1000))),
                   ],
@@ -402,7 +426,7 @@ export function ApproveCard({
         }}
       >
         {encrypt.isPending
-          ? "Encrypting the cap"
+          ? "Encrypting the amounts"
           : open.isPending
             ? "Check your wallet"
             : open.data !== undefined
@@ -411,8 +435,8 @@ export function ApproveCard({
       </button>
 
       <p className="dim small">
-        The cap is encrypted before it is sent, which can take half a minute. The set-aside is the smaller of the cap
-        and your balance.
+        Both amounts are encrypted before they are sent, which can take half a minute. The set-aside is the smaller of
+        the cap and your balance. A daily limit starts again at midnight UTC, and binds the app and the seller alike.
       </p>
 
       <TxState

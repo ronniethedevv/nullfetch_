@@ -4,7 +4,7 @@ import type { GateErrorCode } from "@nullfetch/client";
  * The HTTP status each rejection carries.
  *
  * 403 for a session that may not be used, 401 for a request that is not provably from the session
- * key, 409 for a nonce already seen, 402 for an allowance that is spent, 404 for a route the seller
+ * key, 409 for a nonce already seen, 402 for an allowance that is spent, or spent for today, 404 for a route the seller
  * does not sell, 413 for a body over the seller's limit, 502 for an API that did not answer, and 503 for
  * what a wait will mend: a session whose amounts are not decrypted yet, or a gate that cannot see the
  * chain. Nothing here depends on who the caller is at the network level, because many agents share a few
@@ -18,6 +18,7 @@ export const REJECTION_STATUS: Record<GateErrorCode, number> = {
   stale_request: 401,
   replay: 409,
   allowance_exhausted: 402,
+  daily_limit_reached: 402,
   route_not_served: 404,
   session_not_ready: 503,
   chain_unavailable: 503,

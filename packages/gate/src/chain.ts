@@ -1,7 +1,7 @@
 import type { Address, Hex, PublicClient } from "viem";
 import { GateStartupError } from "./errors.ts";
 import type { SessionSource } from "./gate.ts";
-import { blockReason } from "./sessions.ts";
+import { blockReason, isReadable } from "./sessions.ts";
 import type { SessionRecord } from "./sessions.ts";
 import { VAULT_ABI } from "./vault-abi.ts";
 import { retryAfterMs, stillPending } from "./wait.ts";
@@ -33,7 +33,7 @@ export interface ChainSessionSourceOptions {
   onUnread?: (sessionId: bigint, error: unknown) => void;
 }
 
-/** A session on the chain, and how reading its two amounts is going. */
+/** A session on the chain, and how reading its amounts is going. */
 interface KnownSession {
   record: SessionRecord;
   /** `spent` has to be read again: the session is new, or a settlement has landed since. */
@@ -241,16 +241,12 @@ export async function createChainSessionSource(options: ChainSessionSourceOption
     const now = Date.now();
     return [...known.values()]
       .filter((entry) => !entry.reading && entry.tryAgainAt <= now && isMissingAmounts(entry))
-      .sort((a, b) => a.failures - b.failures || Number(isUsable(a)) - Number(isUsable(b)))[0];
+      .sort((a, b) => a.failures - b.failures || Number(isReadable(a.record)) - Number(isReadable(b.record)))[0];
   }
 
   /** A session that has ended needs none: it takes no more calls, and settling one goes by what the gate metered. */
   function isMissingAmounts(entry: KnownSession): boolean {
-    return (entry.spentDirty || !isUsable(entry)) && blockReason(entry.record, lastBlockTime) === null;
-  }
-
-  function isUsable({ record }: KnownSession): boolean {
-    return record.setAside !== undefined && record.spent !== undefined;
+    return (entry.spentDirty || !isReadable(entry.record)) && blockReason(entry.record, lastBlockTime) === null;
   }
 
   async function readOne(entry: KnownSession): Promise<void> {
@@ -271,9 +267,13 @@ export async function createChainSessionSource(options: ChainSessionSourceOption
   /**
    * Reads a session's handles and decrypts those that are needed.
    *
-   * `setAside` is fixed for the life of a session, so it is decrypted once: asking for it again after every
-   * settlement would spend the relayer's time on a number that cannot have moved. `spent` is decrypted when the
-   * session first appears and after every settlement that named it.
+   * `setAside` and `dailyLimit` are fixed for the life of a session, so they are decrypted once: asking for them
+   * again after every settlement would spend the relayer's time on numbers that cannot have moved. `spent` is
+   * decrypted when the session first appears and after every settlement that named it, and `dayCeiling` with the
+   * first settlement of each day.
+   *
+   * `spent`, `dayCeiling` and `day` are taken over together or not at all. A new `spent` beside an old `day` would
+   * read as a day not yet settled on, and hand out the whole limit again on top of what the day has already used.
    */
   async function decryptInto(entry: KnownSession): Promise<void> {
     const { record, settlements } = entry;
@@ -286,10 +286,12 @@ export async function createChainSessionSource(options: ChainSessionSourceOption
     record.expiresAt = session.expiresAt;
     record.pricePerCall = session.pricePerCall;
 
-    const needed: Hex[] = [];
-    if (record.setAside === undefined) needed.push(session.setAside);
-    if (entry.spentDirty) needed.push(session.spent);
-    const encrypted = needed.filter((handle) => handle !== ZERO_HANDLE);
+    const needed = new Set<Hex>();
+    if (record.setAside === undefined) needed.add(session.setAside);
+    if (record.dailyLimit === undefined) needed.add(session.dailyLimit);
+    if (entry.spentDirty) needed.add(session.spent);
+    if (entry.spentDirty && record.day !== session.day) needed.add(session.dayCeiling);
+    const encrypted = [...needed].filter((handle) => handle !== ZERO_HANDLE);
     const values = encrypted.length === 0 ? new Map<Hex, bigint>() : await decryptor.decrypt(encrypted);
     const valueOf = (handle: Hex): bigint | undefined => (handle === ZERO_HANDLE ? 0n : values.get(handle));
 
@@ -299,16 +301,24 @@ export async function createChainSessionSource(options: ChainSessionSourceOption
       const setAside = valueOf(session.setAside);
       if (setAside !== undefined) record.setAside = setAside;
     }
+    if (record.dailyLimit === undefined) {
+      const dailyLimit = valueOf(session.dailyLimit);
+      if (dailyLimit !== undefined) record.dailyLimit = dailyLimit;
+    }
     if (entry.spentDirty) {
       const spent = valueOf(session.spent);
-      if (spent !== undefined) {
-        // What a session has spent only goes up, so the larger of two answers is the later one.
-        if (record.spent === undefined || spent > record.spent) record.spent = spent;
+      const dayCeiling = record.day === session.day ? record.dayCeiling : valueOf(session.dayCeiling);
+      if (spent !== undefined && dayCeiling !== undefined) {
+        // Neither the day nor what has been spent ever goes back, so an answer that is behind in either is the
+        // older one: a public endpoint is many nodes.
+        if (spent >= (record.spent ?? 0n) && session.day >= (record.day ?? 0)) {
+          Object.assign(record, { spent, dayCeiling, day: session.day });
+        }
         if (entry.settlements === settlements) entry.spentDirty = false;
       }
     }
     // A failure like any other, so that it is asked for again after a pause and not at once, over and over.
-    if (needed.some((handle) => valueOf(handle) === undefined)) throw new Error("The relayer left an amount out.");
+    if ([...needed].some((handle) => valueOf(handle) === undefined)) throw new Error("The relayer left an amount out.");
   }
 }
 

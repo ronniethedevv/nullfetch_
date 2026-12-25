@@ -21,7 +21,7 @@ import type { Hex } from "viem";
  * The buyer dashboard.
  *
  * One permit covers every encrypted number on the screen, so the balance handle and each session's
- * two handles are gathered here and revealed together: a buyer who presses Show on the balance
+ * four handles are gathered here and revealed together: a buyer who presses Show on the balance
  * should not be asked to sign again for a row underneath it.
  */
 export function BuyerScreen(): React.ReactElement {
@@ -43,6 +43,10 @@ export function BuyerScreen(): React.ReactElement {
   const handles: Hex[] = [];
   if (balanceHandle !== undefined) handles.push(balanceHandle);
   for (const session of sessions) handles.push(session.setAside, session.spent);
+  // After the rest, because the first ones are asked for first, and only where there is another day to spend in.
+  for (const session of sessions) {
+    if (!session.closed && session.revokedAt === 0n) handles.push(session.dailyLimit, session.dayCeiling);
+  }
   const reveal = useReveal(deployment?.vault, handles);
 
   // The red notice above the tabs already explains an undeployed chain, so this adds nothing.

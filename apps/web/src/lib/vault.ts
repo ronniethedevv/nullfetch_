@@ -5,6 +5,7 @@ import type { Amount } from "./amounts.ts";
 // `npm run abi:gate:check`. Importing the generated file rather than copying it keeps the app from
 // drifting away from the deployed contract, which is the failure a hand-copied ABI always ends in.
 import { VAULT_ABI } from "../../../../packages/gate/src/vault-abi.ts";
+import { ceilingOn, dayOf } from "../../../../packages/gate/src/sessions.ts";
 
 export { VAULT_ABI };
 
@@ -18,7 +19,7 @@ export interface Api {
   endpoint: string;
 }
 
-/** `getSession` returns this. `setAside` and `spent` are handles, not numbers. */
+/** `getSession` returns this. The last four are handles, not numbers. */
 export interface Session {
   buyer: Address;
   apiId: bigint;
@@ -27,8 +28,12 @@ export interface Session {
   expiresAt: bigint;
   revokedAt: bigint;
   closed: boolean;
+  /** The UTC day `dayCeiling` is for. */
+  day: number;
   setAside: Hex;
   spent: Hex;
+  dailyLimit: Hex;
+  dayCeiling: Hex;
 }
 
 /**
@@ -95,6 +100,31 @@ export function spentPercent(setAside: Amount, spent: Amount): number | undefine
   if (typeof setAside !== "bigint" || typeof spent !== "bigint") return undefined;
   if (setAside <= 0n) return 0;
   return spent >= setAside ? 100 : Number((spent * 100n) / setAside);
+}
+
+/**
+ * What an app may use in a day, and how much of that is left today.
+ *
+ * `undefined` until all four numbers are revealed, and for a session with no daily limit, which on chain is one with
+ * a limit as large as its set-aside. The rule is the gate's own, so the two cannot disagree. Usage the seller has not
+ * settled yet is not in it, here as in every other figure on the page.
+ */
+export function dailyAllowance(
+  session: Session,
+  read: (handle: Hex) => Amount,
+  nowSeconds: number,
+): { limit: bigint; left: bigint } | undefined {
+  const setAside = read(session.setAside);
+  const spent = read(session.spent);
+  const dailyLimit = read(session.dailyLimit);
+  const dayCeiling = read(session.dayCeiling);
+  if (typeof setAside !== "bigint" || typeof spent !== "bigint") return undefined;
+  if (typeof dailyLimit !== "bigint" || typeof dayCeiling !== "bigint") return undefined;
+  if (dailyLimit >= setAside) return undefined;
+  const { buyer, apiId, sessionKey, pricePerCall, expiresAt, revokedAt, closed, day } = session;
+  const known = { sessionId: 0n, buyer, apiId, sessionKey, pricePerCall, expiresAt, revokedAt, closed, day };
+  const ceiling = ceilingOn({ ...known, setAside, spent, dailyLimit, dayCeiling }, dayOf(nowSeconds));
+  return { limit: dailyLimit, left: ceiling > spent ? ceiling - spent : 0n };
 }
 
 /**

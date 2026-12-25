@@ -14,20 +14,23 @@ export const ORIGIN = "https://gate.example.com";
 export const CHAIN_ID = 97;
 export const API_ID = 3n;
 export const PRICE = 1_000n;
+/** A UTC day, as the contract counts them. */
+export const TODAY = 20_834;
 
 /**
  * A session the tests can bend.
  *
  * `setAside` and `spent` take an explicit `undefined`, which is how a session that the settler has
  * not decrypted yet looks, and the gate has to treat that as "nothing available" rather than zero.
+ *
+ * With no daily limit unless the test sets one, which on chain is a limit as large as the set-aside.
  */
-type SessionOverrides = Partial<Omit<SessionRecord, "setAside" | "spent">> & {
-  setAside?: bigint | undefined;
-  spent?: bigint | undefined;
-};
+type Amounts = "setAside" | "spent" | "dailyLimit" | "dayCeiling";
+type SessionOverrides = Partial<Omit<SessionRecord, Amounts>> & { [Name in Amounts]?: bigint | undefined };
 
 export function makeSession(overrides: SessionOverrides = {}): SessionRecord {
-  const base: SessionRecord = {
+  const setAside = "setAside" in overrides ? overrides.setAside : 10_000n;
+  const session = {
     sessionId: 7n,
     buyer: "0x2222222222222222222222222222222222222222",
     apiId: API_ID,
@@ -36,19 +39,17 @@ export function makeSession(overrides: SessionOverrides = {}): SessionRecord {
     expiresAt: 2_000_000_000n,
     revokedAt: 0n,
     closed: false,
-    setAside: 10_000n,
+    setAside,
     spent: 0n,
+    dailyLimit: setAside,
+    dayCeiling: setAside,
+    day: TODAY,
+    ...overrides,
   };
-
-  for (const [key, value] of Object.entries(overrides)) {
-    if (value === undefined) {
-      // An explicit undefined means "not decrypted yet", which is an absent property, not a zero.
-      delete base[key as keyof SessionRecord];
-    } else {
-      Object.assign(base, { [key]: value });
-    }
-  }
-  return base;
+  // An explicit undefined means "not decrypted yet", which is an absent property, not a zero.
+  return Object.fromEntries(
+    Object.entries(session).filter(([, value]) => value !== undefined),
+  ) as unknown as SessionRecord;
 }
 
 /**

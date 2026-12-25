@@ -499,17 +499,23 @@ async function main(): Promise<void> {
   // than the block read here, so the margin has to be added rather than subtracted.
   const expiresAt = latest.timestamp + BigInt(minDuration) + 600n;
   const capInput = await buyerSdk.encrypt({
-    values: [{ value: options.cap, type: "euint64" }],
+    // The cap twice: no daily limit.
+    values: [
+      { value: options.cap, type: "euint64" },
+      { value: options.cap, type: "euint64" },
+    ],
     contractAddress: addresses.vault,
     userAddress: buyer.address,
   });
-  const encryptedCap = capInput.encryptedValues[0];
-  if (encryptedCap === undefined) throw new Error("The relayer returned no encrypted cap.");
+  const [encryptedCap, encryptedDaily] = capInput.encryptedValues;
+  if (encryptedCap === undefined || encryptedDaily === undefined) {
+    throw new Error("The relayer returned no encrypted cap.");
+  }
   const opened = await send("openSession", "buyer", {
     address: addresses.vault,
     abi: VAULT_ABI,
     functionName: "openSession",
-    args: [apiId, sessionAccount.address, encryptedCap as Hex, capInput.inputProof, expiresAt],
+    args: [apiId, sessionAccount.address, encryptedCap as Hex, encryptedDaily as Hex, capInput.inputProof, expiresAt],
     account: buyer,
     chain: bscTestnet,
   });

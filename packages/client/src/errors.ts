@@ -19,6 +19,7 @@ export type ClientErrorCode = (typeof CLIENT_ERROR_CODES)[number];
 /** Codes a gate answers with, none of which costs anything. Kept here so the client and the gate cannot drift apart. */
 export const GATE_ERROR_CODES = [
   "allowance_exhausted",
+  "daily_limit_reached",
   "session_revoked",
   "session_expired",
   "unknown_session",

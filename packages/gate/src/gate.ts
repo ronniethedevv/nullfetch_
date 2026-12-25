@@ -8,6 +8,7 @@ import { parseRoutes } from "./routes.ts";
 import type { Route } from "./routes.ts";
 import { loadState, saveState } from "./state.ts";
 import type { PersistedState } from "./state.ts";
+import { dayOf, isReadable } from "./sessions.ts";
 import type { SessionRecord } from "./sessions.ts";
 import { createUpstream } from "./upstream.ts";
 import type { Caller, ForwardMode } from "./upstream.ts";
@@ -181,9 +182,9 @@ export async function createGate(options: GateOptions): Promise<Gate> {
     const seen = new Set<string>();
     for (const session of sessions) {
       if (session.apiId !== options.apiId) continue;
-      // A session with nothing set aside cannot pay for a call, so holding it would only let empty
-      // sessions fill the cache.
-      if (session.setAside !== undefined && session.setAside === 0n) continue;
+      // A session with nothing set aside, or nothing to spend in a day, cannot pay for a call, so holding it
+      // would only let empty sessions fill the cache.
+      if (session.setAside === 0n || session.dailyLimit === 0n) continue;
       const key = session.sessionId.toString(10);
       seen.add(key);
       cache.set(key, session);
@@ -196,6 +197,11 @@ export async function createGate(options: GateOptions): Promise<Gate> {
   function chain(): ChainView {
     const secondsBehind = Math.max(0, now() - options.sessions.lastBlockTime());
     return { secondsBehind, takingCalls: secondsBehind <= MAX_CHAIN_AGE_SECONDS };
+  }
+
+  /** The chain's day, by the last block read. See `AllowanceLedger.remaining` for why not the clock's. */
+  function today(): number {
+    return dayOf(options.sessions.lastBlockTime());
   }
 
   let catchingUp: Promise<void> | undefined;
@@ -244,8 +250,8 @@ export async function createGate(options: GateOptions): Promise<Gate> {
         return {
           sessionId: session.sessionId.toString(10),
           pricePerCall: session.pricePerCall.toString(10),
-          remaining: ledger.remaining(session).toString(10),
-          callsLeft: ledger.callsLeft(session).toString(10),
+          remaining: ledger.remaining(session, today()).toString(10),
+          callsLeft: ledger.callsLeft(session, today()).toString(10),
           reported: usage.reported.toString(10),
           unsettled: usage.unsettled.toString(10),
         };
@@ -272,14 +278,15 @@ export async function createGate(options: GateOptions): Promise<Gate> {
       const units = sold.unitsFor(method, path);
       if (units === undefined) throw new GateRejection("route_not_served");
       // The session is open, and what it can pay has not been decrypted yet. Nothing is served on a guess.
-      if (verified.session.setAside === undefined || verified.session.spent === undefined) {
-        throw new GateRejection("session_not_ready");
-      }
+      if (!isReadable(verified.session)) throw new GateRejection("session_not_ready");
 
       // Reserved before the request is dispatched, so the gate never has more calls in flight for a
       // session than it can pay for. See AllowanceLedger for why checking after serving is wrong.
-      const reservation = ledger.reserve(verified.session, units);
-      if (reservation === null) throw new GateRejection("allowance_exhausted");
+      const reservation = ledger.reserve(verified.session, today(), units);
+      if (reservation === null) {
+        const waits = ledger.canPayAnotherDay(verified.session, units);
+        throw new GateRejection(waits ? "daily_limit_reached" : "allowance_exhausted");
+      }
 
       return dispatch(verified.session, reservation, request, { method, path, units });
     },

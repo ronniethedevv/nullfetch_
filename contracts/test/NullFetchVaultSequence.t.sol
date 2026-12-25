@@ -51,7 +51,7 @@ contract NullFetchVaultSequenceTest is TestFhevm {
     function _open(address key, uint64 cap, uint64 dur) internal returns (uint256) {
         (externalEuint64 e, bytes memory p) = encryptUint64(cap, address(vault), buyer);
         vm.prank(buyer);
-        return vault.openSession(apiId, key, e, p, uint64(block.timestamp) + dur);
+        return vault.openSession(apiId, key, e, e, p, uint64(block.timestamp) + dur);
     }
 
     function _batch(address who, uint256[] memory ids, uint64[] memory totals) internal {

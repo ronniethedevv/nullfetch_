@@ -397,6 +397,8 @@ const REFUSED: Readonly<Record<GateErrorCode, string>> = {
   ...GATE_ERROR_HELP,
   allowance_exhausted:
     "There is not enough left of the budget for that call. A cheaper one may still go through. Use connect to ask for a new budget.",
+  daily_limit_reached:
+    "That call would go over what the person who approved this allows in one day. A cheaper one may still go through. More becomes available at midnight UTC. Do not ask for a new approval to get around it.",
   session_revoked: "The person who approved this has stopped it. Ask them before you use connect again.",
   session_expired: "The approval has run out. Use connect to ask for a new one.",
   unknown_session:

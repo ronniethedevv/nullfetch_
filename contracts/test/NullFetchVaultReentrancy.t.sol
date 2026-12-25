@@ -104,7 +104,7 @@ contract NullFetchVaultReentrancyTest is TestFhevm {
     function _open(address who, uint64 cap) internal returns (uint256) {
         (externalEuint64 e, bytes memory p) = encryptUint64(cap, address(vault), who);
         vm.prank(who);
-        return vault.openSession(apiId, makeAddr("appKey"), e, p, uint64(block.timestamp) + 7 days);
+        return vault.openSession(apiId, makeAddr("appKey"), e, e, p, uint64(block.timestamp) + 7 days);
     }
 
     function _held() internal returns (uint64) {

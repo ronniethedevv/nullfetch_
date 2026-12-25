@@ -19,6 +19,7 @@ import {
   makeClient,
   makeSession,
   signed,
+  TODAY,
 } from "./helpers.ts";
 
 const NOW = 1_700_000_000;
@@ -477,6 +478,8 @@ describe("when a session's amounts are not decrypted yet", () => {
     ["either of them", { setAside: undefined, spent: undefined }],
     ["what it may spend", { setAside: undefined }],
     ["what it has spent, which is not nothing", { spent: undefined }],
+    ["what it may spend in a day", { dailyLimit: undefined }],
+    ["what it may still spend today", { dayCeiling: undefined }],
   ])("serves nothing and says to wait, when it cannot read %s", async (_, unread) => {
     const api = upstream();
     const gate = await buildGate({
@@ -497,7 +500,7 @@ describe("when a session's amounts are not decrypted yet", () => {
     const client = makeClient({ now: () => NOW });
     await expect(gate.handle(await signed(client, "/rpc"))).rejects.toMatchObject({ code: "session_not_ready" });
 
-    Object.assign(session, { setAside: 10_000n, spent: 0n });
+    Object.assign(session, { setAside: 10_000n, spent: 0n, dailyLimit: 10_000n, dayCeiling: 10_000n, day: TODAY });
 
     expect((await gate.handle(await signed(client, "/rpc"))).charged).toBe(true);
   });
@@ -513,6 +516,74 @@ describe("when a session's amounts are not decrypted yet", () => {
     await expect(gate.handle(await signed(client, "/other"))).rejects.toMatchObject({ code: "route_not_served" });
     session.revokedAt = BigInt(NOW - 1);
     await expect(gate.handle(await signed(client, "/v1/a"))).rejects.toMatchObject({ code: "session_revoked" });
+  });
+});
+
+describe("a daily limit", () => {
+  const MIDNIGHT = (TODAY + 1) * 86_400;
+  /** Three calls a day, out of a budget of ten. */
+  const limited = (overrides = {}) => makeSession({ dailyLimit: 3_000n, dayCeiling: 3_000n, ...overrides });
+
+  async function gateAt(seconds: number, session = limited(), routes?: string[]) {
+    const source = fakeSource([session]);
+    source.lastBlock = seconds;
+    const gate = await buildGate({
+      sessions: source,
+      now: () => seconds,
+      ...(routes === undefined ? {} : { routes }),
+    });
+    const client = makeClient({ now: () => seconds });
+    return { source, gate, call: async (path = "/rpc") => gate.handle(await signed(client, path)) };
+  }
+
+  it("stops a session for the day with most of its budget left, and says which of the two it was", async () => {
+    const { gate, call } = await gateAt(MIDNIGHT - 100);
+    for (let made = 0; made < 3; made += 1) expect((await call()).charged).toBe(true);
+
+    await expect(call()).rejects.toMatchObject({ code: "daily_limit_reached", status: 402 });
+    expect(gate.snapshot()[0]).toMatchObject({ remaining: "0", callsLeft: "0", unsettled: "3000" });
+  });
+
+  it("goes by the day of the last block, not by its own clock", async () => {
+    const { source, call } = await gateAt(MIDNIGHT - 30);
+    for (let made = 0; made < 3; made += 1) await call();
+    // The clock has not moved here, and the chain has: what the contract will go by is the chain.
+    source.lastBlock = MIDNIGHT - 1;
+    await expect(call()).rejects.toMatchObject({ code: "daily_limit_reached" });
+    source.lastBlock = MIDNIGHT;
+    // The three are not settled yet, so they count on the new day. The contract would count them there too.
+    await expect(call()).rejects.toMatchObject({ code: "daily_limit_reached" });
+  });
+
+  it("allows the whole limit again on a new day, once the day before is settled", async () => {
+    const session = limited();
+    const { source, gate, call } = await gateAt(MIDNIGHT - 30, session);
+    for (let made = 0; made < 3; made += 1) await call();
+    gate.ledger.markSettled(7n, 3_000n);
+    session.spent = 3_000n;
+
+    source.lastBlock = MIDNIGHT;
+    for (let made = 0; made < 3; made += 1) expect((await call()).charged).toBe(true);
+    await expect(call()).rejects.toMatchObject({ code: "daily_limit_reached" });
+  });
+
+  it("calls it spent when tomorrow would not help either", async () => {
+    // The set-aside is down to one call, so a dear one has no day it could go through on.
+    const nearlyDone = limited({ spent: 9_000n, dayCeiling: 10_000n });
+    const { call } = await gateAt(MIDNIGHT - 100, nearlyDone, ["GET /v1/*", "GET /v1/dear x2"]);
+    await expect(call("/v1/dear")).rejects.toMatchObject({ code: "allowance_exhausted" });
+    expect((await call("/v1/cheap")).charged).toBe(true);
+    await expect(call("/v1/cheap")).rejects.toMatchObject({ code: "allowance_exhausted" });
+
+    // And one that costs more than a whole day's limit never can.
+    const { call: other } = await gateAt(MIDNIGHT - 100, limited(), ["GET /v1/*", "GET /v1/dear x4"]);
+    await expect(other("/v1/dear")).rejects.toMatchObject({ code: "allowance_exhausted" });
+  });
+
+  it("does not hold a session that can spend nothing in a day", async () => {
+    const { gate, call } = await gateAt(MIDNIGHT - 100, limited({ dailyLimit: 0n, dayCeiling: 0n }));
+    expect(gate.snapshot()).toEqual([]);
+    await expect(call()).rejects.toMatchObject({ code: "unknown_session" });
   });
 });
 

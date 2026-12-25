@@ -308,12 +308,27 @@ export const VAULT_ABI = [
             "internalType": "bool"
           },
           {
+            "name": "day",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
             "name": "setAside",
             "type": "bytes32",
             "internalType": "euint64"
           },
           {
             "name": "spent",
+            "type": "bytes32",
+            "internalType": "euint64"
+          },
+          {
+            "name": "dailyLimit",
+            "type": "bytes32",
+            "internalType": "euint64"
+          },
+          {
+            "name": "dayCeiling",
             "type": "bytes32",
             "internalType": "euint64"
           }
@@ -429,6 +444,11 @@ export const VAULT_ABI = [
         "internalType": "externalEuint64"
       },
       {
+        "name": "encryptedDailyLimit",
+        "type": "bytes32",
+        "internalType": "externalEuint64"
+      },
+      {
         "name": "inputProof",
         "type": "bytes",
         "internalType": "bytes"
@@ -456,6 +476,29 @@ export const VAULT_ABI = [
         "name": "sessionId",
         "type": "uint256",
         "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "refund",
+    "inputs": [
+      {
+        "name": "sessionId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "encryptedAmount",
+        "type": "bytes32",
+        "internalType": "externalEuint64"
+      },
+      {
+        "name": "inputProof",
+        "type": "bytes",
+        "internalType": "bytes"
       }
     ],
     "outputs": [],
@@ -707,6 +750,25 @@ export const VAULT_ABI = [
     "type": "event",
     "name": "Deposited",
     "inputs": [
+      {
+        "name": "buyer",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "Refunded",
+    "inputs": [
+      {
+        "name": "sessionId",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
       {
         "name": "buyer",
         "type": "address",
@@ -989,6 +1051,17 @@ export const VAULT_ABI = [
     "inputs": [
       {
         "name": "caller",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "NothingToRefund",
+    "inputs": [
+      {
+        "name": "owner",
         "type": "address",
         "internalType": "address"
       }

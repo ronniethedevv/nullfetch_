@@ -81,7 +81,7 @@ contract NullFetchVaultSessionTest is TestFhevm {
         (externalEuint64 encrypted, bytes memory proof) = encryptUint64(cap, address(vault), who);
         resetHCU();
         vm.prank(who);
-        sessionId = vault.openSession(api, key, encrypted, proof, expiresAt);
+        sessionId = vault.openSession(api, key, encrypted, encrypted, proof, expiresAt);
     }
 
     function _defaultExpiry() internal view returns (uint64) {
@@ -155,7 +155,7 @@ contract NullFetchVaultSessionTest is TestFhevm {
         vm.expectEmit(true, true, true, true, address(vault));
         emit SessionOpened(1, buyer, apiId, appKey, 1_000, expiresAt);
         vm.prank(buyer);
-        uint256 sessionId = vault.openSession(apiId, appKey, cap, proof, expiresAt);
+        uint256 sessionId = vault.openSession(apiId, appKey, cap, cap, proof, expiresAt);
 
         assertEq(sessionId, 1, "ids start at 1");
         assertEq(vault.sessionCount(), 1);
@@ -200,7 +200,7 @@ contract NullFetchVaultSessionTest is TestFhevm {
         (externalEuint64 cap, bytes memory proof) = encryptUint64(1, address(vault), buyer);
         vm.prank(buyer);
         vm.expectRevert(abi.encodeWithSelector(NullFetchVault.UnknownApi.selector, 7));
-        vault.openSession(7, appKey, cap, proof, _defaultExpiry());
+        vault.openSession(7, appKey, cap, cap, proof, _defaultExpiry());
     }
 
     function test_openSessionRejectsAnInactiveApi() public {
@@ -210,14 +210,14 @@ contract NullFetchVaultSessionTest is TestFhevm {
         (externalEuint64 cap, bytes memory proof) = encryptUint64(1, address(vault), buyer);
         vm.prank(buyer);
         vm.expectRevert(abi.encodeWithSelector(NullFetchVault.ApiInactive.selector, apiId));
-        vault.openSession(apiId, appKey, cap, proof, _defaultExpiry());
+        vault.openSession(apiId, appKey, cap, cap, proof, _defaultExpiry());
     }
 
     function test_openSessionRejectsAZeroSessionKey() public {
         (externalEuint64 cap, bytes memory proof) = encryptUint64(1, address(vault), buyer);
         vm.prank(buyer);
         vm.expectRevert(NullFetchVault.ZeroAddress.selector);
-        vault.openSession(apiId, address(0), cap, proof, _defaultExpiry());
+        vault.openSession(apiId, address(0), cap, cap, proof, _defaultExpiry());
     }
 
     /// `FHE.fromExternal(h, "")` does not verify a proof: it falls through to an ACL check that a
@@ -230,11 +230,20 @@ contract NullFetchVaultSessionTest is TestFhevm {
 
         vm.prank(buyer);
         vm.expectRevert(NullFetchVault.MissingInputProof.selector);
-        vault.openSession(apiId, appKey, externalEuint64.wrap(balanceHandle), "", _defaultExpiry());
+        vault.openSession(
+            apiId,
+            appKey,
+            externalEuint64.wrap(balanceHandle),
+            externalEuint64.wrap(balanceHandle),
+            "",
+            _defaultExpiry()
+        );
 
         vm.prank(buyer);
         vm.expectRevert(NullFetchVault.MissingInputProof.selector);
-        vault.openSession(apiId, appKey, externalEuint64.wrap(bytes32(0)), "", _defaultExpiry());
+        vault.openSession(
+            apiId, appKey, externalEuint64.wrap(bytes32(0)), externalEuint64.wrap(bytes32(0)), "", _defaultExpiry()
+        );
     }
 
     function test_openSessionRejectsAnExpiryBelowMinDuration() public {
@@ -242,7 +251,7 @@ contract NullFetchVaultSessionTest is TestFhevm {
         (externalEuint64 cap, bytes memory proof) = encryptUint64(1, address(vault), buyer);
         vm.prank(buyer);
         vm.expectRevert(abi.encodeWithSelector(NullFetchVault.BadExpiry.selector, tooSoon));
-        vault.openSession(apiId, appKey, cap, proof, tooSoon);
+        vault.openSession(apiId, appKey, cap, cap, proof, tooSoon);
     }
 
     function test_openSessionAcceptsExactlyMinDuration() public {
@@ -256,7 +265,7 @@ contract NullFetchVaultSessionTest is TestFhevm {
         (externalEuint64 cap, bytes memory proof) = encryptUint64(1, address(vault), buyer);
         vm.prank(buyer);
         vm.expectRevert(abi.encodeWithSelector(NullFetchVault.BadExpiry.selector, tooLate));
-        vault.openSession(apiId, appKey, cap, proof, tooLate);
+        vault.openSession(apiId, appKey, cap, cap, proof, tooLate);
     }
 
     function test_openSessionAcceptsExactlyMaxDuration() public {
@@ -282,7 +291,7 @@ contract NullFetchVaultSessionTest is TestFhevm {
         (externalEuint64 encrypted, bytes memory proof) = encryptUint64(1_000, address(vault), buyer);
         vm.prank(buyer);
         vm.expectRevert(abi.encodeWithSelector(NullFetchVault.TooManySessions.selector, buyer, apiId));
-        vault.openSession(apiId, address(uint160(0xB0B)), encrypted, proof, _defaultExpiry());
+        vault.openSession(apiId, address(uint160(0xB0B)), encrypted, encrypted, proof, _defaultExpiry());
     }
 
     // ------------------------------------- I11: one live session per key, per buyer, per API
@@ -294,7 +303,7 @@ contract NullFetchVaultSessionTest is TestFhevm {
         (externalEuint64 cap, bytes memory proof) = encryptUint64(10_000_000, address(vault), buyer);
         vm.prank(buyer);
         vm.expectRevert(abi.encodeWithSelector(NullFetchVault.KeyInUse.selector, appKey, first));
-        vault.openSession(apiId, appKey, cap, proof, _defaultExpiry());
+        vault.openSession(apiId, appKey, cap, cap, proof, _defaultExpiry());
     }
 
     function test_oneKeyCanServeTwoBuyers() public {
@@ -459,7 +468,7 @@ contract NullFetchVaultSessionCostTest is TestFhevm {
 
         resetHCU();
         vm.prank(buyer);
-        vault.openSession(apiId, makeAddr("appKey"), cap, proof, uint64(block.timestamp) + 7 days);
+        vault.openSession(apiId, makeAddr("appKey"), cap, cap, proof, uint64(block.timestamp) + 7 days);
         FhevmHCUMeter memory meter = lastHCU();
 
         emit log_named_uint("openSession HCU", meter.transaction);
