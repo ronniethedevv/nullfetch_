@@ -5,16 +5,18 @@ stays public. `docs/threat-model.md` covers what an attacker gets and what the d
 protect. This document is the detail underneath it.
 
 Everything here is about `contracts/src/NullFetchVault.sol`, the contract deployed at
-`0xA75A504Fa387087eb923911c954BEF3EfbA9B207` on BSC testnet, whose source Sourcify reports as an
+`0x3BEcaAD00C0A5e089c9eE3460a83009dCC47056F` on BSC testnet, whose source Sourcify reports as an
 exact match for that address.
 
-## The four encrypted values
+## The six encrypted values
 
 | Value                       | Who the contract lets read it | Why that party needs it                                                                                                                                                  |
 | --------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | A buyer's balance           | the buyer                     | Nobody else has any reason to know it, and no part of the system needs to.                                                                                               |
 | A session's set-aside       | the buyer, the API's settler  | The settler has to know when an app has reached its limit. It learns the smaller of the cap the buyer chose and that buyer's balance at the time, for that session only. |
 | A session's spending so far | the buyer, the API's settler  | The settler metered it, so it knew the figure before the chain did.                                                                                                      |
+| A session's daily limit     | the buyer, the API's settler  | The settler has to stop serving an app that has reached it. Without a limit this is as large as the set-aside, and only these two can tell.                              |
+| What it may reach today     | the buyer, the API's settler  | The spending so far plus the daily limit, held to the set-aside. It follows from the three above.                                                                        |
 | A seller's revenue          | that seller                   | One total per seller, not one per listing, so it does not say which API earned what.                                                                                     |
 
 Two more encrypted values exist in passing: an amount moving between the vault and the token, and
@@ -33,30 +35,34 @@ prevent that.
 
 **The rows name roles, not addresses, and one role is filled by the API's owner.** The owner chooses
 the settler address when they register a listing, and `updateApi` lets them point it at a different
-one afterwards. `refreshAcl` then grants the new address the set-aside and spending of one session at
-a time. The address it replaced keeps what it already had, because a grant cannot be taken back. So
+one afterwards. `refreshAcl` then grants the new address the four numbers of one session at a time. The address it replaced keeps what it already had, because a grant cannot be taken back. So
 the set of addresses holding the settler role on a given API can grow, and only the owner can grow
 it. Revoking the app is what ends the access that matters, since it stops any further spending.
 
 ## What is public
 
-Everything that is not in the table above. In particular, all eight events, none of which carries an
+Everything that is not in the table above. In particular, all nine events, none of which carries an
 amount:
 
-| Event                                                                         | What it says                                         |
-| ----------------------------------------------------------------------------- | ---------------------------------------------------- |
-| `ApiRegistered(apiId, owner, settler, pricePerCall, name, endpoint)`          | A listing exists, and who owns it                    |
-| `ApiUpdated(apiId, settler, pricePerCall, active)`                            | Its settler, price or active flag changed            |
-| `SessionOpened(sessionId, buyer, apiId, sessionKey, pricePerCall, expiresAt)` | An app was approved, and when it expires             |
-| `Deposited(buyer)`                                                            | That address deposited. Not how much                 |
-| `Settled(apiId, batchId, sessionIds)`                                         | Which sessions had usage in this batch. Not how much |
-| `SessionRevoked(sessionId)`, `SessionClosed(sessionId)`                       | The session ended                                    |
-| `Withdrawn(account)`                                                          | That address withdrew. Not how much                  |
+| Event                                                                         | What it says                                            |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `ApiRegistered(apiId, owner, settler, pricePerCall, name, endpoint)`          | A listing exists, and who owns it                       |
+| `ApiUpdated(apiId, settler, pricePerCall, active)`                            | Its settler, price or active flag changed               |
+| `SessionOpened(sessionId, buyer, apiId, sessionKey, pricePerCall, expiresAt)` | An app was approved, and when it expires                |
+| `Deposited(buyer)`                                                            | That address deposited. Not how much                    |
+| `Settled(apiId, batchId, sessionIds)`                                         | Which sessions had usage in this batch. Not how much    |
+| `SessionRevoked(sessionId)`, `SessionClosed(sessionId)`                       | The session ended                                       |
+| `Refunded(sessionId, buyer)`                                                  | The seller gave that buyer something back. Not how much |
+| `Withdrawn(account)`                                                          | That address withdrew. Not how much                     |
 
 The only money value anywhere in the public surface is `pricePerCall`, which has to be public so a
 buyer can work out what a call costs before paying for one. A scanner in CI reads the compiled ABI
 and fails the build on any other integer in a public parameter, return value, event field or struct
 member unless its exact name is in an allowlist with a reason recorded.
+
+A session also shows the UTC day it was last settled on, which the `Settled` events say as well. It does not show
+whether it has a daily limit. A buyer who wants none encrypts the cap a second time, and nobody watching can tell
+the two apart.
 
 Calldata is public too, and worth saying separately because people forget it. `Settled` names which
 sessions were charged, and those ids are in the transaction's calldata whether or not the event
@@ -69,12 +75,12 @@ address, not what the ledger says.
 Zama's FHEVM keeps an access list per encrypted handle. A user can decrypt a value only when both
 that user and the contract holding it are on the list.
 
-The vault grants an account a right in exactly twelve places, and every one matches a row of the
-table: a balance to the account that owns it, a set-aside and a spending figure to the session's
+The vault grants an account a right in exactly eleven places, and every one matches a row of the
+table: a balance to the account that owns it, a session's four numbers to its
 buyer and to the API's settler, and revenue to the API owner. Separately it grants itself the right
 to keep computing on what it stores, which is what `allowThis` is for and which lets nobody read
 anything, and it makes three transient grants to the token so that the token can run the arithmetic
-of a transfer. Those twenty-three calls are the entire access surface of the contract.
+of a transfer. Those twenty-one calls are the entire access surface of the contract.
 
 The contract never calls `makePubliclyDecryptable`, so the vault itself makes nothing public.
 Anyone the table grants can still pass the right on, or ask the token to disclose a handle they are
@@ -113,7 +119,8 @@ would not do here, because a batch settling one session against an unset revenue
 same handle again and bring the leak back.
 
 Four tests in `contracts/test/NullFetchVaultHandles.t.sol` hold the line: no two stored handles are
-ever equal, every stored handle has exactly the access list the table grants and no more, an
+ever equal, but for a daily limit and what the session may reach on its first day, which are one number with the
+same two readers, every stored handle has exactly the access list the table grants and no more, an
 unsettled session's spending is not shared with strangers, and two buyers who have never been funded
 do not share a handle. They use real decryption calls per actor with negative cases, never
 `plaintextOf`, which bypasses the access list and so would prove nothing about permission.

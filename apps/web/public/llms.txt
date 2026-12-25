@@ -8,9 +8,11 @@ An agent cannot approve itself. A person has to open the web app and approve it 
 - Every seller answers `GET /nf/info` for free, with its routes, its prices and the listing it serves.
 - Anyone can register a listing under any name and address. A listing is the seller's own only if `/nf/info` at its address names that same listing number. Otherwise it may be a copy.
 - An answer to a paid call says what it cost in the `x-nf-charged` header, as a multiple of the price per call. `0` is free.
+- The person can also limit what may be spent in one day. It fills up again at 00:00 UTC.
+- `GET /nf/receipt/<session>/<nonce>` gives a receipt for an answer, for ten minutes, free: the request, the status, the cost and the SHA-256 of the body, signed by the seller. It proves what was answered, not that it is right.
 - A request with no session gets a 403 that says where the prices are and where to approve. From a seller that also takes x402 it is a 402, with x402's `PAYMENT-REQUIRED` header.
 - x402 is for sellers that turn it on: `takesX402` in `/nf/info`. Those payments are public. What a session spends is not.
-- The demo seller is listing 10, JSON-RPC for BSC testnet at `https://nullfetch-seller.fly.dev/rpc`, 0.001 cUSDC a call.
+- The demo seller is listing 1, JSON-RPC for BSC testnet at `https://nullfetch-seller.fly.dev/rpc`, 0.001 cUSDC a call.
 
 ## For agents
 

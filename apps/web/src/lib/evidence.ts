@@ -6,9 +6,9 @@
  * has moved: a claim about a security test is the last thing that should go stale quietly.
  */
 export const ATTACK_RUN = {
-  date: "22 December 2026",
-  tried: 27,
-  mined: 22,
+  date: "25 December 2026",
+  tried: 29,
+  mined: 24,
   brokeARule: 0,
 } as const;
 
@@ -26,31 +26,31 @@ export const ATTACKS: readonly Attack[] = [
   {
     tried: "Settle for an API you do not run",
     error: "NotSettler",
-    tx: "0x01f8ac1e2e56398802e64e1b83ff813546c3c1c32990ab0c3c7c203d48f1c077",
+    tx: "0x5629381ad64d89e5a0b3835f26dc081602d051d02009fbb724004da377829dd0",
   },
   {
     tried: "Revoke a buyer's session as the seller",
     error: "NotBuyer",
-    tx: "0x91fb4c2f9f724b187b3327f93688fa3c673a64da8b210dd9694fbd7e3bd381c1",
+    tx: "0xbadffe2828249239b5bd7f09675735a08d7b44bf9358843ad7aac3f74d12765e",
   },
   {
     tried: "Revoke twice, to push the end date out",
     error: "AlreadyRevoked",
-    tx: "0xe967d8506914a0e4ea87b63612fb495cc42b48572d88054151a956702c3bb92e",
+    tx: "0x1638b5cf3ee4aa31406ecd13fc38d6773df1bf14ef611c31a0ca4bacfb5384c9",
   },
   {
     tried: "Settle 13 sessions, one past the limit",
     error: "BatchTooLarge",
-    tx: "0xb75a8a8365b5d6769ef30bd665a1a321a9618cbfdfb49029c3cd313e81a7c493",
+    tx: "0xec5a175201716b237914dace78c1312963d3fd23f37fe880ec8e84ffaee4b5ba",
   },
   {
     tried: "Settle with an empty proof",
     error: "MissingInputProof",
-    tx: "0x54bb7d9444c27b10ba667b115d54b62ebb9c2a5cba246a285df14da9e715c8d2",
+    tx: "0x30f16a2d52349b15f0e89c98478102ef0136737098603259f968ec47b326e601",
   },
   {
     tried: "Credit yourself by calling the deposit hook",
     error: "NotToken",
-    tx: "0x040333469984a0b8eb1298f1b9cd8ff89eab199571eddf7ea6785a086c3ddc51",
+    tx: "0x3bfbc4247879d5412d973de084cca7dbe49f7d5cfe319eed05c77d93ca29d7b0",
   },
 ];

@@ -2,11 +2,11 @@
 
 Confidential prepaid access for APIs and agents on BNB Chain.
 
-A buyer funds an account once, approves an app for a spending limit, and the app calls a paid API
-with a signed session instead of an API key. The seller meters usage and settles on chain in
-batches. The balance, the limit, the spending so far and the seller's revenue are all encrypted. The
-price per call is public. The chain enforces that an app cannot spend past its limit without that
-limit being published on chain.
+A buyer funds an account once, approves an app for a spending limit, with a second limit for each day if
+they like, and the app calls a paid API with a signed session instead of an API key. The seller meters usage
+and settles on chain in batches. The balance, the limits, the spending so far and the seller's revenue are all
+encrypted. The price per call is public. The chain enforces that an app cannot spend past its limits without
+those limits being published on chain.
 
 ![The buyer page. The balance, and what each app has set aside, spent and left, are shown as dots. Beside them an agent asks for a budget with the code F4TA-4SGT-8RQK, and the provider nullfetch-seller.fly.dev is marked as confirmed by its own site.](docs/images/buyer.png)
 
@@ -20,11 +20,11 @@ listing, and sets a limit. The amounts stay as dots until the buyer signs to rea
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | Web app              | [nullfetch-demo.vercel.app](https://nullfetch-demo.vercel.app)                                                                 |
 | Providers            | [nullfetch-demo.vercel.app/#/providers](https://nullfetch-demo.vercel.app/#/providers), no wallet needed                       |
-| Demo seller          | [nullfetch-seller.fly.dev](https://nullfetch-seller.fly.dev/nf/info), listing 10                                               |
-| Vault, BSC testnet   | [`0xA75A504Fa387087eb923911c954BEF3EfbA9B207`](https://testnet.bscscan.com/address/0xA75A504Fa387087eb923911c954BEF3EfbA9B207) |
+| Demo seller          | [nullfetch-seller.fly.dev](https://nullfetch-seller.fly.dev/nf/info), listing 1                                                |
+| Vault, BSC testnet   | [`0x3BEcaAD00C0A5e089c9eE3460a83009dCC47056F`](https://testnet.bscscan.com/address/0x3BEcaAD00C0A5e089c9eE3460a83009dCC47056F) |
 | Confidential token   | [`0xbD875FBC6048461f703691793049Da082CeF9e78`](https://testnet.bscscan.com/address/0xbD875FBC6048461f703691793049Da082CeF9e78) |
 | Underlying test USDC | [`0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC`](https://testnet.bscscan.com/address/0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC) |
-| Verified source      | [Sourcify, exact match](https://repo.sourcify.dev/97/0xA75A504Fa387087eb923911c954BEF3EfbA9B207)                               |
+| Verified source      | [Sourcify, exact match](https://repo.sourcify.dev/97/0x3BEcaAD00C0A5e089c9eE3460a83009dCC47056F)                               |
 
 The vault has no owner, no roles, no pause and no upgrade path. Its constructor stores one
 immutable address, the token.
@@ -34,13 +34,16 @@ the buyer and seller screens need a wallet to show anything of your own. The [ag
 a wallet.
 
 The demo seller is a JSON-RPC endpoint for BSC testnet behind a gate, at 0.001 cUSDC a call. It is
-listing 10. The nine before it were registered at local addresses for test runs, so nobody else can
-call them, and listing 11 is a copy of it that we made ourselves to
-[test the check on copies](#telling-a-provider-from-a-copy). Its prices are at
-[/nf/info](https://nullfetch-seller.fly.dev/nf/info), free to read. To pay it, open Providers, press
-Approve an app, then paste the session string into the agent console, or use
+listing 1. The ones after it are our own test runs, registered at local addresses, so nobody else can call them.
+Its prices are at [/nf/info](https://nullfetch-seller.fly.dev/nf/info), free to read. To pay it, open Providers,
+press Approve an app, then paste the session string into the agent console, or use
 [any of the other ways](#for-buyers-and-agents). It runs on one small machine
 and settles every ten minutes, so revenue shows up a little after the calls do.
+
+The vault was deployed on 25 December 2026. The one before it, at
+[`0xA75A504Fa387087eb923911c954BEF3EfbA9B207`](https://testnet.bscscan.com/address/0xA75A504Fa387087eb923911c954BEF3EfbA9B207),
+has no daily limits and no refunds, and a vault cannot be changed, so those needed a new one. Money in the old one can
+still be withdrawn from it.
 
 A new encrypted number can be read only once Zama's network has worked it out, even by the person it
 belongs to. That takes seconds as a rule. From 24 to 25 December 2026 it took hours on this testnet
@@ -55,69 +58,70 @@ only a terminal.
 
 ### One session, start to finish
 
-One buyer paying one API on 23 December 2026, from test money to the last withdrawal. Every link
+One buyer paying one API on 25 December 2026, from test money to the last withdrawal. Every link
 opens the transaction on the explorer, so you can see for yourself what it gives away. We can list
 the hidden amounts too, because both wallets are ours. The vault lets nobody else read them.
 
-| Step                                  | By     | What anyone can read                                   | What stays hidden                  | Transaction                                                                                                       |
-| ------------------------------------- | ------ | ------------------------------------------------------ | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| 1. List an API                        | seller | its name, address, price and settler                   | nothing                            | [`0x0dc9d542`](https://testnet.bscscan.com/tx/0x0dc9d542bbb342d4c3c1ce22780d67f862c025e595b6f2f12546a2642c4782f2) |
-| 2. Mint test USDC                     | buyer  | 25 USDC                                                | nothing                            | [`0x53844f57`](https://testnet.bscscan.com/tx/0x53844f571a5544c2b740320e005d41b6767ad30d4088d159ab96f0d1f889282e) |
-| 3. Allow the conversion               | buyer  | 10 USDC                                                | nothing                            | [`0x33a5eab5`](https://testnet.bscscan.com/tx/0x33a5eab5bfa4b5c5a61b45713362c6e3b81487914ac8dfe481ace67344be703a) |
-| 4. Convert it to cUSDC                | buyer  | 10 USDC                                                | nothing                            | [`0xf9f8546a`](https://testnet.bscscan.com/tx/0xf9f8546aa349ddacdf44f561f38058cf128c66a6917c2574752404d429e4374d) |
-| 5. Deposit                            | buyer  | that the buyer deposited                               | 1 cUSDC                            | [`0xf87a5c93`](https://testnet.bscscan.com/tx/0xf87a5c93c26c28b19a67ecf380145b7e14be79724a004d3cf2d780c048b623c4) |
-| 6. Approve an app                     | buyer  | the app's address, the API, the price and the end date | a limit of 0.005 cUSDC             | [`0x2cecd303`](https://testnet.bscscan.com/tx/0x2cecd30321e2200e7c123cd6b2ae0ceb9871508dbb2aa7e30993f5f616425265) |
-| 7. Five calls paid, the sixth refused | app    | nothing, because no transaction is sent                | five calls at 0.001 cUSDC          | none                                                                                                              |
-| 8. Settle                             | seller | that session 9 had usage                               | 0.005 cUSDC                        | [`0xae55deec`](https://testnet.bscscan.com/tx/0xae55deec314eb9dfe1be49329907048d0580ccacbe9766557c6895cc0602ea70) |
-| 9. Withdraw                           | buyer  | that the buyer withdrew                                | 0.995 cUSDC                        | [`0xa4b5fd48`](https://testnet.bscscan.com/tx/0xa4b5fd48264e8c8c6b8acad899fb3c6ac209e2186eb0ec5c125a652b08e72134) |
-| 10. Withdraw revenue                  | seller | that the seller withdrew                               | 0.005 cUSDC                        | [`0xd9a6bf3e`](https://testnet.bscscan.com/tx/0xd9a6bf3ed9c75ef1c2f920dba68210142a271648a6d7ebeb0da062ba7dbb3855) |
-| 11. Revoke the app                    | buyer  | that session 9 was revoked                             | nothing                            | [`0xf82ac398`](https://testnet.bscscan.com/tx/0xf82ac39876419dda48f2e374586708df9ecbc181ec55326a3ca20ac4d4af7615) |
-| 12. Close the session                 | buyer  | that session 9 was closed                              | that nothing was left to give back | [`0x0cbb1c9f`](https://testnet.bscscan.com/tx/0x0cbb1c9f908a86d0088cb856a5f3f5fb19b6f19ba92eb9c627ed1122eb26500b) |
-| 13. Withdraw again                    | buyer  | that the buyer withdrew                                | 0 cUSDC                            | [`0xcf310b1b`](https://testnet.bscscan.com/tx/0xcf310b1b3ab482aeecb97d59e40231717a233b090ed845b381ca715e43b5a924) |
-
-Steps 11 to 13 came about five hours later. A session can only be closed two hours after it ends, so
-that the seller has time to settle. This one had already ended, so revoking it changed nothing. It
-had also used its whole limit, so step 13 moved a zero, and on chain that looks like any other
-withdrawal.
+| Step                                  | By     | What anyone can read                                   | What stays hidden                                        | Transaction                                                                                                       |
+| ------------------------------------- | ------ | ------------------------------------------------------ | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| 1. List an API                        | seller | its name, address, price and settler                   | nothing                                                  | [`0xcc9fd94a`](https://testnet.bscscan.com/tx/0xcc9fd94af8798d9e3ee65e38f4b9fdff68b35b910051a2ea8c33e078a670ce54) |
+| 2. Mint test USDC                     | buyer  | 25 USDC                                                | nothing                                                  | [`0xf16510f0`](https://testnet.bscscan.com/tx/0xf16510f0ab3ef9eb559b11b805550c80ada2157914b3d8412af6e6a2ad8cd344) |
+| 3. Allow the conversion               | buyer  | 10 USDC                                                | nothing                                                  | [`0x6572329f`](https://testnet.bscscan.com/tx/0x6572329f6ad100d26531f0032c8de1f7da139f18f122c4c570d8e8e5798731a7) |
+| 4. Convert it to cUSDC                | buyer  | 10 USDC                                                | nothing                                                  | [`0x6d495583`](https://testnet.bscscan.com/tx/0x6d495583b8e5544f2a346230bedf576e6446f08244fb1fc49d1f6cdb9761d61b) |
+| 5. Deposit                            | buyer  | that the buyer deposited                               | 1 cUSDC                                                  | [`0x98d8ef88`](https://testnet.bscscan.com/tx/0x98d8ef88535fc92eb6b0508f221ceded691bac4b0688087764a900d004ad6201) |
+| 6. Approve an app                     | buyer  | the app's address, the API, the price and the end date | a limit of 0.005 cUSDC, and that there is none for a day | [`0xf93120d2`](https://testnet.bscscan.com/tx/0xf93120d24266050bb0981ddf485a147a1c3400bac2c53969c02a6c14790db79a) |
+| 7. Five calls paid, the sixth refused | app    | nothing, because no transaction is sent                | five calls at 0.001 cUSDC                                | none                                                                                                              |
+| 8. Settle                             | seller | that session 1 had usage                               | 0.005 cUSDC                                              | [`0x19f6e7ef`](https://testnet.bscscan.com/tx/0x19f6e7ef53b7968bac54705efbc009219c3356fada93ced8335b3cb2b8adbdc2) |
+| 9. Withdraw                           | buyer  | that the buyer withdrew                                | 0.995 cUSDC                                              | [`0xfe654c69`](https://testnet.bscscan.com/tx/0xfe654c690cafa2df686242074c363bec40745826c53ca6030a273f2898730e68) |
+| 10. Withdraw revenue                  | seller | that the seller withdrew                               | 0.005 cUSDC                                              | [`0xffe2cff5`](https://testnet.bscscan.com/tx/0xffe2cff5e02f648f5c9254bfa94698506979721cec8ac1b88d6c940e02eb8e4f) |
+| 11. Revoke the app                    | buyer  | that session 1 was revoked                             | nothing                                                  | [`0x8183de35`](https://testnet.bscscan.com/tx/0x8183de35859d3382094fcaaaa9b341192c2e070ac67194cabd28e174a9d654ad) |
 
 More from the same vault:
 
+- **A limit for each day.** The buyer [approved an app](https://testnet.bscscan.com/tx/0xfd35cd551969642043e9074750c642a7a333273cbfae7bbc808ca85f627dada2)
+  for 0.01 cUSDC in all and at most 0.003 a day. It made three calls, the fourth was refused, and the seller
+  [settled three](https://testnet.bscscan.com/tx/0x2eb43c49ac96f3f116c170cd3e7e71e3adcc4b31e448301beedb07d2e770f814). The first link looks like step 6: nobody can
+  tell from it that there is a daily limit.
+- **A refund.** The app kept a [receipt](#receipts-and-refunds) for one of those calls. The seller page checked it, and
+  the seller [gave the 0.001 back](https://testnet.bscscan.com/tx/0x86047b97c9117a175f13bf1331cf5885a4677d295293d98baed1b4e9462d11bd). The chain shows which session was
+  refunded and not how much.
+- **Attacks the vault refused**, 24 of them, each with its transaction, in [docs/live-attacks.md](docs/live-attacks.md).
+
+From the vault before it, which worked the same way for all of these:
+
 - **A limit that was never used.** [Closing session 4](https://testnet.bscscan.com/tx/0xdd2ba8c7b3eac1fee8c68752f521865aec0c02edf9ca9d263255283031576fb2)
   gave the buyer all 0.02 cUSDC back, and they [withdrew it](https://testnet.bscscan.com/tx/0x8f213e32c5abacf079701f63fd03119652b1ff55844f5577c83c3daecf28a23c).
-- **An app stopped early.** Session 19 was [revoked](https://testnet.bscscan.com/tx/0x10bb61e0c19f06c3e31b2018bbf5fe14b28e64eb39c6aff40b5a8f18f45d4ab0)
-  two hours before its end date.
 - **A call through the Nym mixnet**, paid for and [settled](https://testnet.bscscan.com/tx/0x14c811834e88cc57e7d30df199d39a592087579b41e5609a942be18a77c1c447).
 - **The hosted seller** [settling by itself](https://testnet.bscscan.com/tx/0x0f0337b6702ac8416b1d182327dd5055b69dd9c70893b426be96d24d37d9ea55).
 - **A copied listing** that we [registered](https://testnet.bscscan.com/tx/0xf38cb68395a04faa387733a9bc5ccf9c9ba1612dda9e88b8e3c0a42d36713f1f)
   as a test. The app refused to approve it.
-- **Attacks the vault refused**, 22 of them, each with its receipt, in [docs/live-attacks.md](docs/live-attacks.md).
 
 ### Thirty seconds: read the live vault yourself
 
 You need [Foundry](https://getfoundry.sh)'s `cast` and no keys. These calls only read. The outputs
-below were read on 22 December 2026, with these exact commands against the deployed vault. The counts
+below were read on 25 December 2026, with these exact commands against the deployed vault. The counts
 only go up, so yours will be higher.
 
 ```sh
-V=0xA75A504Fa387087eb923911c954BEF3EfbA9B207
+V=0x3BEcaAD00C0A5e089c9eE3460a83009dCC47056F
 R=https://bsc-testnet-rpc.publicnode.com
 
 cast call $V "token()(address)"        --rpc-url $R
 cast call $V "MAX_BATCH()(uint256)"    --rpc-url $R
 cast call $V "apiCount()(uint256)"     --rpc-url $R
 cast call $V "sessionCount()(uint256)" --rpc-url $R
-cast call $V "batchCount(uint256)(uint256)" 1 --rpc-url $R
+cast call $V "batchCount(uint256)(uint256)" 2 --rpc-url $R
 ```
 
 ```text
 0xbD875FBC6048461f703691793049Da082CeF9e78
 12
+3
 2
 2
-1
 ```
 
-Two APIs registered, two sessions opened, one settlement batch closed against the first API. The
+Three APIs registered, two sessions opened, two settlement batches closed against the second API. The
 batch size of 12 is not a gas choice: the FHE compute limit allows 15, and 12 keeps a fifth of the
 budget spare. [docs/gas-and-fhe-costs.md](docs/gas-and-fhe-costs.md) shows the arithmetic.
 
@@ -132,11 +136,11 @@ cast call $V "confidentialBalanceOf(address)(bytes32)" $B --rpc-url $R
 ```
 
 ```text
-60000000 [6e7]
-0xc402640fadc4b4773c97738425a7f0445cfa76957eff00000000000000610500
+303924000 [3.039e8]
+0xf010fa4c316ab30ac84e87ac5147175695240ba5b0ff00000000000000610500
 ```
 
-The first is a plain ERC-20 balance: 60 test USDC, readable by anyone. The second is this buyer's
+The first is a plain ERC-20 balance: 303.924 test USDC, readable by anyone. The second is this buyer's
 balance inside the vault, and it is a handle, not a number. Nobody the contract names can turn it
 into an amount without that buyer's signed permission, and the contract names only that buyer. A
 threshold of Zama's KMS nodes can, which is how the protocol works and not something this design
@@ -150,13 +154,12 @@ cast call $V "getApi(uint256)((address,address,uint64,bool,string,string))" 1 --
 ```
 
 ```text
-(0xBfaB70789367F3eF5f9cBE84608b8f62Af557614, 0xBfaB70789367F3eF5f9cBE84608b8f62Af557614, 1000, true, "NullFetch demo RPC", "http://127.0.0.1:8787/rpc")
+(0xBfaB70789367F3eF5f9cBE84608b8f62Af557614, 0xBfaB70789367F3eF5f9cBE84608b8f62Af557614, 1000, true, "NullFetch demo RPC", "https://nullfetch-seller.fly.dev/rpc")
 ```
 
 The price of one call, 1000 base units, is public by design: a buyer has to know what they are
-agreeing to pay. It is the only money value in the vault that is not encrypted. The endpoint in
-that listing points at a local gate, because the registry is permissionless and anyone may register
-any name and endpoint. The app does not take a listing at its word:
+agreeing to pay. It is the only money value in the vault that is not encrypted. The registry is
+permissionless, so anyone may register any name and endpoint. The app does not take a listing at its word:
 [it asks the address](#telling-a-provider-from-a-copy).
 
 ### Five minutes: run the tests
@@ -171,42 +174,41 @@ npm test
 npm run test:contracts
 ```
 
-`npm test` prints one `Tests` line per workspace, which on this commit read 86, 349, 97, 25, 18,
-57, 70 and 253, for 955 in all. `npm run test:contracts` ends with:
+`npm test` prints one `Tests` line per workspace, which on this commit read 86, 379, 97, 25, 18, 57, 73 and 259, for 994 in all. `npm run test:contracts` ends with:
 
 ```text
-Ran 15 test suites: 144 tests passed, 0 failed, 7 skipped (151 total tests)
+Ran 17 test suites: 172 tests passed, 0 failed, 7 skipped (179 total tests)
 ```
 
 The seven that skip are the fork tests. They print the reason and run only when
-`BNB_SMART_CHAIN_TESTNET_RPC_URL` is set; with it set the line reads 151 passed and 0 skipped, but
+`BNB_SMART_CHAIN_TESTNET_RPC_URL` is set; with it set the line reads 179 passed and 0 skipped, but
 that run reaches chain 97 and is no longer the no-network path. Elapsed times will not match.
 
-955 TypeScript tests and 151 contract tests. What they do not cover: on the path above, nothing
+994 TypeScript tests and 179 contract tests. What they do not cover: on the path above, nothing
 touches a live network, a wallet, or the Zama relayer. The chain side is covered by the
 [receipts above](#one-session-start-to-finish) and the attacks below.
 
-The invariants were not only tested, they were checked by breaking them: six of them were mutated in
-the contract one at a time, and every mutation made the suite fail. The list is in
+The rules were not only tested, they were checked by breaking them: six invariants, and later ten lines of the
+daily limit and refunds, were changed in the contract one at a time, and the suite fails for every one. The list is in
 [docs/threat-model.md](docs/threat-model.md).
 
 ### Attacks against the live vault
 
 Tests prove the contract refuses things in a test harness. [docs/live-attacks.md](docs/live-attacks.md)
-shows it refusing them on chain. Twenty-seven attacks were aimed at the deployed vault, each one keyed
+shows it refusing them on chain. Twenty-nine attacks were aimed at the deployed vault, each one keyed
 to the invariant it tries to break: settling an API you do not settle for, revoking a buyer's session as
 the seller being paid, replaying a revoke to push a session's end out, opening a second session on a live
 key, settling a batch of thirteen, settling with an empty proof so a lent handle would pass as a metered
-total, withdrawing money that was never deposited.
+total, paying yourself a refund out of a seller's revenue, withdrawing money that was never deposited.
 
-Twenty-two were mined as real transactions, so every row carries a link and you can read the revert
+Twenty-four were mined as real transactions, so every row carries a link and you can read the revert
 yourself. The other five are attacks by an account with no part in the system, simulated from an address
 nobody holds, which is why they need no key. The summary line is the one that matters:
 
 ```text
-Attacks: 27. Mined as real transactions: 22. Simulated only: 5.
+Attacks: 29. Mined as real transactions: 24. Simulated only: 5.
 Broke a rule: 0. Refused for another reason than expected: 0.
-Gas spent on the mined attacks: 630,179.
+Gas spent on the mined attacks: 691,468.
 ```
 
 The run also reads the vault's public state before and after and reports whether anything moved. Nothing
@@ -220,13 +222,13 @@ locally against the live testnet vault.
 
 ### How this maps to the judging criteria
 
-| Criterion              | What it asks                                                 | Where to see it                                                                                                                                                                                                                                                                                                                                  |
-| ---------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Use case               | What becomes possible when financial data stays confidential | [The problem](#the-problem). Prepaid API billing on chain is unusable in the clear, because it publishes every customer's spending and every seller's revenue. The handle you read above is what makes it work.                                                                                                                                  |
-| Confidentiality design | What stays encrypted and who can decrypt it                  | [Who can see what](#who-can-see-what) and [docs/confidentiality.md](docs/confidentiality.md): the four encrypted values, the eight public events, the counted access surface (12 account grants, 0 public decryptions), and the two leaks handle determinism caused during development. Then [docs/network-privacy.md](docs/network-privacy.md). |
-| Functionality          | The full application on BSC testnet                          | [One session, start to finish](#one-session-start-to-finish): every step on the live vault, each with its transaction.                                                                                                                                                                                                                           |
-| User experience        | Encrypted state that is straightforward to use               | [For buyers and agents](#for-buyers-and-agents) and [For sellers](#for-sellers). One signature shows your numbers for a day, approve and revoke are one screen each, balances never expire, and a seller mounts one request handler.                                                                                                             |
-| Mainnet readiness      | Clean, tested, documented code and a path to production      | The test run above, CI on every commit, [docs/gas-and-fhe-costs.md](docs/gas-and-fhe-costs.md), and [docs/mainnet.md](docs/mainnet.md), which says plainly what is not ready and why one blocker is not ours to clear.                                                                                                                           |
+| Criterion              | What it asks                                                 | Where to see it                                                                                                                                                                                                                                                                                                                                |
+| ---------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Use case               | What becomes possible when financial data stays confidential | [The problem](#the-problem). Prepaid API billing on chain is unusable in the clear, because it publishes every customer's spending and every seller's revenue. The handle you read above is what makes it work.                                                                                                                                |
+| Confidentiality design | What stays encrypted and who can decrypt it                  | [Who can see what](#who-can-see-what) and [docs/confidentiality.md](docs/confidentiality.md): the six encrypted values, the nine public events, the counted access surface (11 account grants, 0 public decryptions), and the two leaks handle determinism caused during development. Then [docs/network-privacy.md](docs/network-privacy.md). |
+| Functionality          | The full application on BSC testnet                          | [One session, start to finish](#one-session-start-to-finish): every step on the live vault, each with its transaction.                                                                                                                                                                                                                         |
+| User experience        | Encrypted state that is straightforward to use               | [For buyers and agents](#for-buyers-and-agents) and [For sellers](#for-sellers). One signature shows your numbers for a day, approve and revoke are one screen each, balances never expire, and a seller puts one process in front of the API they have.                                                                                       |
+| Mainnet readiness      | Clean, tested, documented code and a path to production      | The test run above, CI on every commit, [docs/gas-and-fhe-costs.md](docs/gas-and-fhe-costs.md), and [docs/mainnet.md](docs/mainnet.md), which says plainly what is not ready and why one blocker is not ours to clear.                                                                                                                         |
 
 ## The problem
 
@@ -248,15 +250,17 @@ and usage, and the customer has no way to check the meter.
 1. **Deposit.** A buyer wraps test USDC into the confidential token, then moves it into the vault.
    The amount inside the vault is encrypted. The buyer can decrypt their own balance; nobody else
    can.
-2. **Approve an app.** The buyer picks a provider, a spending cap and an expiry. The vault sets aside
+2. **Approve an app.** The buyer picks a provider, a spending cap and an expiry, and if they like the most it
+   may spend in one day. The vault sets aside
    the smaller of the cap and the balance, and hands back a session string. That string is shown
    once.
 3. **Use it.** The app signs each request with the session key and sends it to the seller's gate.
    The app holds no API key that could leak. The gate verifies the signature, checks the session is
    live, meters the call and forwards it upstream, with the seller's own key if the API wants one.
 4. **Settle.** The gate batches each session's running total and submits them encrypted. The chain
-   charges the difference from what it already recorded, clamped to what is left of the set-aside,
-   so a resubmitted batch charges nothing and an over-reported total charges only what is there.
+   charges the difference from what it already recorded, clamped to what is left of the set-aside and of the
+   daily limit, so a resubmitted batch charges nothing and an over-reported total charges only what is there.
+   A daily limit fills up again at midnight UTC, by itself.
 5. **Revoke.** The buyer revokes. The gate sees that on chain a few seconds later and stops serving
    the app. After the grace window anyone can close the session, and the unspent remainder goes back
    to the buyer.
@@ -294,13 +298,35 @@ names the listing, the listing is confirmed. A copy fails, because the real addr
   it is.
 - **The agent tools and the helper** make the same check.
 
-We tried it on the live vault: [listing 11](https://testnet.bscscan.com/tx/0xf38cb68395a04faa387733a9bc5ccf9c9ba1612dda9e88b8e3c0a42d36713f1f)
+We tried it on the vault before this one: [listing 11](https://testnet.bscscan.com/tx/0xf38cb68395a04faa387733a9bc5ccf9c9ba1612dda9e88b8e3c0a42d36713f1f)
 is a copy of the demo seller, registered from another wallet and since paused. The app refused to approve
 it.
 
 A lookalike address can still confirm a listing of its own, so read the address before you approve.
 Confirmed says who runs it, and nothing about whether they are honest.
 [docs/threat-model.md](docs/threat-model.md) has the rest of what it does not do.
+
+### Receipts and refunds
+
+An answer from an API can be wrong, and a seller can count wrong. Two things help.
+
+**A receipt.** For ten minutes after an answer, the app that asked can fetch a receipt for it, free. It says which
+request it was, what the status and the cost were, and what the answer's SHA-256 is, and the seller signs it with the
+key it settles with. The app can show it to anyone:
+
+```bash
+npm run receipt -- receipt.json answer.json
+```
+
+checks the signature against the listing on chain, and the answer against the hash. Change one character of either
+and it says no.
+
+**A refund.** The seller page has a place to paste a receipt. It checks it, and fills in the session and the cost. The
+seller sends the money back from their revenue, encrypted, straight to the buyer's balance.
+
+A receipt proves what this seller answered and charged. It does not prove that the answer is right. There is no judge
+either: the seller decides whether to refund, and the most a bad one can take is the limit you set.
+[docs/threat-model.md](docs/threat-model.md) has the rest.
 
 ## Who can see what
 
@@ -309,6 +335,8 @@ Confirmed says who runs it, and nothing about whether they are honest.
 | A buyer's balance           | the buyer                     |
 | A session's set-aside       | the buyer, the API's settler  |
 | A session's spending so far | the buyer, the API's settler  |
+| A session's daily limit     | the buyer, the API's settler  |
+| What it may reach today     | the buyer, the API's settler  |
 | A seller's revenue          | that seller                   |
 
 Nobody else is ever granted anything: not NullFetch, not the deployer, not an administrator, not
@@ -316,7 +344,7 @@ another buyer, not another seller. There is no administrator to grant to.
 
 Public, whatever else is true: every address that interacts, which buyer opened a session on which
 listing and when, each listing's name, URL and per-call price, the fact and timing of every deposit,
-settlement and withdrawal, and the number of sessions in each settlement batch. No event carries an
+settlement, refund and withdrawal, and the number of sessions in each settlement batch. No event carries an
 amount.
 
 The table bounds who the contract lets in, not where a number ends up. Anyone holding a decryption
@@ -382,6 +410,7 @@ What it does with a request it has verified:
 - **Adds your API's own key**, if it needs one, from `NF_UPSTREAM_HEADERS`. Buyers never see it.
 - **Charges only for answers.** A 4xx and a 5xx are not charged, and an answer your API breaks off
   partway is given back if it has not been settled yet. A setting brings back the charge for a 4xx.
+- **Signs receipts**, with the settler's key, for [any answer in the last ten minutes](#receipts-and-refunds).
 - **Keeps the buyer on the gate.** Links in an answer that point at your API's own address, such as the
   next page of a list, are changed to the gate's.
 
@@ -405,7 +434,7 @@ import { createGate, createRequestHandler } from "@nullfetch/gate";
 
 const gate = await createGate({
   chainId: 97,
-  vault: "0xA75A504Fa387087eb923911c954BEF3EfbA9B207",
+  vault: "0x3BEcaAD00C0A5e089c9eE3460a83009dCC47056F",
   apiId: 1n,
   publicOrigin: "https://nf.example.com",
   upstreamUrl: "http://127.0.0.1:3000",
@@ -442,7 +471,8 @@ into it and give it no wallet:
 3. Tell the agent it is done. It finds the session on chain by itself.
 
 It has four tools: `list_apis`, `connect`, `status` and `call`. `status` keeps a running total of what the
-calls cost, which you can compare with what the web app says was taken. You can also set the most one call
+calls cost, which you can compare with what the web app says was taken. `call` can keep a
+[receipt](#receipts-and-refunds) beside the answer. You can also set the most one call
 and one day may cost, so an agent stuck in a loop stops long before the budget does.
 [apps/mcp/README.md](apps/mcp/README.md) has the setup, which is one entry in the agent's list of MCP servers,
 and what to know before you approve anything. If your agent controls your browser, keep your wallet on a device
@@ -510,7 +540,7 @@ const client = createNullFetchClient({
   session,
   origin: "https://api.example.com",
   chainId: 97,
-  vault: "0xA75A504Fa387087eb923911c954BEF3EfbA9B207",
+  vault: "0x3BEcaAD00C0A5e089c9eE3460a83009dCC47056F",
 });
 
 const response = await client.fetch("/rpc", {
@@ -523,6 +553,15 @@ Each request is signed over its origin, chain id, vault, session, method, canoni
 and carries a timestamp and a nonce. A signature is good for one request, at one hostname, for up
 to a minute. The client signs for the one seller it was given and refuses every other address.
 
+To keep a [receipt](#receipts-and-refunds), read the body and ask for one:
+
+```ts
+const body = new Uint8Array(await response.arrayBuffer());
+const receipt = await client.receipt(response, body);
+```
+
+It checks that the receipt is for this request and this answer before it hands it over. The helper has no receipts.
+
 To route through the mixnet, pass a routed fetch:
 
 ```ts
@@ -533,7 +572,7 @@ const client = createNullFetchClient({
   session,
   origin: "https://api.example.com",
   chainId: 97,
-  vault: "0xA75A504Fa387087eb923911c954BEF3EfbA9B207",
+  vault: "0x3BEcaAD00C0A5e089c9eE3460a83009dCC47056F",
   fetch: createNymFetch(tunnel),
   routed: true,
 });
@@ -556,7 +595,8 @@ doors:
 | What the buyer does first        | Deposits, and approves the app once             | Lets x402's contract move the token, once |
 | What stops an agent overspending | A limit on chain, and revoking                  | Whatever the agent's own wallet allows    |
 
-It is off until the seller turns it on, and `/nf/info` says which it is. A few limits:
+It is off until the seller turns it on, and `/nf/info` says which it is. The demo seller takes both, and charges
+0.01 for a call paid with x402. A few limits:
 
 - It takes x402 version 2, the `exact` scheme through Permit2, in the test USDC that cUSDC wraps.
 - An x402 client pays only in tokens it knows, and it knows none on BSC. Tell it about this one:
@@ -613,10 +653,10 @@ is involved three times in a usage cycle, when a buyer deposits, when they appro
 settles, and settlement is one transaction for a whole batch of sessions rather than one per call.
 
 Measured on BSC testnet against the deployed vault: a deposit is about 1.03 million gas, approving
-an app about 760,000, and settling about 578,000. A whole run from registering a listing to both
-parties withdrawing is 3.92 million. At the 0.1 gwei those transactions were mined at, that is
+an app about 943,000, settling about 541,000, and a refund about 458,000. A whole run from registering a listing to both
+parties withdrawing is 4.06 million. At the 0.1 gwei those transactions were mined at, that is
 about 0.0004 tBNB, which says more about a quiet testnet than about mainnet. A call paid for with x402 is a
-transaction of its own, about 87,000 gas, so a settlement costs about what seven of those do.
+transaction of its own, about 87,000 gas, so a settlement costs about what six of those do.
 [docs/gas-and-fhe-costs.md](docs/gas-and-fhe-costs.md) has every figure, the HCU budget that sets
 the batch size at 12, and why the second run is cheaper than the first.
 
@@ -640,7 +680,7 @@ npm run test:contracts
 npm run dev:web
 ```
 
-955 TypeScript tests and 151 contract tests. Both run with no network: the seven fork tests that want
+994 TypeScript tests and 179 contract tests. Both run with no network: the seven fork tests that want
 a testnet RPC skip themselves unless `BNB_SMART_CHAIN_TESTNET_RPC_URL` is set. Two scanners run in CI
 alongside them, one failing the build on any plaintext amount in a public parameter, return value,
 event field or struct member except the price, and one walking the Solidity syntax tree for

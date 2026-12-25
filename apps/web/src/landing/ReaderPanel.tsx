@@ -7,7 +7,7 @@ const READERS: readonly { reader: Reader; label: string; sees: string; icon: Rea
   {
     reader: "buyer",
     label: "You, the buyer",
-    sees: "Your balance, what you set aside and what the app has spent. One signature unlocks them for 24 hours. The seller's revenue stays closed to you.",
+    sees: "Your balance, your limits and what the app has spent. One signature unlocks them for 24 hours. The seller's revenue stays closed to you.",
     icon: (
       <>
         <circle cx="8" cy="5.4" r="2.7" />
@@ -18,7 +18,7 @@ const READERS: readonly { reader: Reader; label: string; sees: string; icon: Rea
   {
     reader: "seller",
     label: "The seller",
-    sees: "This session's budget and spending, through the settler key that runs their gate, and their own revenue. Your balance stays closed to them.",
+    sees: "This session's limits and spending, through the settler key that runs their gate, and their own revenue. Your balance stays closed to them.",
     icon: (
       <>
         <rect x="2" y="2.5" width="12" height="4.5" rx="1" />
@@ -52,7 +52,7 @@ const FIGURES: readonly { label: string; value: string; readers: readonly Reader
  * A real handle: what `confidentialBalanceOf` returned for the demo buyer on the live vault. It is
  * the one in the README, where the command to read it again is printed above it.
  */
-const HANDLE = "0xc402640fadc4b4773c97738425a7f0445cfa76957eff00000000000000610500";
+const HANDLE = "0xf010fa4c316ab30ac84e87ac5147175695240ba5b0ff00000000000000610500";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
 const SPENT = [0.31, 0.74, 1.2, 1.66, 2.3, 2.81, 3.214];

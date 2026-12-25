@@ -1,12 +1,12 @@
 {
   "97": {
     "name": "bnb_smart_chain_testnet",
-    "vault": "0xA75A504Fa387087eb923911c954BEF3EfbA9B207",
-    "deploymentBlock": 149953567,
+    "vault": "0x3BEcaAD00C0A5e089c9eE3460a83009dCC47056F",
+    "deploymentBlock": 150545694,
     "token": "0xbD875FBC6048461f703691793049Da082CeF9e78",
     "underlying": "0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC",
     "explorer": "https://testnet.bscscan.com",
     "app": "https://nullfetch-demo.vercel.app",
-    "demoSeller": { "apiId": 10, "origin": "https://nullfetch-seller.fly.dev" }
+    "demoSeller": { "apiId": 1, "origin": "https://nullfetch-seller.fly.dev" }
   }
 }

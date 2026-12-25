@@ -789,6 +789,19 @@ button.wide {
     top: 92px;
   }
 }
+/* A form in two parts, side by side where there is room for both. */
+.form-halves {
+  display: grid;
+  gap: 0 28px;
+}
+@media (min-width: 760px) {
+  .form-halves {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.form-halves > div > * + * {
+  margin-top: 14px;
+}
 .title {
   margin-bottom: 14px;
 }
@@ -1131,6 +1144,10 @@ input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
   outline-offset: 0;
+}
+textarea {
+  padding-block: 12px;
+  resize: vertical;
 }
 input::placeholder {
   color: var(--text-3);

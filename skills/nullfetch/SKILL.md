@@ -32,7 +32,11 @@ their configuration.
 - The costs you are shown are what the seller's own answers said. If the user wants to check them, the web app
   shows what was really taken.
 - You cannot read how much of the budget is left, because it is encrypted. The user can, in the web app. The
-  gate refuses a call that does not fit, and does not charge for the refusal.
+  gate refuses a call that does not fit, and does not charge for the refusal. The user may also have set a limit for
+  each day on chain. A call that would go over it is refused in the same way, and says so. It starts again at 00:00 UTC.
+- For an answer the user may want to dispute, set `receipt` in `call`. It keeps the seller's signed receipt and the
+  answer on this machine, free. It has to be asked for with the call. It proves what the seller sent, not that it is
+  right.
 - Anyone can list an API under any name. Do not ask for a budget for one that `list_apis` calls not confirmed
   or a copy, unless the user chose it.
 - Some sellers also take x402, one public payment for each call. If the user has a NullFetch budget there, use

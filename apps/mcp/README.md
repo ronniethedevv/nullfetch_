@@ -76,6 +76,12 @@ Ask the agent what it can buy on NullFetch, or tell it to connect.
   answers said. The page you approved on shows what was really taken, which can be less for a few minutes,
   because sellers settle every so often. If it is more than the calls explain, the seller took more than it
   said or someone else has the key. Revoke it.
+- **You can set a limit for a day when you approve.** It is on chain and encrypted, so unlike `--max-day` nothing on
+  your machine can go round it. It starts again at 00:00 UTC.
+- **It can keep receipts.** With `receipt` set, `call` asks the seller to sign what it answered and charged, and keeps
+  that and the answer in the `receipts` folder of its home. `npm run receipt -- <receipt> <answer>` checks one. It shows
+  what you asked, so send it only to someone you want to see that. A seller can refund you from it, and does not
+  have to.
 - **It calls only APIs listed on NullFetch**, at a public https address, and never sends a header that looks
   like a key for something else.
 - **Check the web address, not the name.** Anyone can list an API under any name. `list_apis` and the page

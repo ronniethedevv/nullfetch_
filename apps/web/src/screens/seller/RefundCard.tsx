@@ -74,79 +74,85 @@ export function RefundCard({
         you can read how much.
       </p>
 
-      <label>
-        The buyer&apos;s receipt, if they sent one
-        <textarea rows={3} spellCheck={false} onChange={(event) => void check(event.target.value)} />
-      </label>
-      {checked === undefined ? null : "problem" in checked ? (
-        <p className="notice err small">{checked.problem}</p>
-      ) : (
-        <p className="notice ok small">
-          Yours. {checked.receipt.request.method} <code>{checked.receipt.request.path}</code> answered{" "}
-          {checked.receipt.answer.status} on {new Date(checked.receipt.answer.servedAt * 1000).toLocaleString()}, and{" "}
-          {checked.cost === 0n
-            ? "was not charged, so there is nothing to pay back for it."
-            : `cost ${formatAmount(checked.cost, TOKEN_DECIMALS)} cUSDC. Nothing stops a receipt being sent to you twice, so check that you have not paid it back already.`}
-        </p>
-      )}
+      <div className="form-halves">
+        <div>
+          <label>
+            The buyer&apos;s receipt, if they sent one
+            <textarea rows={6} spellCheck={false} onChange={(event) => void check(event.target.value)} />
+          </label>
+          {checked === undefined ? null : "problem" in checked ? (
+            <p className="notice err small">{checked.problem}</p>
+          ) : (
+            <p className="notice ok small">
+              Yours. {checked.receipt.request.method} <code>{checked.receipt.request.path}</code> answered{" "}
+              {checked.receipt.answer.status} on {new Date(checked.receipt.answer.servedAt * 1000).toLocaleString()},
+              and{" "}
+              {checked.cost === 0n
+                ? "was not charged, so there is nothing to pay back for it."
+                : `cost ${formatAmount(checked.cost, TOKEN_DECIMALS)} cUSDC. Nothing stops a receipt being sent to you twice, so check that you have not paid it back already.`}
+            </p>
+          )}
+        </div>
+        <div>
+          <label>
+            Session number
+            <input inputMode="numeric" value={sessionInput} onChange={(event) => setSessionInput(event.target.value)} />
+          </label>
+          {sessionInput.trim() === "" ? null : session === undefined || api === undefined ? (
+            <p className="notice err small">None of your APIs has a session with that number.</p>
+          ) : (
+            <p className="dim small">
+              {api.name}, for {shortAddress(session.buyer)}
+            </p>
+          )}
 
-      <label>
-        Session number
-        <input inputMode="numeric" value={sessionInput} onChange={(event) => setSessionInput(event.target.value)} />
-      </label>
-      {sessionInput.trim() === "" ? null : session === undefined || api === undefined ? (
-        <p className="notice err small">None of your APIs has a session with that number.</p>
-      ) : (
-        <p className="dim small">
-          {api.name}, for {shortAddress(session.buyer)}
-        </p>
-      )}
+          <label>
+            Amount in cUSDC
+            <input
+              inputMode="decimal"
+              value={amountInput}
+              onChange={(event) => setAmountInput(event.target.value)}
+              aria-invalid={amountInput.length > 0 && amount === undefined}
+            />
+          </label>
+          <p className="dim small">
+            {hasRevenue
+              ? "If your revenue is less than this, what is there goes back and nothing more."
+              : "You have earned nothing yet, so there is nothing to give back from."}
+          </p>
 
-      <label>
-        Amount in cUSDC
-        <input
-          inputMode="decimal"
-          value={amountInput}
-          onChange={(event) => setAmountInput(event.target.value)}
-          aria-invalid={amountInput.length > 0 && amount === undefined}
-        />
-      </label>
-      <p className="dim small">
-        {hasRevenue
-          ? "If your revenue is less than this, what is there goes back and nothing more."
-          : "You have earned nothing yet, so there is nothing to give back from."}
-      </p>
-
-      <button
-        type="button"
-        className="wide"
-        disabled={busy || !hasRevenue || api === undefined || amount === undefined || amount === 0n}
-        onClick={() => {
-          if (session === undefined || amount === undefined) return;
-          write.reset();
-          encrypt.mutate(
-            {
-              values: [{ value: amount, type: "euint64" }],
-              contractAddress: deployment.vault,
-              userAddress: account,
-            },
-            {
-              onSuccess: ({ encryptedValues: [encrypted], inputProof }) => {
-                if (encrypted === undefined) return;
-                write.writeContract({
-                  address: deployment.vault,
-                  abi: VAULT_ABI,
-                  functionName: "refund",
-                  args: [session.sessionId, encrypted as Hex, inputProof],
-                  chainId: CHAIN.id,
-                });
-              },
-            },
-          );
-        }}
-      >
-        {encrypt.isPending ? "Encrypting the amount" : "Give it back"}
-      </button>
+          <button
+            type="button"
+            className="wide"
+            disabled={busy || !hasRevenue || api === undefined || amount === undefined || amount === 0n}
+            onClick={() => {
+              if (session === undefined || amount === undefined) return;
+              write.reset();
+              encrypt.mutate(
+                {
+                  values: [{ value: amount, type: "euint64" }],
+                  contractAddress: deployment.vault,
+                  userAddress: account,
+                },
+                {
+                  onSuccess: ({ encryptedValues: [encrypted], inputProof }) => {
+                    if (encrypted === undefined) return;
+                    write.writeContract({
+                      address: deployment.vault,
+                      abi: VAULT_ABI,
+                      functionName: "refund",
+                      args: [session.sessionId, encrypted as Hex, inputProof],
+                      chainId: CHAIN.id,
+                    });
+                  },
+                },
+              );
+            }}
+          >
+            {encrypt.isPending ? "Encrypting the amount" : "Give it back"}
+          </button>
+        </div>
+      </div>
 
       <TxState
         explorer={deployment.explorer}

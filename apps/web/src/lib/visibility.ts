@@ -42,6 +42,11 @@ export const ENCRYPTED_VALUES: readonly VisibilityRow[] = [
     note: "The settler metered it, so it already knows the figure before the chain does.",
   },
   {
+    what: "The most that app may spend in a day, and what it may reach today",
+    readers: ["you", "the settler key of the API that app pays"],
+    note: "Every app has these two numbers, whether or not you set a daily limit. Only the two of you can tell which.",
+  },
+  {
     what: "A seller's revenue",
     readers: ["that seller"],
   },
@@ -77,7 +82,7 @@ export function readableBy(row: VisibilityRow): boolean[] {
  * It bounds who the contract lets in. It cannot bound what someone who is let in then does.
  */
 export const TABLE_CAVEAT =
-  "This is what the contract grants. It is not a promise about where a number ends up: anyone who can read a value can pass that right on, or simply say the number out loud. The rows name roles, not addresses, and one of those roles is filled by the API owner: they choose the settler key and can point it at a different address later, which grants that address the same two rows on their own sessions. The address it replaced keeps what it was already granted, because a grant cannot be taken back. What no function, role or upgrade in NullFetch can do is add NullFetch, the deployer, any admin, other buyers or other sellers to any row above.";
+  "This is what the contract grants. It is not a promise about where a number ends up: anyone who can read a value can pass that right on, or simply say the number out loud. The rows name roles, not addresses, and one of those roles is filled by the API owner: they choose the settler key and can point it at a different address later, which grants that address the same rows on their own sessions. The address it replaced keeps what it was already granted, because a grant cannot be taken back. What no function, role or upgrade in NullFetch can do is add NullFetch, the deployer, any admin, other buyers or other sellers to any row above.";
 
 /** Everything that is public on chain, whatever route the calls take. */
 export const PUBLIC_FACTS: readonly string[] = [
@@ -85,6 +90,7 @@ export const PUBLIC_FACTS: readonly string[] = [
   "Which API each app pays, and the address that registered it.",
   "The price per call. It is the only money value in NullFetch that is not encrypted.",
   "Which apps had usage in each settlement batch, and when the batch landed.",
+  "Which apps a seller has given money back for, and when. Not how much.",
   "The amount you convert into cUSDC, and the amount you convert back out.",
 ];
 
@@ -157,7 +163,17 @@ export const LIMITATIONS: readonly Limitation[] = [
   {
     title: "Metering is trusted, up to the limit you set",
     detail:
-      "There is no dispute process. Inside what you set aside, the seller's count of your calls is what settles. What the contract guarantees is that it can never take more than that figure. You can check the count: each answer says what the call cost, the agent tools and the helper add that up, and this app shows what was taken.",
+      "Inside what you set aside, the seller's count of your calls is what settles. What the contract guarantees is that it can never take more than that figure, nor more in a day than a daily limit you set. You can check the count: each answer says what the call cost, the agent tools and the helper add that up, and this app shows what was taken.",
+  },
+  {
+    title: "A receipt shows what was answered, not that it was right",
+    detail:
+      "For ten minutes after an answer, an app can fetch a receipt that the seller signed: the request, the status, the cost and a hash of the answer. A seller can pay you back from it. Whether they do is up to them. Nobody here decides who is right.",
+  },
+  {
+    title: "A daily limit goes by when usage is settled",
+    detail:
+      "The chain does not know when a call was made. What an app uses just before midnight UTC can count towards the next day, and then less of that day is left. No day is ever charged past its limit.",
   },
   {
     title: "Sending the token in any other way loses it",

@@ -109,7 +109,7 @@ const attacks = [
     what: "revoke a buyer's session as the seller being paid",
     expect: "NotBuyer",
     fn: "revokeSession",
-    args: [2n],
+    args: [OPEN?.id ?? 0n],
   },
   {
     id: "A5",
@@ -127,7 +127,7 @@ const attacks = [
     what: "revoke someone else's session as an outsider",
     expect: "NotBuyer",
     fn: "revokeSession",
-    args: [2n],
+    args: [OPEN?.id ?? 0n],
   },
   {
     id: "A7",

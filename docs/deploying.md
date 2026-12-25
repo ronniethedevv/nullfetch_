@@ -252,13 +252,27 @@ A request that carries no session is answered with where the prices are and wher
 so a program that finds the gate by itself knows what to do next.
 
 `GET /nf/info` shows anyone what is on sale and at what price, without a session. Set `NF_DOCS_URL` to
-add a link to your documentation. `GET /nf/healthz` and `GET /nf/whoami` are free as well. An API with
-routes of its own at those three paths cannot sell them.
+add a link to your documentation. `GET /nf/healthz`, `GET /nf/whoami` and `GET /nf/receipt/` are free as well. An API with
+routes of its own at those paths cannot sell them.
 
 `/nf/info` is also what proves the listing is yours. The web app asks it which listing it serves, and shows
 buyers only listings that their own address confirms. A gate started with the right `NF_API_ID`, at the
 address you registered, answers correctly by itself. If you register again, change `NF_API_ID` to the new
 number: from then on the old listing counts as out of date.
+
+### Receipts and refunds
+
+For ten minutes after an answer, the app that asked can fetch a receipt for it: which request it was, the status, the
+cost and the SHA-256 of the body, signed with the settler's key. There is nothing to turn on. The gate remembers up
+to 10,000 answers, in memory, and signs only when someone asks. A restart forgets them. A refusal by the gate has no
+receipt, and nor does an answer that broke off.
+
+**You cannot deny a receipt later**, so treat the settler's key as your signature. Whoever has it can sign receipts in
+your name. If you point the listing at a new settler, older receipts no longer check out against it.
+
+If a buyer sends you one, paste it into the refund part of the seller page. It checks the signature and fills in the
+session and the cost, and the money goes from your revenue to the buyer's balance, encrypted. Nothing makes you refund.
+The page cannot tell whether you have paid for the same receipt before, so keep a note.
 
 ### When the gate refuses calls by itself
 
@@ -279,7 +293,8 @@ charged. The gate goes on asking, and other sessions are not held up.
 
 The gate keeps one state file: the nonces it has seen and the usage it has metered but not yet
 settled. On a host with an ephemeral filesystem that file goes away on every redeploy, and the
-usage in it is usage the seller is not paid for.
+usage in it is usage the seller is not paid for. The file belongs to one listing on one vault, and a gate given
+another starts a new one, so let it settle before you move it.
 
 The process writes it on `SIGTERM` before exiting, so an ordinary redeploy loses nothing as long as
 the file survives. Mount a volume at whatever `NF_STATE_PATH` points at. The image defaults it to

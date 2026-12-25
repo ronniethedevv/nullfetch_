@@ -69,7 +69,7 @@ long-running backend and would be worth doing before mainnet, but it is a tidyin
 
 ## Before an audit
 
-The contract is 20,335 bytes of runtime bytecode and one file. An auditor should be pointed at these
+The contract is 21,965 bytes of runtime bytecode, of the 24,576 a contract may have, and one file. An auditor should be pointed at these
 first, in roughly this order, because they are where the bugs were during development:
 
 1. **Handle determinism.** Two values derived by the same operation on the same operands get the
@@ -77,15 +77,15 @@ first, in roughly this order, because they are where the bugs were during develo
    merged two access lists and leaked a value to someone who should not have had it. The defences
    are in the comments around revenue accumulation and in the session accumulators. This is the first
    thing to attack, and the hardest to see by reading.
-2. **The access surface.** Twelve `FHE.allow` calls to accounts, eight `allowThis`, three
-   `allowTransient`, and no `makePubliclyDecryptable` anywhere. Every one of those twelve should be
-   checked against the table in [docs/confidentiality.md](confidentiality.md). A thirteenth would be
+2. **The access surface.** Eleven `FHE.allow` calls to accounts, seven `allowThis`, three
+   `allowTransient`, and no `makePubliclyDecryptable` anywhere. Every one of those eleven should be
+   checked against the table in [docs/confidentiality.md](confidentiality.md). A twelfth would be
    a finding.
 3. **Saturating arithmetic.** No bare `FHE.sub` on an encrypted pair, because it wraps to
    18,446,744,073,709,551,615 rather than reverting. Mutation testing confirmed the suite catches
    the wrap, but a reviewer should look for any new subtraction.
 4. **Settlement bounds.** A settler is trusted to report usage and nothing more. It must not be able
-   to charge beyond the set-aside, charge after `end + GRACE`, charge a session twice for the same
+   to charge beyond the set-aside, charge one UTC day past the daily limit, charge after `end + GRACE`, charge a session twice for the same
    total, or charge with a handle it was lent rather than one it encrypted. That last one is why an
    empty input proof is rejected.
 5. **Withdrawals.** No function, role or parameter may stop a buyer or seller withdrawing their own
@@ -96,8 +96,8 @@ first, in roughly this order, because they are where the bugs were during develo
    and documented, but an auditor should confirm no code path treats a listing as an endorsement. The
    check that tells a provider from a copy is in the app and the agent tools, not in the contract.
 
-The suite is 151 contract tests, and six invariants were checked by breaking them one at a time and
-watching the tests fail. That is evidence the tests bite, not evidence the contract is correct.
+The suite is 179 contract tests. Six invariants, and ten lines of the daily limit and refunds, were checked by
+breaking them one at a time and watching the tests fail. That is evidence the tests bite, not evidence the contract is correct.
 
 ## The settler key
 
@@ -155,20 +155,17 @@ is revenue the seller cannot recover. Nothing on chain will tell anyone this hap
 The last one is the one most likely to be got wrong on a first deployment, because container
 filesystems are ephemeral by default. [docs/deploying.md](deploying.md) covers the volume.
 
-## Disputes, as future work
+## Disputes
 
-A buyer can see that they were charged too much, and cannot prove it. The seller meters the requests,
-encrypts a cumulative total, and settles it. The contract enforces that the total never exceeds the
-set-aside, never arrives late, and never goes backwards. The buyer can decrypt what was taken and compare
-it with what each answer said its call cost, which the agent tools and the helper add up. What the buyer
-cannot do is show anyone else that the number does not match the requests they actually made, or get the
-difference back.
+A buyer who thinks an answer was wrong, or was charged for more than they used, has three things. Each answer says
+what its call cost. A [receipt](threat-model.md#known-gaps-not-closed) has the seller's signature on what was
+answered and charged. And a seller can pay a buyer back from their revenue, which is one press on the seller page.
 
-This is the honest limit of the design and not a bug in it. The set-aside bounds the loss, which is
-why the cap exists and why it is per app rather than per account. A buyer who distrusts a seller caps
-them lower.
+What they do not have is a judge. The contract enforces that the seller's count never exceeds the set-aside or the
+daily limit, never arrives late and never goes backwards. Inside those it takes the seller's word, and a refund is the
+seller's to give. The limits bound the loss, which is why there is one for each app rather than for the account. A
+buyer who distrusts a seller sets them lower.
 
-Closing the gap properly needs something the contract does not have: a signed receipt per request
-that the buyer keeps, and a way to settle against an aggregate the buyer has countersigned. That is a
-different protocol, and it trades the current design's simplicity for an extra round trip on a path
-that is meant to cost nothing. We have not built it and are not pretending it is nearly done.
+Going further would mean settling only what the buyer's app has countersigned. The signed requests are already
+there. The chain would have to check them, though, at a cost for each call, or trust someone to add them up. We have
+not built it, and are not pretending it is nearly done.

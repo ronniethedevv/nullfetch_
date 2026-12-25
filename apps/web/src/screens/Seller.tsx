@@ -86,19 +86,19 @@ export function SellerScreen(): React.ReactElement {
           maxTextBytes={maxTextBytes === undefined ? FALLBACK_MAX_TEXT_BYTES : Number(maxTextBytes)}
           onRegistered={refresh}
         />
-        {mine.length === 0 ? null : (
-          <RefundCard
-            key={`refund ${address}`}
-            deployment={deployment}
-            account={address}
-            mine={mine}
-            sessions={sessions}
-            hasRevenue={revenueHandle !== undefined && BigInt(revenueHandle) !== 0n}
-            onRefunded={refresh}
-          />
-        )}
       </div>
       <GateCard apis={mine} rpcUrl={RPC_URL} />
+      {mine.length === 0 ? null : (
+        <RefundCard
+          key={`refund ${address}`}
+          deployment={deployment}
+          account={address}
+          mine={mine}
+          sessions={sessions}
+          hasRevenue={revenueHandle !== undefined && BigInt(revenueHandle) !== 0n}
+          onRefunded={refresh}
+        />
+      )}
     </>
   );
 }

@@ -44,8 +44,12 @@ swap_size_mb = 512
   # The listing registered above, and the origin buyers sign for it. NF_PUBLIC_ORIGIN must be a
   # bare origin with no path and no trailing slash: the gate compares it byte for byte against what
   # was signed.
-  NF_API_ID = "10"
+  NF_API_ID = "1"
   NF_PUBLIC_ORIGIN = "https://nullfetch-seller.fly.dev"
+  # Also take x402 payments, which are public and a transaction each. The least one costs is 0.01, so that it
+  # is worth the gas.
+  NF_X402 = "true"
+  NF_X402_MIN = "10000"
 
 # Secrets, set with `fly secrets set` and never in this file:
 #   SETTLER_PRIVATE_KEY, TRANSPORT_KEY_DERIVATION_SECRET, BNB_SMART_CHAIN_TESTNET_RPC_URL

@@ -18,7 +18,7 @@ import {
  */
 describe("who can read each encrypted value", () => {
   it("lists the four values the contract grants, plus the one it grants to no account", () => {
-    expect(ENCRYPTED_VALUES).toHaveLength(5);
+    expect(ENCRYPTED_VALUES).toHaveLength(6);
     expect(ENCRYPTED_VALUES.filter((row) => row.readers.length === 0)).toHaveLength(1);
   });
 
@@ -35,12 +35,13 @@ describe("who can read each encrypted value", () => {
     }
   });
 
-  it("gives the settler exactly the two session values and nothing else", () => {
+  it("gives the settler exactly the session's values and nothing else", () => {
     const withSettler = ENCRYPTED_VALUES.filter((row) => row.readers.some((reader) => reader.includes("settler")));
-    expect(withSettler).toHaveLength(2);
+    expect(withSettler).toHaveLength(3);
     expect(withSettler.map((row) => row.what)).toEqual([
       "What you set aside for one app",
       "What that app has spent so far",
+      "The most that app may spend in a day, and what it may reach today",
     ]);
   });
 

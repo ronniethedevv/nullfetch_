@@ -15,12 +15,13 @@ defence, it is in here as a limitation.
 The chain is public and nothing in this design hides it. Anyone can read:
 
 - Which address deposited, opened an app, revoked one, closed one or withdrew, and when.
+- Which sessions a seller has given money back for, and when. Not how much.
 - Which API each app pays, and the address that registered it.
 - The price per call. It is the only money value in NullFetch that is not encrypted.
 - Which sessions had usage in each settlement batch, and when the batch landed.
 - The amount converted into the confidential token, and the amount converted back out.
 
-Encrypted balances, set-asides, spending and seller revenue are not public. What follows is about
+Encrypted balances, set-asides, daily limits, spending and seller revenue are not public. What follows is about
 those, and about the network path.
 
 ## What you are trusting
@@ -47,13 +48,18 @@ seller's gate could read its budget.
 set aside, the seller's count of your calls is what settles, and so is what they say each route costs. A
 seller can price a route at several times the listing's price, shows those prices at `/nf/info`, and can
 change them while your session is open. What the contract guarantees is that it can never take more than
-the figure you set aside, and that figure is yours to choose.
+the figure you set aside, nor more in one UTC day than the daily limit, if you set one. Both are yours to choose.
 
-You can notice a wrong count, but not undo it. Each answer says what the call cost, the agent tools and the
+You can notice a wrong count, and you cannot undo it. The seller can, by paying you back from their revenue. Each answer says what the call cost, the agent tools and the
 helper add that up, and the app shows what was really taken. If more was taken than your calls explain, the
 seller took more than it said or someone else has the key, and the thing to do is revoke. The sum is not
 exact. A call with no clear answer may or may not have been charged, calls signed with another copy of the
 key are not in it, and what was taken is a few minutes behind, because sellers settle every so often.
+
+You can prove an answer to someone else. For ten minutes after one, the app that asked for it can fetch a receipt,
+which the seller signs with the key it settles with. It names the request, the status, the cost and a hash of the
+body, so a seller cannot deny it later. What it does not do is below, under
+[the gaps](#known-gaps-not-closed).
 
 **The seller's custody of the settler key.** That key can settle usage for sessions on its own API,
 and it can read the set-aside and spending of those sessions. Whoever holds it can do both. It
@@ -69,15 +75,15 @@ it on, and the routing report records it.
 ## The vault has no privileged role
 
 There is no owner, no admin, no pause, no upgrade path and no proxy. The constructor stores one
-immutable address, the confidential token. There are eleven state-changing entry points and every
+immutable address, the confidential token. There are twelve state-changing entry points and every
 one of them is bound to the party it concerns: an API's owner, a session's buyer, an API's settler,
 or anyone at all for the two that are deliberately open.
 
 That is a checkable claim rather than a promise. The deployment on BSC testnet is a single
-non-upgradeable contract at `0xA75A504Fa387087eb923911c954BEF3EfbA9B207`, and its source is verified
+non-upgradeable contract at `0x3BEcaAD00C0A5e089c9eE3460a83009dCC47056F`, and its source is verified
 against `contracts/src/NullFetchVault.sol` on Sourcify as an exact match, both runtime and creation
 bytecode. BscScan does not render a Sourcify match on its source tab, so read it at
-`sourcify.dev/server/v2/contract/97/0xA75A504Fa387087eb923911c954BEF3EfbA9B207`.
+`sourcify.dev/server/v2/contract/97/0x3BEcaAD00C0A5e089c9eE3460a83009dCC47056F`.
 
 The two open entry points are worth naming. `registerApi` is permissionless, which is the risk
 described under lookalike listings below. `closeSession` is permissionless once a session's window
@@ -86,15 +92,15 @@ set-aside can be returned by anyone, and nobody can hold it hostage by refusing 
 
 ## What an attacker gets
 
-| If this is compromised                      | What it gets                                                                                                                                                                                                                                                                                          | What it does not get                                                                                                                   |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| The seller's servers                        | The settler key, which can settle up to the set-asides of that API's open sessions and read their amounts. The seller's own key to the API behind the gate, if that API needs one. The revenue, if the settler also owns the listing, as the demo seller's does. Whatever buyers send while it lasts. | Any buyer's balance, any buyer's other apps, any key a buyer or their app holds, anything belonging to another seller.                 |
-| One app or agent                            | That one session key. It can spend up to the remaining set-aside, until the session expires or the buyer revokes it.                                                                                                                                                                                  | Anything beyond that session. The key is not a credential at the seller, and it cannot be used against a second API or a second buyer. |
-| Logs, traces, a proxy, a shared machine     | Signed requests, which stop being usable after 60 seconds and cannot be used twice.                                                                                                                                                                                                                   | A reusable secret. There is no bearer token to steal: every request carries its own signature over its own body.                       |
-| The buyer's browser session                 | Whatever the buyer can do, which is everything on their own balance.                                                                                                                                                                                                                                  | Nothing belonging to anyone else. The web app holds no server-side state and no key of its own.                                        |
-| NullFetch, or whoever deployed the contract | Nothing. NullFetch runs no server in the payment path, holds no privileged function and has no decryption right.                                                                                                                                                                                      | Anything at all. The deployer's address has no standing in the contract once the constructor has run.                                  |
-| Whoever hosts the web app                   | What a buyer sees there: which listing is called confirmed, and what the wallet is asked to sign.                                                                                                                                                                                                     | Any encrypted number, or any transaction the wallet's owner does not sign.                                                             |
-| The RPC provider or the seller's host       | Which addresses transact and when, which is already public, and the caller's network address if the call was not routed.                                                                                                                                                                              | Any encrypted amount.                                                                                                                  |
+| If this is compromised                      | What it gets                                                                                                                                                                                                                                                                                                                                                               | What it does not get                                                                                                                   |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| The seller's servers                        | The settler key, which can settle up to the set-asides of that API's open sessions, or their daily limits each day, read their amounts, and sign receipts in the seller's name. The seller's own key to the API behind the gate, if that API needs one. The revenue, if the settler also owns the listing, as the demo seller's does. Whatever buyers send while it lasts. | Any buyer's balance, any buyer's other apps, any key a buyer or their app holds, anything belonging to another seller.                 |
+| One app or agent                            | That one session key. It can spend up to the remaining set-aside, and no more in a day than the daily limit, until the session expires or the buyer revokes it.                                                                                                                                                                                                            | Anything beyond that session. The key is not a credential at the seller, and it cannot be used against a second API or a second buyer. |
+| Logs, traces, a proxy, a shared machine     | Signed requests, which stop being usable after 60 seconds and cannot be used twice.                                                                                                                                                                                                                                                                                        | A reusable secret. There is no bearer token to steal: every request carries its own signature over its own body.                       |
+| The buyer's browser session                 | Whatever the buyer can do, which is everything on their own balance.                                                                                                                                                                                                                                                                                                       | Nothing belonging to anyone else. The web app holds no server-side state and no key of its own.                                        |
+| NullFetch, or whoever deployed the contract | Nothing. NullFetch runs no server in the payment path, holds no privileged function and has no decryption right.                                                                                                                                                                                                                                                           | Anything at all. The deployer's address has no standing in the contract once the constructor has run.                                  |
+| Whoever hosts the web app                   | What a buyer sees there: which listing is called confirmed, and what the wallet is asked to sign.                                                                                                                                                                                                                                                                          | Any encrypted number, or any transaction the wallet's owner does not sign.                                                             |
+| The RPC provider or the seller's host       | Which addresses transact and when, which is already public, and the caller's network address if the call was not routed.                                                                                                                                                                                                                                                   | Any encrypted amount.                                                                                                                  |
 
 The 60 second figure is the request window: a signed request is refused if its timestamp is more
 than 5 seconds ahead of the seller's clock or more than 60 seconds behind it, and its nonce is
@@ -291,8 +297,8 @@ button. The approve step refuses a listing whose address names a different one, 
 they know whose it is when the address does not answer. `list_apis` in the agent tools leaves out what is
 not confirmed, and the helper stops when the seller disowns the listing a session pays.
 
-We tried it on the live vault on 24 December 2026. Listing 11 is a copy of the demo seller, registered
-from another wallet in
+We tried it on 24 December 2026, on the vault before this one. Listing 11 there is a copy of the demo seller,
+registered from another wallet in
 [this transaction](https://testnet.bscscan.com/tx/0xf38cb68395a04faa387733a9bc5ccf9c9ba1612dda9e88b8e3c0a42d36713f1f).
 The page kept it out of the list, the approve button stayed off, and the agent tools warned against it. It
 is paused now.
@@ -313,8 +319,27 @@ What the check does not do:
 The app also checks the scheme before making an endpoint clickable, since a `javascript:` or `data:` URL
 in a page with a connected wallet would otherwise be a live link.
 
+**A receipt proves what was answered, not that it was right.** It shows that this seller sent these bytes for this
+request and charged this much. An API that answers with a wrong price signs the wrong price. Nothing on chain reads
+a receipt, nobody decides who is right, and a refund happens only if the seller chooses to pay one. So a receipt is
+evidence, for the seller or for whoever else you show it to. Four things to know:
+
+- A seller can refuse to give one, or run a gate that has none. `/nf/info` says whether it does, so ask for one
+  early if you will need them. The gate keeps what it needs for ten minutes, in memory, so a restart loses it.
+- Showing someone a receipt shows them what you asked, when, and which session you used. The session leads to your
+  wallet's address on chain.
+- It is checked against the key the listing settles with now. An owner can change that key, and an old receipt then
+  no longer matches it.
+- The same receipt can be sent twice. The chain shows that a session was refunded and not what for, so the seller
+  has to keep count.
+
+**A daily limit goes by when usage is settled.** The chain does not know when a call was made, so what an app uses
+just before midnight UTC can be charged to the next day, and then there is less left of that day. It never works the
+other way: no day is charged past its limit, whatever the app or the seller says. What a day leaves unused does not
+carry over.
+
 **An app learns its own limit.** Whoever holds a session key can spend until the gate refuses, and
-the price of each call is public, so they learn the cap to within one call. Any metered service tells the
+the price of each call is public, so they learn the cap, or the daily limit, to within one call. Any metered service tells the
 party using it where its limit is.
 
 **Settlement timing narrows a guess.** Each batch names which sessions had usage. With a public price
@@ -339,7 +364,7 @@ already open is not cut off.
 
 That is how the published gate behaves. The vault does not hold a seller to it: it accepts a settlement until
 the grace window ends, whenever the calls in it were made, so a seller who runs changed code could go on
-counting. The most they can take is what is left of the set-aside.
+counting. The most they can take is what is left of the set-aside, and of the daily limit for each day it goes on.
 
 ## What is tested, and what is not
 
@@ -349,7 +374,7 @@ numbered here because the contract source and the live attack record both cite t
 | Id  | What it says                                                                                                        |
 | --- | ------------------------------------------------------------------------------------------------------------------- |
 | I1  | The vault always holds at least what it owes.                                                                       |
-| I2  | Spending never exceeds a session's set-aside.                                                                       |
+| I2  | Spending never exceeds a session's set-aside, and no UTC day is charged past its daily limit.                       |
 | I3  | A set-aside is exactly the smaller of the cap and the balance at the time it is taken.                              |
 | I4  | Decryption rights match the table in [confidentiality.md](confidentiality.md) and nothing more.                     |
 | I5  | No plaintext amount appears in any event, parameter, return value or storage slot, except the per-call price.       |
@@ -367,10 +392,12 @@ set-aside, the rule that a set-aside is the smaller of the cap and the balance, 
 settlement window, the one-open-session-per-key guard, the grant that lets a buyer read their own
 spending, and the refund arithmetic on close were each altered in turn, and in every case the suite
 failed and named the fault. Removing the clamp, for example, charged 18,446,744,073,709,551,615,
-which is the wrap that the saturating subtraction exists to prevent.
+which is the wrap that the saturating subtraction exists to prevent. Ten lines of the daily limit and of refunds were
+broken the same way. One of those got through at first, a new settler who was not given the daily limit, and there is a
+test for it now.
 
 Those mutations were run against a test harness. The same invariants were then attacked on the deployed
-vault itself: 27 attacks, 22 of them mined as real transactions on BNB Smart Chain testnet, each keyed to
+vault itself: 29 attacks, 24 of them mined as real transactions on BNB Smart Chain testnet, each keyed to
 the invariant it tries to break and each linked to its receipt. None got through, and the vault's public
 state was identical before and after. The record is in [live-attacks.md](live-attacks.md). Rebuilding it
 needs the project's own buyer and seller keys, so it is a record to read rather than a command to run.

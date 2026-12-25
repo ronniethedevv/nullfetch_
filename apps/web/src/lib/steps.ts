@@ -28,9 +28,9 @@ export const STEPS: readonly Step[] = [
     title: "Give an app its own budget",
     by: "Buyer",
     brief:
-      "Pick an API, a cap and an expiry. The app gets one session string and can never spend past what you set aside.",
-    body: "You choose an API, a cap and an expiry. The cap is encrypted in your browser before it is sent, and the vault sets aside the smaller of your cap and your balance. You get a session string once. It is the only thing the app needs, and it can never spend more than that set-aside.",
-    visible: "That you opened a session, which API it pays, and when it expires.",
+      "Pick an API, a cap and an expiry, and a limit for each day if you like. The app gets one session string and can never spend past them.",
+    body: "You choose an API, a cap and an expiry, and if you like the most the app may spend in one day. The amounts are encrypted in your browser before they are sent, and the vault sets aside the smaller of your cap and your balance. You get a session string once. It is the only thing the app needs, and it can never spend more than that set-aside.",
+    visible: "That you opened a session, which API it pays, and when it expires. Not whether it has a daily limit.",
   },
   {
     title: "The app calls the API",
@@ -43,7 +43,7 @@ export const STEPS: readonly Step[] = [
     title: "Usage settles on chain",
     by: "Gate",
     brief: "The gate submits an encrypted running total. The same batch sent twice charges nothing.",
-    body: "The gate submits each app's running total, encrypted. The contract charges the difference from what it already recorded, so the same batch submitted twice charges nothing, and it can never take more than you set aside.",
+    body: "The gate submits each app's running total, encrypted. The contract charges the difference from what it already recorded, so the same batch submitted twice charges nothing, and it can never take more than you set aside, or more in one day than a daily limit allows.",
     visible: "Which apps had usage in each batch, and when. Not how much.",
   },
   {
