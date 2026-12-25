@@ -54,8 +54,7 @@ export function parseSettings(argv: readonly string[], env: Record<string, strin
     } else if (name === "--max-day" && readAmount(value) !== undefined) {
       limits.perDay = readAmount(value);
     } else {
-      // Not quoted. What was typed may be the session string.
-      throw new UsageError(`That is not something this takes.\n\n${USAGE}`);
+      throw new UsageError(`${wrongOption(name)}\n\n${USAGE}`);
     }
   }
   if (gate !== undefined && (limits.perCall ?? limits.perDay) !== undefined) {
@@ -70,4 +69,17 @@ export function parseSettings(argv: readonly string[], env: Record<string, strin
     chainId: 97,
     vault: deployments["97"].vault as `0x${string}`,
   };
+}
+
+const NEEDS: Partial<Record<string, string>> = {
+  "--port": "a number up to 65535",
+  "--gate": "the seller's address",
+  "--max-call": "an amount in cUSDC, such as 0.01",
+  "--max-day": "an amount in cUSDC, such as 0.01",
+};
+
+/** Says which option was wrong. One this does not know is not quoted, because it may be the session string. */
+function wrongOption(name: string | undefined): string {
+  const needs = name === undefined ? undefined : NEEDS[name];
+  return needs === undefined ? "One of those options is not one this takes." : `${name} needs ${needs}.`;
 }

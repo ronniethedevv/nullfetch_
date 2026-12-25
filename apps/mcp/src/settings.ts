@@ -72,7 +72,21 @@ export function parseSettings(argv: readonly string[], env: Record<string, strin
       settings.app = value.replace(/\/+$/, "");
     else if (name === "--max-call" && readAmount(value) !== undefined) settings.limits.perCall = readAmount(value);
     else if (name === "--max-day" && readAmount(value) !== undefined) settings.limits.perDay = readAmount(value);
-    else throw new UsageError(`That is not something this takes.\n\n${USAGE}`);
+    else throw new UsageError(`${wrongOption(name)}\n\n${USAGE}`);
   }
   return settings;
+}
+
+const NEEDS: Partial<Record<string, string>> = {
+  "--home": "a folder",
+  "--wallet": "a whole address, 0x and 40 characters",
+  "--app": "a web address",
+  "--max-call": "an amount in cUSDC, such as 0.01",
+  "--max-day": "an amount in cUSDC, such as 0.01",
+};
+
+/** Says which option was wrong. One this does not know is not quoted, because it may be a secret in the wrong place. */
+function wrongOption(name: string | undefined): string {
+  const needs = name === undefined ? undefined : NEEDS[name];
+  return needs === undefined ? "One of those options is not one this takes." : `${name} needs ${needs}.`;
 }

@@ -159,6 +159,12 @@ describe("settings", () => {
     });
   });
 
+  it("say which one is wrong", () => {
+    expect(() => parseSettings(["--wallet", "0x12"], {})).toThrow(/^--wallet needs a whole address/);
+    expect(() => parseSettings(["--home"], {})).toThrow(/^--home needs a folder\./);
+    expect(() => parseSettings(["--walet", "0x12"], {})).toThrow(/^One of those options is not one this takes\./);
+  });
+
   it("take a limit for a call and one for a day, in cUSDC", () => {
     expect(parseSettings([], {}).limits).toEqual({});
     expect(parseSettings(["--max-call", "0.01", "--max-day", "2"], {}).limits).toEqual({

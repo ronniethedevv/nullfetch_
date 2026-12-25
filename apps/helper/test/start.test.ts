@@ -41,6 +41,12 @@ describe("settings", () => {
     );
   });
 
+  it("say which one is wrong", () => {
+    expect(() => parseSettings(["--port", "70000"], {})).toThrow(/^--port needs a number up to 65535\./);
+    expect(() => parseSettings(["--max-call", "1,5"], {})).toThrow(/^--max-call needs an amount in cUSDC/);
+    expect(() => parseSettings(["--gates", "x"], {})).toThrow(/^One of those options is not one this takes\./);
+  });
+
   // A command line is readable by every process on the machine, and ends up in shell history.
   it("do not include the session, and the error does not repeat it", () => {
     for (const argv of [[SESSION], ["--session", SESSION], [`--session=${SESSION}`], ["--port", "70000"], ["--port"]]) {
