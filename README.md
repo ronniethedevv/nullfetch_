@@ -58,7 +58,7 @@ only a terminal.
 
 ### One session, start to finish
 
-One buyer paying one API on 25 December 2026, from test money to the last withdrawal. Every link
+One buyer paying one API on 25 December 2026, from test money to the app being closed. Every link
 opens the transaction on the explorer, so you can see for yourself what it gives away. We can list
 the hidden amounts too, because both wallets are ours. The vault lets nobody else read them.
 
@@ -75,6 +75,7 @@ the hidden amounts too, because both wallets are ours. The vault lets nobody els
 | 9. Withdraw                           | buyer  | that the buyer withdrew                                | 0.995 cUSDC                                              | [`0xfe654c69`](https://testnet.bscscan.com/tx/0xfe654c690cafa2df686242074c363bec40745826c53ca6030a273f2898730e68) |
 | 10. Withdraw revenue                  | seller | that the seller withdrew                               | 0.005 cUSDC                                              | [`0xffe2cff5`](https://testnet.bscscan.com/tx/0xffe2cff5e02f648f5c9254bfa94698506979721cec8ac1b88d6c940e02eb8e4f) |
 | 11. Revoke the app                    | buyer  | that session 1 was revoked                             | nothing                                                  | [`0x8183de35`](https://testnet.bscscan.com/tx/0x8183de35859d3382094fcaaaa9b341192c2e070ac67194cabd28e174a9d654ad) |
+| 12. Return what is left               | buyer  | that session 1 was closed                              | 0 cUSDC, because the app had spent it all                | [`0xa38e8a97`](https://testnet.bscscan.com/tx/0xa38e8a97d85ad3561b6eb791d0dab4357e1c83c4954812dde2967482c1fda2f1) |
 
 More from the same vault:
 
