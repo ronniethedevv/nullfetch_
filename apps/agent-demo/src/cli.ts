@@ -11,9 +11,10 @@ import { USAGE, UsageError, parseOptions } from "./options.ts";
  * fails loudly rather than producing a green tick and a report nobody reads.
  */
 async function main(): Promise<number> {
-  // Stdin first, so `cat session.txt | agent` works without the string ever being an argument or
-  // sitting in the environment of other processes.
-  const piped = await readSessionFromStdin(process.stdin);
+  // `cat session.txt | agent` works without the string ever being an argument or sitting in the environment. With
+  // one in the environment stdin is left alone: under a job runner it can be a pipe that nobody ever closes.
+  const given = process.env.NULLFETCH_SESSION?.trim() ?? "";
+  const piped = given === "" ? await readSessionFromStdin(process.stdin) : undefined;
   const env = piped === undefined ? process.env : { ...process.env, NULLFETCH_SESSION: piped };
 
   let options;
