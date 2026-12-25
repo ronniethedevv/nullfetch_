@@ -33,9 +33,15 @@ is not stated in any official source we could reach: the protocol registry, the 
 the SDK presets name the KMS verifier and no threshold. Do not take a number for this from anywhere
 that is not Zama.
 
-**Zama's relayer, for reading your own numbers.** Decryption happens off chain through the relayer.
-If it is down you cannot read your balance. You can still deposit, approve, revoke and withdraw,
-because none of those needs a decryption.
+**Zama's relayer, for reading an encrypted number and for sending one.** Both go through it. If it is
+down you cannot read your numbers, deposit or approve an app, and a seller cannot settle, which costs them
+any usage still unsettled when the grace window ends. You can still revoke, close a session and withdraw.
+Those send no amount and need no decryption.
+
+It can also be up while new numbers stay unreadable for hours, as on
+[24 December 2026](https://status.zama.org/incident/1165879). Approving still worked then. Depositing did
+not, because the app reads your wallet's balance first, and a newly approved app was refused until the
+seller's gate could read its budget.
 
 **The seller's metering, up to the cap you set.** There is no dispute process. Inside the amount you
 set aside, the seller's count of your calls is what settles, and so is what they say each route costs. A
