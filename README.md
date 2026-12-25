@@ -43,8 +43,8 @@ Approve an app, then paste the session string into the agent console, or use
 and settles every ten minutes, so revenue shows up a little after the calls do.
 
 A new encrypted number can be read only once Zama's network has worked it out, even by the person it
-belongs to. That takes seconds as a rule. On 24 December 2026 it took more than an hour on this
-testnet. Until then the buyer page says "not ready yet" beside the number, a deposit stops before
+belongs to. That takes seconds as a rule. From 24 to 25 December 2026 it took hours on this testnet
+([Zama's report](https://status.zama.org/incident/1165879)). Until then the buyer page says "not ready yet" beside the number, a deposit stops before
 anything is sent and asks you to try again, and the seller turns that session's calls away and charges
 nothing. The page and the seller keep asking by themselves.
 

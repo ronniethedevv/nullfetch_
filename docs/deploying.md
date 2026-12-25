@@ -240,8 +240,8 @@ one by restarting the gate, which cannot help: a gate has to read the chain to s
 and use an RPC endpoint that stays up.
 
 **A session is too new.** The gate has to decrypt a session's budget before it can serve it, and Zama's
-network does that a moment after the session is opened. It takes seconds as a rule, and it has taken more than
-an hour on testnet. Until then a call from that session gets a 503 and `session_not_ready`, and is not
+network does that a moment after the session is opened. It takes seconds as a rule, and it has taken hours
+on testnet. Until then a call from that session gets a 503 and `session_not_ready`, and is not
 charged. The gate goes on asking, and other sessions are not held up.
 
 ### The state file needs a volume
