@@ -1,4 +1,4 @@
-import type { Address } from "viem";
+import { MAX_UINT64 } from "./format.ts";
 
 /**
  * Checking a listing before the chain does.
@@ -67,8 +67,6 @@ export function checkListing(draft: ListingDraft, maxTextBytes: number): Listing
 
   return problems;
 }
-
-export const MAX_UINT64 = 2n ** 64n - 1n;
 
 /**
  * An endpoint has to be a bare https origin.

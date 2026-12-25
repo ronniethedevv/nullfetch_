@@ -13,8 +13,8 @@ export function RevealNotice({ reveal }: { reveal: Reveal }): React.ReactElement
   if (!reveal.waiting) return null;
   return (
     <p className="notice">
-      Zama&apos;s network has not made every number here readable yet. That is normal for a while after one changes.
-      This page keeps asking, so there is nothing to press.
+      Zama&apos;s network has not made every number here readable yet, or it cannot be reached. The first is normal for
+      a while after a number changes. This page keeps asking, so there is nothing to press.
     </p>
   );
 }

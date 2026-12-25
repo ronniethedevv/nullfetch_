@@ -36,24 +36,28 @@ const WHY_NOT: Record<Exclude<Amount, bigint | "hidden">, string> = {
   refused: "not readable by this account",
 };
 
-/** A copy button that says it worked. Addresses and session strings both need one. */
+/** A copy button that says whether it worked. Some of what it copies is shown only once. */
 export function CopyButton({ text, label = "Copy" }: { text: string; label?: string }): React.ReactElement {
-  const [done, setDone] = useState(false);
+  const [said, setSaid] = useState<string | undefined>(undefined);
   return (
     <button
       type="button"
       className="ghost"
       onClick={() => {
-        void navigator.clipboard.writeText(text).then(
-          () => {
-            setDone(true);
-            setTimeout(() => setDone(false), 1500);
-          },
-          () => setDone(false),
-        );
+        const say = (words: string, ms: number): void => {
+          setSaid(words);
+          setTimeout(() => setSaid(undefined), ms);
+        };
+        // `clipboard` is missing altogether on a page that was not served securely.
+        Promise.resolve()
+          .then(() => navigator.clipboard.writeText(text))
+          .then(
+            () => say("Copied", 1_500),
+            () => say("Not copied. Copy it by hand", 6_000),
+          );
       }}
     >
-      {done ? "Copied" : label}
+      {said ?? label}
     </button>
   );
 }

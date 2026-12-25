@@ -1,3 +1,5 @@
+import type { Address } from "viem";
+
 /**
  * App labels, kept in this browser only.
  *
@@ -6,13 +8,18 @@
  * it never leaves the device, and a buyer on another browser sees the session without it rather
  * than seeing a wrong one.
  */
-const KEY = "nullfetch.labels.v1";
+const KEY = "nullfetch.labels.v2";
+
+/** Each vault numbers its sessions from 1, so a number means nothing without the vault. */
+function keyFor(vault: Address): string {
+  return `${KEY}.${vault.toLowerCase()}`;
+}
 
 export type Labels = Record<string, string>;
 
-export function readLabels(storage: Pick<Storage, "getItem"> = localStorage): Labels {
+export function readLabels(vault: Address, storage: Pick<Storage, "getItem"> = localStorage): Labels {
   try {
-    const raw = storage.getItem(KEY);
+    const raw = storage.getItem(keyFor(vault));
     if (raw === null) return {};
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed !== "object" || parsed === null) return {};
@@ -29,11 +36,12 @@ export function readLabels(storage: Pick<Storage, "getItem"> = localStorage): La
 }
 
 export function writeLabel(
+  vault: Address,
   sessionId: bigint,
   label: string,
   storage: Pick<Storage, "getItem" | "setItem"> = localStorage,
 ): Labels {
-  const labels = readLabels(storage);
+  const labels = readLabels(vault, storage);
   const trimmed = label.trim().slice(0, 64);
   if (trimmed.length === 0) {
     delete labels[sessionId.toString(10)];
@@ -41,7 +49,7 @@ export function writeLabel(
     labels[sessionId.toString(10)] = trimmed;
   }
   try {
-    storage.setItem(KEY, JSON.stringify(labels));
+    storage.setItem(keyFor(vault), JSON.stringify(labels));
   } catch {
     // Private browsing and a full quota both land here. The label is lost, nothing else is.
   }

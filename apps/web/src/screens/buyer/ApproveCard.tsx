@@ -1,15 +1,19 @@
-import { useEffect, useRef, useState } from "react";
-import { useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useConfig } from "wagmi";
 import { useEncrypt } from "@zama-fhe/react-sdk";
-import { decodeEventLog, isAddress } from "viem";
+import { decodeEventLog, isAddress, zeroAddress } from "viem";
 import type { Address, Hex } from "viem";
+import { AmountField } from "../../components/AmountField.tsx";
 import { TxState } from "../../components/Tx.tsx";
 import { CopyButton } from "../../components/Value.tsx";
 import { ProviderIdentity } from "../../components/ProviderIdentity.tsx";
 import { AgentRequest } from "./AgentRequest.tsx";
-import { formatAmount, parseAmount } from "../../lib/format.ts";
+import { amountProblem, formatAmount, parseAmount } from "../../lib/format.ts";
 import { TOKEN_DECIMALS } from "../../lib/token.ts";
-import { CHAIN } from "../../config/rpc.ts";
+import type { Amount } from "../../lib/amounts.ts";
+import { approvalStore } from "../../lib/approval.ts";
+import { Refused, send } from "../../lib/send.ts";
+import type { SendStep } from "../../lib/send.ts";
 import { VAULT_ABI, expiryFromDays, isLinkableEndpoint } from "../../lib/vault.ts";
 import { canApprove, needsWord, optionLabel, splitByCheck } from "../../lib/providers.ts";
 import type { Provider } from "../../lib/providers.ts";
@@ -18,6 +22,15 @@ import { writeLabel } from "../../lib/labels.ts";
 import type { Deployment } from "../../lib/deployment.ts";
 
 const EXPIRY_CHOICES = [1, 7, 30] as const;
+
+const STEP_LABEL: Record<SendStep, string> = {
+  preparing: "Encrypting the amounts",
+  checking: "Checking it would work",
+  wallet: "Check your wallet",
+  mining: "Opening the app",
+};
+
+const WAITING = "You can look at the other pages meanwhile. Leave this tab open.";
 
 /**
  * Approving one app: pick an API, cap it, set an expiry, choose how it gets its key.
@@ -39,7 +52,7 @@ export function ApproveCard({
   linked,
   agent,
   onAnswered,
-  nothingToSpend,
+  free,
   onOpened,
   readFailed,
 }: {
@@ -52,8 +65,8 @@ export function ApproveCard({
   agent: Address | "damaged" | undefined;
   /** The buyer approved that agent or turned it away. */
   onAnswered: () => void;
-  /** The balance is known to be zero. */
-  nothingToSpend: boolean;
+  /** The balance that is not set aside for any app, once it can be read. */
+  free: Amount;
   onOpened: () => void;
   /** The read failed, so an empty picker means nothing. */
   readFailed: boolean;
@@ -68,14 +81,14 @@ export function ApproveCard({
   const [days, setDays] = useState<number>(7);
   const [mode, setMode] = useState<"generate" | "address">("generate");
   const [pastedAddress, setPastedAddress] = useState("");
-  const [generated, setGenerated] = useState<{ privateKey: Hex; address: Address } | null>(null);
-  const [shown, setShown] = useState<{ session: string; endpoint: string; toAgent: boolean } | null>(null);
   // The agent whose code the buyer has checked, not a yes or no: a second link brings a second agent.
   const [checked, setChecked] = useState<Address | undefined>(undefined);
 
   const encrypt = useEncrypt();
-  const open = useWriteContract();
-  const receipt = useWaitForTransactionReceipt({ hash: open.data });
+  const config = useConfig();
+  const approval = useSyncExternalStore(approvalStore.subscribe, () => approvalStore.get(account));
+  const shown = approval?.step === "open" ? approval : null;
+  const underWay = approval !== undefined && approval.step !== "open" && approval.step !== "failed";
 
   const chosen = providers.find((api) => api.apiId.toString(10) === apiId);
   const { confirmed, rest } = splitByCheck(providers);
@@ -84,61 +97,83 @@ export function ApproveCard({
   const capInput = capTyped ?? (asking === undefined ? "1" : "");
   const cap = parseAmount(capInput, TOKEN_DECIMALS);
   /** Left empty, the cap: a limit that never binds. The chain is given two encrypted numbers either way. */
-  const daily = dailyInput.trim().length === 0 ? cap : parseAmount(dailyInput, TOKEN_DECIMALS);
+  const daily = dailyInput.trim() === "" ? cap : parseAmount(dailyInput, TOKEN_DECIMALS);
   const generates = asking === undefined && mode === "generate";
   /** The key the app already holds. A generated one is made when Approve is pressed. */
-  const appAddress = asking ?? (isAddress(pastedAddress) ? pastedAddress : undefined);
+  const pasted = isAddress(pastedAddress) && pastedAddress !== zeroAddress ? pastedAddress : undefined;
+  const appAddress = asking ?? pasted;
 
-  // `open.data === undefined` is what stops a second press. `open.isPending` covers the wallet
-  // prompt only: it clears the moment the transaction is sent, and the receipt then takes a block or
-  // two. A press in that window would generate a second key and send a second `openSession`, which
-  // leaves the first session funded behind a key this card has already dropped from state, with no
-  // way to recover it short of revoking and waiting out the refund.
-  //
+  // What would leave an app that can never make a call.
+  const price = chosen?.pricePerCall;
+  const tooLittle = (amount: bigint | undefined): string | undefined =>
+    price !== undefined && amount !== undefined && amount > 0n && amount < price
+      ? `One call costs ${formatAmount(price, TOKEN_DECIMALS)} cUSDC, so this would not pay for any.`
+      : undefined;
+  const capProblem = amountProblem(capInput, TOKEN_DECIMALS) ?? tooLittle(cap);
+  const limited = dailyInput.trim().length > 0;
+  const dailyProblem = limited ? (amountProblem(dailyInput, TOKEN_DECIMALS) ?? tooLittle(daily)) : undefined;
+  const balance = typeof free === "bigint" ? free : undefined;
+  const nothingToSpend = balance !== undefined && (balance === 0n || balance < (price ?? 0n));
+
   // A paused listing is refused on chain, and a copied one takes the money and does nothing, so the
   // button offers neither.
   const ready =
     chosen !== undefined &&
     canApprove(chosen, known) &&
     cap !== undefined &&
-    cap > 0n &&
+    capProblem === undefined &&
     daily !== undefined &&
-    daily > 0n &&
+    dailyProblem === undefined &&
     !nothingToSpend &&
     (generates || appAddress !== undefined) &&
     (asking === undefined || checked === asking) &&
-    !encrypt.isPending &&
-    !open.isPending &&
-    open.data === undefined;
+    !underWay;
 
-  // The session id comes from the receipt's own event, never from a count read afterwards: another
-  // buyer opening a session between the two reads would hand this buyer the wrong id, and the id
-  // is half of the session string.
-  //
-  // In an effect rather than in the render body, because it sets state: doing that during render
-  // re-enters the component before the first pass finishes and React warns about it. The ref makes
-  // it run once per receipt even though the effect's inputs change again when the state lands.
-  const handled = useRef<Hex | undefined>(undefined);
-  useEffect(() => {
-    if (receipt.data === undefined || chosen === undefined) return;
-    if (handled.current === receipt.data.transactionHash) return;
+  /**
+   * Everything the approval needs is taken from the form here. The form can change, or go, before it is mined.
+   *
+   * The session id comes from the receipt's own event, never from a count read afterwards: another buyer
+   * opening a session between the two reads would hand this buyer the wrong id, and the id is half of the
+   * session string.
+   */
+  function approve(): void {
+    if (chosen === undefined || cap === undefined || daily === undefined) return;
+    const key = generates ? generateSessionKey() : undefined;
+    const keyAddress = key?.address ?? appAddress;
+    if (keyAddress === undefined) return;
+    const { apiId: api, endpoint } = chosen;
+    const toAgent = asking !== undefined;
 
-    const openedId = sessionIdFromReceipt(receipt.data.logs, deployment.vault);
-    if (openedId === undefined) return;
-    handled.current = receipt.data.transactionHash;
-
-    if (label.trim().length > 0) writeLabel(openedId, label);
-    setShown({
-      session: generated === null ? "" : sessionString(openedId, generated.privateKey),
-      endpoint: chosen.endpoint,
-      // By the key that was sent, not by the link alone: one can arrive while a made key is being mined,
-      // and that key is only ever shown here.
-      toAgent: generated === null && asking !== undefined,
+    approvalStore.start(account, key !== undefined, async (onStep) => {
+      const receipt = await send(
+        config,
+        async () => {
+          // Encrypted for the vault, because the vault is what imports it with `fromExternal`.
+          const { encryptedValues, inputProof } = await encrypt.mutateAsync({
+            values: [
+              { value: cap, type: "euint64" },
+              { value: daily, type: "euint64" },
+            ],
+            contractAddress: deployment.vault,
+            userAddress: account,
+          });
+          const expiresAt = expiryFromDays(days, BigInt(Math.floor(Date.now() / 1000)));
+          return {
+            address: deployment.vault,
+            abi: VAULT_ABI,
+            functionName: "openSession",
+            args: [api, keyAddress, ...encryptedValues, inputProof, expiresAt],
+          };
+        },
+        onStep,
+      );
+      const sessionId = sessionIdFromReceipt(receipt.logs, deployment.vault);
+      if (sessionId === undefined) throw new Refused("That transaction did not open an app.");
+      if (label.trim().length > 0) writeLabel(deployment.vault, sessionId, label);
+      onOpened();
+      return { session: key === undefined ? "" : sessionString(sessionId, key.privateKey), endpoint, toAgent };
     });
-    // Dropped from state as soon as it has been shown once. Nothing in this app stores it.
-    setGenerated(null);
-    onOpened();
-  }, [receipt.data, chosen, deployment.vault, generated, label, asking, onOpened]);
+  }
 
   // Opened from a link, the card is what the buyer came for, and on a phone it is well down the page.
   const card = useRef<HTMLElement>(null);
@@ -155,15 +190,12 @@ export function ApproveCard({
   }, [shown]);
 
   function startAgain(): void {
-    setShown(null);
+    approvalStore.clear(account);
     setLabel("");
     setCapTyped(undefined);
     setDailyInput("");
     setPastedAddress("");
-    // Or the finished transaction would go on blocking the button.
-    open.reset();
-    encrypt.reset();
-    if (asking !== undefined) onAnswered();
+    if (shown?.toAgent === true) onAnswered();
   }
 
   if (shown?.toAgent === true) {
@@ -185,8 +217,8 @@ export function ApproveCard({
         {shown.session.length > 0 ? (
           <>
             <p className="notice warn">
-              This key is shown once. Anyone with it can spend up to this app&apos;s limit until it expires or you
-              revoke it.
+              This key is shown once, so copy it before you close this. Anyone with it can spend up to this app&apos;s
+              limit until it expires or you revoke it.
             </p>
             <pre className="secret">{shown.session}</pre>
             <CopyButton text={shown.session} label="Copy the session string" />
@@ -214,7 +246,7 @@ export function ApproveCard({
           {clientSnippet({ endpoint: shown.endpoint, chainId: deployment.chainId, vault: deployment.vault })}
         </pre>
         <button type="button" onClick={startAgain}>
-          Done
+          {shown.session.length > 0 ? "I have copied the key" : "Done"}
         </button>
       </section>
     );
@@ -239,7 +271,10 @@ export function ApproveCard({
       )}
       {nothingToSpend && (
         <p className="notice warn">
-          Your balance is empty, so an app approved now could spend nothing. Deposit some cUSDC first, under Top up.
+          {balance === 0n
+            ? "Your balance is empty, so an app approved now could spend nothing."
+            : `Your balance is ${formatAmount(balance ?? 0n, TOKEN_DECIMALS)} cUSDC, which does not pay for one call.`}{" "}
+          Deposit some cUSDC first, under Top up.
         </p>
       )}
 
@@ -320,27 +355,22 @@ export function ApproveCard({
         <input value={label} onChange={(event) => setLabel(event.target.value)} placeholder="research agent" />
       </label>
 
-      <label>
-        Cap in cUSDC
-        <input
-          inputMode="decimal"
-          value={capInput}
-          onChange={(event) => setCapTyped(event.target.value)}
-          aria-invalid={capInput.length > 0 && cap === undefined}
-        />
-      </label>
+      <AmountField label="Cap in cUSDC" value={capInput} onChange={setCapTyped} problem={capProblem} />
+      {balance !== undefined && !nothingToSpend && cap !== undefined && cap > balance ? (
+        <p className="notice warn small">
+          Your balance is {formatAmount(balance, TOKEN_DECIMALS)} cUSDC, so that is all this app would get. Depositing
+          more later does not add to it.
+        </p>
+      ) : null}
 
-      <label>
-        Most in one day, if you want a limit
-        <input
-          inputMode="decimal"
-          value={dailyInput}
-          onChange={(event) => setDailyInput(event.target.value)}
-          placeholder="No daily limit"
-          aria-invalid={dailyInput.trim().length > 0 && (daily === undefined || daily === 0n)}
-        />
-      </label>
-      {cap !== undefined && daily !== undefined && dailyInput.trim().length > 0 && daily >= cap ? (
+      <AmountField
+        label="Most in one day, if you want a limit"
+        value={dailyInput}
+        onChange={setDailyInput}
+        placeholder="No daily limit"
+        problem={dailyProblem}
+      />
+      {limited && cap !== undefined && daily !== undefined && daily >= cap ? (
         <p className="dim small">That is not less than the cap, so it limits nothing.</p>
       ) : null}
 
@@ -373,65 +403,19 @@ export function ApproveCard({
             <input
               aria-label="Your app's address"
               value={pastedAddress}
-              onChange={(event) => setPastedAddress(event.target.value)}
+              onChange={(event) => setPastedAddress(event.target.value.trim())}
               placeholder="0x…"
-              aria-invalid={pastedAddress.length > 0 && !isAddress(pastedAddress)}
+              aria-invalid={pastedAddress.length > 0 && pasted === undefined}
             />
           )}
+          {mode === "address" && pastedAddress.length > 0 && pasted === undefined ? (
+            <p className="notice err small">No app holds an address like that. Copy it again, all 42 characters.</p>
+          ) : null}
         </fieldset>
       )}
 
-      <button
-        type="button"
-        className="primary wide"
-        disabled={!ready}
-        onClick={() => {
-          if (chosen === undefined || cap === undefined || daily === undefined) return;
-          const key = generates ? generateSessionKey() : null;
-          setGenerated(key);
-          const keyAddress = key?.address ?? appAddress;
-          if (keyAddress === undefined) return;
-
-          // Encrypted for the vault, because the vault is what imports it with `fromExternal`.
-          encrypt.mutate(
-            {
-              values: [
-                { value: cap, type: "euint64" },
-                { value: daily, type: "euint64" },
-              ],
-              contractAddress: deployment.vault,
-              userAddress: account,
-            },
-            {
-              onSuccess: (result) => {
-                const [encryptedCap, encryptedDaily] = result.encryptedValues;
-                if (encryptedCap === undefined || encryptedDaily === undefined) return;
-                open.writeContract({
-                  address: deployment.vault,
-                  abi: VAULT_ABI,
-                  functionName: "openSession",
-                  args: [
-                    chosen.apiId,
-                    keyAddress,
-                    encryptedCap as Hex,
-                    encryptedDaily as Hex,
-                    result.inputProof,
-                    expiryFromDays(days, BigInt(Math.floor(Date.now() / 1000))),
-                  ],
-                  chainId: CHAIN.id,
-                });
-              },
-            },
-          );
-        }}
-      >
-        {encrypt.isPending
-          ? "Encrypting the amounts"
-          : open.isPending
-            ? "Check your wallet"
-            : open.data !== undefined
-              ? "Opening the session"
-              : "Approve"}
+      <button type="button" className="primary wide" disabled={!ready} onClick={approve}>
+        {underWay ? STEP_LABEL[approval.step] : "Approve"}
       </button>
 
       <p className="dim small">
@@ -439,14 +423,15 @@ export function ApproveCard({
         the cap and your balance. A daily limit starts again at midnight UTC, and binds the app and the seller alike.
       </p>
 
-      <TxState
-        explorer={deployment.explorer}
-        hash={open.data}
-        pending={open.isPending || receipt.isLoading}
-        error={encrypt.error ?? open.error ?? receipt.error}
-        mined={receipt.data?.status}
-        done="Session opened"
-      />
+      {approval === undefined || approval.step === "open" ? null : (
+        <TxState
+          explorer={deployment.explorer}
+          pending={underWay}
+          hash={approval.hash}
+          error={approval.step === "failed" ? approval.error : undefined}
+          waiting={WAITING}
+        />
+      )}
     </section>
   );
 }

@@ -1,12 +1,12 @@
-import { useState, useEffect } from "react";
-import { useWaitForTransactionReceipt, useWriteContract } from "wagmi";
+import { useState } from "react";
 import type { Address } from "viem";
 import { EncryptedAmount } from "../../components/Value.tsx";
 import { TxState } from "../../components/Tx.tsx";
 import type { Amount } from "../../lib/amounts.ts";
 import { formatAmount, formatTimestamp, shortAddress, timeUntil } from "../../lib/format.ts";
 import { TOKEN_DECIMALS } from "../../lib/token.ts";
-import { CHAIN } from "../../config/rpc.ts";
+import { useNow } from "../../hooks/useNow.ts";
+import { useSend } from "../../hooks/useSend.ts";
 import { VAULT_ABI, dailyAllowance, sessionStatus, spentPercent, statusLabel } from "../../lib/vault.ts";
 import type { SessionStatus } from "../../lib/vault.ts";
 import { readLabels } from "../../lib/labels.ts";
@@ -51,20 +51,17 @@ export function AppsCard({
   /** The read failed, and an empty list means nothing either. */
   readFailed: boolean;
 }): React.ReactElement {
-  const labels = readLabels();
-  const write = useWriteContract();
-  // The wallet returns a hash on broadcast, so neither the success line nor the refetch may hang
-  // off the send. A refetch at that moment re-reads pre-transaction state, which left "Done" next
-  // to a row that still said the session was live.
-  const receipt = useWaitForTransactionReceipt({ hash: write.data });
-  const settled = receipt.data?.status === "success" ? write.data : undefined;
-  useEffect(() => {
-    if (settled !== undefined) {
-      onChanged();
-    }
-  }, [settled, onChanged]);
+  const labels = readLabels(deployment.vault);
+  const change = useSend(onChanged);
+  /** The last row a button was pressed on, which is where its result belongs. */
+  const [changing, setChanging] = useState<{ sessionId: bigint; done: string } | undefined>(undefined);
   const [confirming, setConfirming] = useState<bigint | null>(null);
-  const now = BigInt(Math.floor(Date.now() / 1000));
+  const now = useNow();
+
+  function act(sessionId: bigint, functionName: "revokeSession" | "closeSession", done: string): void {
+    setChanging({ sessionId, done });
+    change.send({ address: deployment.vault, abi: VAULT_ABI, functionName, args: [sessionId] });
+  }
 
   if (sessions.length === 0) {
     return (
@@ -168,13 +165,7 @@ export function AppsCard({
                         className="danger"
                         onClick={() => {
                           setConfirming(null);
-                          write.writeContract({
-                            address: deployment.vault,
-                            abi: VAULT_ABI,
-                            functionName: "revokeSession",
-                            args: [session.sessionId],
-                            chainId: CHAIN.id,
-                          });
+                          act(session.sessionId, "revokeSession", "Revoked");
                         }}
                       >
                         Revoke it
@@ -185,7 +176,12 @@ export function AppsCard({
                     </div>
                   </div>
                 ) : (
-                  <button type="button" className="ghost" onClick={() => setConfirming(session.sessionId)}>
+                  <button
+                    type="button"
+                    className="ghost"
+                    disabled={change.state.pending}
+                    onClick={() => setConfirming(session.sessionId)}
+                  >
                     Revoke
                   </button>
                 ))}
@@ -193,32 +189,20 @@ export function AppsCard({
               {status?.kind === "closeable" && (
                 <button
                   type="button"
-                  onClick={() =>
-                    write.writeContract({
-                      address: deployment.vault,
-                      abi: VAULT_ABI,
-                      functionName: "closeSession",
-                      args: [session.sessionId],
-                      chainId: CHAIN.id,
-                    })
-                  }
+                  disabled={change.state.pending}
+                  onClick={() => act(session.sessionId, "closeSession", "Returned to your balance")}
                 >
                   Return to balance
                 </button>
               )}
+
+              {changing?.sessionId === session.sessionId ? (
+                <TxState explorer={deployment.explorer} {...change.state} done={changing.done} />
+              ) : null}
             </li>
           );
         })}
       </ul>
-
-      <TxState
-        explorer={deployment.explorer}
-        hash={write.data}
-        pending={write.isPending || receipt.isLoading}
-        error={write.error ?? receipt.error}
-        mined={receipt.data?.status}
-        done="Done"
-      />
     </section>
   );
 }

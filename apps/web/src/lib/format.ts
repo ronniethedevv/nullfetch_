@@ -29,14 +29,33 @@ export function formatAmount(value: bigint, decimals: number, options: { group?:
   return `${negative ? "-" : ""}${head}${fraction.length > 0 ? `.${fraction}` : ""}`;
 }
 
-/** A decimal the user typed, as base units. Returns undefined when it is not a plain number. */
+/** The largest amount the contracts can hold. */
+export const MAX_UINT64 = 2n ** 64n - 1n;
+
+/** A decimal the user typed, as base units, or `undefined` when it is not an amount the contracts can hold. */
 export function parseAmount(input: string, decimals: number): bigint | undefined {
   const trimmed = input.trim();
   if (!/^\d*(\.\d*)?$/.test(trimmed) || trimmed.length === 0 || trimmed === ".") return undefined;
   const [whole = "0", fraction = ""] = trimmed.split(".");
   // More decimals than the token has is a silent rounding, so it is refused instead.
   if (fraction.length > decimals) return undefined;
-  return BigInt(`${whole}${fraction.padEnd(decimals, "0")}`);
+  const units = BigInt(`${whole}${fraction.padEnd(decimals, "0")}`);
+  return units > MAX_UINT64 ? undefined : units;
+}
+
+/** What is wrong with an amount someone typed, or `undefined` for one that will do and for an empty box. */
+export function amountProblem(input: string, decimals: number): string | undefined {
+  const trimmed = input.trim();
+  if (trimmed === "") return undefined;
+  const units = parseAmount(trimmed, decimals);
+  if (units === 0n) return "Enter more than 0.";
+  if (units !== undefined) return undefined;
+  if (/^[\d.]*,[\d.,]*$/.test(trimmed)) return "Use a dot for the decimals and leave out the commas, as in 2.5.";
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(trimmed)) return "Enter a plain number, such as 2.5.";
+  const places = trimmed.split(".")[1]?.length ?? 0;
+  return places > decimals
+    ? `The smallest amount is ${formatAmount(1n, decimals)}.`
+    : "That is more than the contract can hold.";
 }
 
 function group(digits: string): string {

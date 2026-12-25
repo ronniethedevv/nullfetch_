@@ -1,10 +1,11 @@
-import { useEffect } from "react";
-import { useWaitForTransactionReceipt, useWriteContract } from "wagmi";
+import { useState } from "react";
 import { CopyButton, HiddenValue } from "../../components/Value.tsx";
+import { AmountField } from "../../components/AmountField.tsx";
 import { TxState } from "../../components/Tx.tsx";
-import { formatAmount, shortAddress } from "../../lib/format.ts";
+import { useNow } from "../../hooks/useNow.ts";
+import { useSend } from "../../hooks/useSend.ts";
+import { amountProblem, formatAmount, parseAmount, shortAddress } from "../../lib/format.ts";
 import { TOKEN_DECIMALS } from "../../lib/token.ts";
-import { CHAIN } from "../../config/rpc.ts";
 import { VAULT_ABI, sessionStatus } from "../../lib/vault.ts";
 import { isLinkableEndpoint } from "../../lib/vault.ts";
 import { providerLink } from "../../lib/providers.ts";
@@ -37,18 +38,24 @@ export function ApisCard({
   /** The read failed, and an empty list means nothing either. */
   readFailed: boolean;
 }): React.ReactElement {
-  const write = useWriteContract();
-  // The wallet returns a hash on broadcast, so neither the success line nor the refetch may hang
-  // off the send. A refetch at that moment re-reads pre-transaction state, which left "Done" next
-  // to a row that still said the session was live.
-  const receipt = useWaitForTransactionReceipt({ hash: write.data });
-  const settled = receipt.data?.status === "success" ? write.data : undefined;
-  useEffect(() => {
-    if (settled !== undefined) {
-      onChanged();
-    }
-  }, [settled, onChanged]);
-  const now = BigInt(Math.floor(Date.now() / 1000));
+  const change = useSend(() => {
+    setEditing(undefined);
+    onChanged();
+  });
+  /** The last listing a button was pressed on, which is where its result belongs. */
+  const [changing, setChanging] = useState<{ apiId: bigint; done: string } | undefined>(undefined);
+  const [editing, setEditing] = useState<{ apiId: bigint; price: string } | undefined>(undefined);
+  const now = useNow();
+
+  function update({ apiId, settler }: Provider, price: bigint, active: boolean, done: string): void {
+    setChanging({ apiId, done });
+    change.send({
+      address: deployment.vault,
+      abi: VAULT_ABI,
+      functionName: "updateApi",
+      args: [apiId, settler, price, active],
+    });
+  }
 
   return (
     <section className="card w7">
@@ -114,20 +121,39 @@ export function ApisCard({
                   <button
                     type="button"
                     className="ghost"
-                    disabled={write.isPending || receipt.isLoading}
+                    disabled={change.state.pending}
                     onClick={() =>
-                      write.writeContract({
-                        address: deployment.vault,
-                        abi: VAULT_ABI,
-                        functionName: "updateApi",
-                        args: [api.apiId, api.settler, api.pricePerCall, !api.active],
-                        chainId: CHAIN.id,
-                      })
+                      update(api, api.pricePerCall, !api.active, api.active ? "Paused" : "Taking new apps again")
                     }
                   >
                     {api.active ? "Pause new sessions" : "Accept new sessions"}
                   </button>
+                  {editing?.apiId === api.apiId ? null : (
+                    <button
+                      type="button"
+                      className="ghost"
+                      disabled={change.state.pending}
+                      onClick={() =>
+                        setEditing({ apiId: api.apiId, price: formatAmount(api.pricePerCall, TOKEN_DECIMALS) })
+                      }
+                    >
+                      Change the price
+                    </button>
+                  )}
                 </div>
+                {editing?.apiId === api.apiId ? (
+                  <PriceForm
+                    price={editing.price}
+                    current={api.pricePerCall}
+                    busy={change.state.pending}
+                    onType={(price) => setEditing({ apiId: api.apiId, price })}
+                    onSave={(price) => update(api, price, api.active, "Price changed")}
+                    onCancel={() => setEditing(undefined)}
+                  />
+                ) : null}
+                {changing?.apiId === api.apiId ? (
+                  <TxState explorer={deployment.explorer} {...change.state} done={changing.done} />
+                ) : null}
               </li>
             );
           })}
@@ -138,15 +164,6 @@ export function ApisCard({
           Pausing stops new sessions. Sessions already open keep working until they expire, and you keep settling them.
         </p>
       ) : null}
-
-      <TxState
-        explorer={deployment.explorer}
-        hash={write.data}
-        pending={write.isPending || receipt.isLoading}
-        error={write.error ?? receipt.error}
-        mined={receipt.data?.status}
-        done="Done"
-      />
     </section>
   );
 }
@@ -170,4 +187,37 @@ function SiteStatus({ api }: { api: Provider }): React.ReactElement {
   }[api.check];
   const quiet = api.check === "confirmed" || api.check === "checking";
   return <p className={quiet ? "small" : "notice warn small"}>{text}</p>;
+}
+
+function PriceForm({
+  price,
+  current,
+  busy,
+  onType,
+  onSave,
+  onCancel,
+}: {
+  price: string;
+  current: bigint;
+  busy: boolean;
+  onType: (price: string) => void;
+  onSave: (price: bigint) => void;
+  onCancel: () => void;
+}): React.ReactElement {
+  const next = parseAmount(price, TOKEN_DECIMALS);
+  const good = next !== undefined && next !== current && amountProblem(price, TOKEN_DECIMALS) === undefined;
+  return (
+    <div className="confirm">
+      <AmountField label="New price per call in cUSDC" value={price} onChange={onType} />
+      <p className="dim small">For apps approved from now on. The ones already approved keep the price they saw.</p>
+      <div className="buttons">
+        <button type="button" disabled={busy || !good} onClick={() => next !== undefined && onSave(next)}>
+          Save the price
+        </button>
+        <button type="button" className="ghost" disabled={busy} onClick={onCancel}>
+          Leave it
+        </button>
+      </div>
+    </div>
+  );
 }

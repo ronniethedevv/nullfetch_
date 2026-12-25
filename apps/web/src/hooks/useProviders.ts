@@ -22,6 +22,8 @@ export function useProviders(deployment: Deployment | undefined, apis: readonly 
     queryFn: askServer,
     enabled: deployment !== undefined,
     staleTime: 60_000,
+    // One that failed is asked again. One that took this long would only take it twice.
+    retry: (failed, error) => failed < 1 && error.name !== "TimeoutError",
   });
   if (deployment === undefined) return [];
   return checkProviders(apis, deployment, report.isPending ? "checking" : report.data);

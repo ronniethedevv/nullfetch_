@@ -1,9 +1,9 @@
+import { MAX_UINT64 } from "../src/lib/format.ts";
 import { readFileSync } from "node:fs";
 import { parseEnv } from "node:util";
 import { describe, expect, it } from "vitest";
 import { loadGateConfig } from "../../../packages/gate/src/config.ts";
 import {
-  MAX_UINT64,
   byteLength,
   checkListing,
   GATE_COMMANDS,

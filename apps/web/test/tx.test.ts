@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { plainError } from "../src/components/Tx.tsx";
+import { connectProblem } from "../src/components/Wallet.tsx";
+import { Refused } from "../src/lib/send.ts";
 import { readContractQueryKey, readContractsQueryKey } from "wagmi/query";
 import { isChainRead } from "../src/hooks/useVaultRefresh.ts";
-import { rangeFrom } from "../src/hooks/useVaultReads.ts";
+import { idsUpTo } from "../src/hooks/useVaultReads.ts";
 
 describe("turning an error into words", () => {
-  it("says nothing was sent when the wallet was turned down", () => {
-    expect(plainError(new Error("User rejected the request."))).toMatch(/Nothing was sent/);
+  it("says it was not sent when the wallet was turned down", () => {
+    expect(plainError(new Error("User rejected the request."))).toMatch(/not sent/);
   });
 
   it("names the network when the wallet is on the wrong one", () => {
@@ -32,6 +34,32 @@ describe("turning an error into words", () => {
     expect(plainError(new Error("Encryption failed"))).toMatch(/Reload the page.*Nothing was sent/);
   });
 
+  // Each of these was on the live page on 25 December 2026, word for word, in place of an explanation.
+  it("explains what the libraries say about the network, the balance and an outage", () => {
+    const wallet =
+      "The current chain of the wallet (id: 1) does not match the target chain for the transaction (id: 97 – BNB Smart Chain Testnet).";
+    const sdk =
+      'Operation "shield" requires signer and provider to be on the same chain, but signer is on chain 1 and provider is on chain 97.';
+    for (const text of [wallet, sdk]) expect(plainError(new Error(text)), text).toMatch(/wrong network.*Switch it/);
+    const short = "Insufficient ERC-20 balance: requested 99999999000000, available 393914000 (token: 0xF468)";
+    expect(plainError(new Error(short))).toMatch(/hold that much test USDC/);
+    const down = plainError(new Error("Fetch https://relayer.testnet.zama.org/v2/keyurl failed!"));
+    expect(down).toMatch(/could not be reached/);
+    expect(down).not.toMatch(/http/);
+  });
+
+  it("passes on what was already written for the person", () => {
+    expect(plainError(new Refused("The seller has paused this listing."))).toBe("The seller has paused this listing.");
+  });
+
+  it("says why a wallet did not connect", () => {
+    const missing = Object.assign(new Error("Provider not found."), { name: "ProviderNotFoundError" });
+    expect(connectProblem(missing)).toMatch(/no wallet in this browser.*On a phone/);
+    expect(connectProblem(new Error("Request of type 'wallet_requestPermissions' already pending"))).toMatch(/already/);
+    expect(connectProblem(new Error("User rejected the request."))).toMatch(/turned the connection down/);
+    expect(connectProblem(new Error("boom"))).toMatch(/try again/);
+  });
+
   it("never returns a stack trace", () => {
     const error = new Error("Something exploded\n    at foo (bar.ts:1:1)\n    at baz (qux.ts:2:2)");
     const plain = plainError(error);
@@ -46,16 +74,27 @@ describe("turning an error into words", () => {
 
 describe("enumerating ids", () => {
   it("runs from 1, because both counters are pre-incremented", () => {
-    expect(rangeFrom(3n)).toEqual([1n, 2n, 3n]);
+    expect(idsUpTo(3n, "oldest")).toEqual([1n, 2n, 3n]);
   });
 
   it("is empty for a count of zero or a missing read", () => {
-    expect(rangeFrom(0n)).toEqual([]);
-    expect(rangeFrom(undefined)).toEqual([]);
+    expect(idsUpTo(0n, "oldest")).toEqual([]);
+    expect(idsUpTo(undefined, "newest")).toEqual([]);
   });
 
-  it("caps the multicall rather than building one the RPC refuses", () => {
-    expect(rangeFrom(10_000n)).toHaveLength(500);
+  // Money behind a session that is not on the page cannot be taken back from it.
+  it("stops somewhere, and then keeps the newest sessions", () => {
+    const ids = idsUpTo(10_000n, "newest");
+    expect(ids).toHaveLength(2_000);
+    expect(ids[0]).toBe(8_001n);
+    expect(ids.at(-1)).toBe(10_000n);
+  });
+
+  // Anyone can register any number of listings. They must not push a provider off the page.
+  it("keeps the oldest listings", () => {
+    const ids = idsUpTo(10_000n, "oldest");
+    expect(ids).toHaveLength(2_000);
+    expect(ids[0]).toBe(1n);
   });
 });
 

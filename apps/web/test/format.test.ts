@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  MAX_UINT64,
+  amountProblem,
   explorerAddress,
   explorerTx,
   formatAmount,
@@ -58,6 +60,22 @@ describe("amounts", () => {
     for (const input of ["", " ", ".", "1e6", "-1", "1,000", "abc", "0x1"]) {
       expect(parseAmount(input, 6), input).toBe(undefined);
     }
+  });
+
+  it("refuses more than the contracts can hold", () => {
+    expect(parseAmount("18446744073709.551615", 6)).toBe(MAX_UINT64);
+    expect(parseAmount("18446744073709.551616", 6)).toBe(undefined);
+  });
+
+  it("says what is wrong with an amount, and nothing about one that will do", () => {
+    for (const fine of ["", "  ", "1", " 2.5 ", ".5", "0.000001"]) expect(amountProblem(fine, 6), fine).toBe(undefined);
+    expect(amountProblem("0", 6)).toMatch(/more than 0/);
+    expect(amountProblem("0.0", 6)).toMatch(/more than 0/);
+    expect(amountProblem("1,5", 6)).toMatch(/dot for the decimals/);
+    expect(amountProblem("1,000.50", 6)).toMatch(/commas/);
+    for (const text of ["-1", "abc", "1e3", ".", "1.2.3"]) expect(amountProblem(text, 6), text).toMatch(/plain number/);
+    expect(amountProblem("0.0000001", 6)).toMatch(/smallest amount is 0\.000001/);
+    expect(amountProblem("99999999999999", 6)).toMatch(/more than the contract can hold/);
   });
 
   it("round-trips", () => {

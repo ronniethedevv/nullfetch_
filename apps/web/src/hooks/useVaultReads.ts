@@ -63,7 +63,7 @@ export function useApis(vault: Address | undefined): VaultReads & { apis: ApiWit
     query: { enabled: vault !== undefined },
   });
 
-  const ids = rangeFrom(count.data);
+  const ids = idsUpTo(count.data, "oldest");
   const reads = useReadContracts({
     contracts: ids.map((apiId) => ({
       address: vault as Address,
@@ -71,6 +71,7 @@ export function useApis(vault: Address | undefined): VaultReads & { apis: ApiWit
       functionName: "getApi" as const,
       args: [apiId] as const,
     })),
+    batchSize: BATCH_BYTES,
     query: { enabled: vault !== undefined && ids.length > 0, placeholderData: keepPreviousData },
   });
 
@@ -103,7 +104,7 @@ export function useAllSessions(vault: Address | undefined): VaultReads & { sessi
     query: { enabled: vault !== undefined },
   });
 
-  const ids = rangeFrom(count.data);
+  const ids = idsUpTo(count.data, "newest");
   const reads = useReadContracts({
     contracts: ids.map((sessionId) => ({
       address: vault as Address,
@@ -111,6 +112,7 @@ export function useAllSessions(vault: Address | undefined): VaultReads & { sessi
       functionName: "getSession" as const,
       args: [sessionId] as const,
     })),
+    batchSize: BATCH_BYTES,
     query: { enabled: vault !== undefined && ids.length > 0, placeholderData: keepPreviousData },
   });
 
@@ -173,13 +175,22 @@ export function sameAddress(left: string | undefined, right: string | undefined)
   return left.toLowerCase() === right.toLowerCase();
 }
 
-/** Ids run 1..count, because both counters are pre-incremented and never reuse an id. */
-export function rangeFrom(count: unknown): bigint[] {
+/** Past this a page would be mostly waiting for a list. */
+const MOST = 2_000n;
+
+/** How much goes in one request, in bytes of call data. It is about 450 entries. */
+const BATCH_BYTES = 16_384;
+
+/**
+ * Ids run 1..count, because both counters are pre-incremented and never reuse an id.
+ *
+ * Of sessions the newest are kept: money behind one that is not on the page cannot be taken back from
+ * it, and it was the one just approved that used to be missing. Of listings the oldest are, because
+ * anyone can register any number of them, and must not be able to push a provider off the page.
+ */
+export function idsUpTo(count: unknown, keep: "newest" | "oldest"): bigint[] {
   if (typeof count !== "bigint" || count <= 0n) return [];
-  // A guard, not a limit anyone should hit: a buyer with thousands of sessions would otherwise
-  // build a multicall large enough to be refused by the RPC.
-  const capped = count > 500n ? 500n : count;
-  const ids: bigint[] = [];
-  for (let id = 1n; id <= capped; id += 1n) ids.push(id);
-  return ids;
+  const length = count > MOST ? MOST : count;
+  const first = keep === "newest" ? count - length + 1n : 1n;
+  return Array.from({ length: Number(length) }, (_, index) => first + BigInt(index));
 }

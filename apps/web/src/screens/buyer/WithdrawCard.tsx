@@ -1,7 +1,5 @@
-import { useEffect } from "react";
-import { useWaitForTransactionReceipt, useWriteContract } from "wagmi";
 import { TxState } from "../../components/Tx.tsx";
-import { CHAIN } from "../../config/rpc.ts";
+import { useSend } from "../../hooks/useSend.ts";
 import { VAULT_ABI } from "../../lib/vault.ts";
 import type { Deployment } from "../../lib/deployment.ts";
 
@@ -16,19 +14,15 @@ import type { Deployment } from "../../lib/deployment.ts";
  */
 export function WithdrawCard({
   deployment,
+  empty,
   onWithdrawn,
 }: {
   deployment: Deployment;
+  /** The balance has been read and is zero. */
+  empty: boolean;
   onWithdrawn: () => void;
 }): React.ReactElement {
-  const write = useWriteContract();
-  // The wallet returns a hash on broadcast. Until the receipt lands this card must not say the
-  // money moved, and a revert has to read as a failure rather than as success.
-  const receipt = useWaitForTransactionReceipt({ hash: write.data });
-  const mined = receipt.data?.status === "success" ? write.data : undefined;
-  useEffect(() => {
-    if (mined !== undefined) onWithdrawn();
-  }, [mined, onWithdrawn]);
+  const withdrawal = useSend(onWithdrawn);
   return (
     <section className="card w6 fill">
       <h2>Withdraw</h2>
@@ -38,30 +32,17 @@ export function WithdrawCard({
       </p>
       <button
         type="button"
-        disabled={write.isPending || receipt.isLoading}
-        onClick={() =>
-          write.writeContract({
-            address: deployment.vault,
-            abi: VAULT_ABI,
-            functionName: "withdraw",
-            chainId: CHAIN.id,
-          })
-        }
+        disabled={withdrawal.state.pending}
+        onClick={() => withdrawal.send({ address: deployment.vault, abi: VAULT_ABI, functionName: "withdraw" })}
       >
         Withdraw everything
       </button>
+      {empty ? <p className="dim small">Your balance is 0 now, so there is nothing to withdraw.</p> : null}
       <p className="notice">
         Converting cUSDC back to USDC shows the amount publicly. Someone who watches both the conversion in and the
         conversion out learns what you spent in between. Leaving the balance in cUSDC keeps it private.
       </p>
-      <TxState
-        explorer={deployment.explorer}
-        hash={write.data}
-        pending={write.isPending || receipt.isLoading}
-        error={write.error ?? receipt.error}
-        mined={receipt.data?.status}
-        done="Withdrawn"
-      />
+      <TxState explorer={deployment.explorer} {...withdrawal.state} done="Withdrawn" />
     </section>
   );
 }

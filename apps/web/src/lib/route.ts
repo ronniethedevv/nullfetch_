@@ -10,7 +10,9 @@ export const ROUTES = ["home", "providers", "buyer", "seller", "privacy", "how"]
 export type Route = (typeof ROUTES)[number];
 
 export function routeFromHash(hash: string): Route {
-  const name = hash.replace(/^#\/?/, "").split("?")[0] ?? "";
+  // As it may be typed, or as another program passes it on: in capitals, or with a slash or an anchor after it.
+  const typed = hash.replace(/^#\/?/, "").split(/[?#]/)[0] ?? "";
+  const name = typed.replace(/\/$/, "").toLowerCase();
   return (ROUTES as readonly string[]).includes(name) ? (name as Route) : "home";
 }
 

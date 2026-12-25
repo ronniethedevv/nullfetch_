@@ -43,7 +43,11 @@ export function ProvidersScreen(): React.ReactElement {
           <ProviderCard provider={provider} explorer={explorer} />
         ) : (
           <p className="dim" role="status">
-            {isLoading ? "Reading the listing." : `There is no listing #${linked}.`}
+            {isLoading
+              ? "Reading the listing."
+              : error !== null
+                ? "This listing could not be read. Reload the page in a minute."
+                : `There is no listing #${linked}.`}
           </p>
         )}
         <p>
@@ -74,9 +78,11 @@ export function ProvidersScreen(): React.ReactElement {
         <p className="dim" role="status">
           {confirmed.length > 0
             ? "No confirmed provider matches that."
-            : unchecked
-              ? "The sites could not be asked just now, so no provider is confirmed. Reload the page in a minute."
-              : "No provider is confirmed yet."}
+            : error !== null
+              ? "The listings could not be read, so this page cannot say who is confirmed. Reload it in a minute."
+              : unchecked
+                ? "The sites could not be asked just now, so no provider is confirmed. Reload the page in a minute."
+                : "No provider is confirmed yet."}
         </p>
       ) : (
         found.map((provider) => (

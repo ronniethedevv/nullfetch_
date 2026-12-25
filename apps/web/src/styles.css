@@ -792,7 +792,7 @@ button.wide {
 /* A form in two parts, side by side where there is room for both. */
 .form-halves {
   display: grid;
-  gap: 0 28px;
+  gap: 14px 28px;
 }
 @media (min-width: 760px) {
   .form-halves {

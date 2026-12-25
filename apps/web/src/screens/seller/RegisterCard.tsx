@@ -1,10 +1,10 @@
-import { useState, useEffect } from "react";
-import { useWaitForTransactionReceipt, useWriteContract } from "wagmi";
+import { useState } from "react";
 import type { Address } from "viem";
+import { AmountField } from "../../components/AmountField.tsx";
 import { TxState } from "../../components/Tx.tsx";
-import { parseAmount } from "../../lib/format.ts";
+import { useSend } from "../../hooks/useSend.ts";
+import { amountProblem, parseAmount } from "../../lib/format.ts";
 import { TOKEN_DECIMALS } from "../../lib/token.ts";
-import { CHAIN } from "../../config/rpc.ts";
 import { VAULT_ABI } from "../../lib/vault.ts";
 import { checkListing, problemFor } from "../../lib/seller.ts";
 import type { Deployment } from "../../lib/deployment.ts";
@@ -34,17 +34,13 @@ export function RegisterCard({
   const [settler, setSettler] = useState<string>(account);
   const [touched, setTouched] = useState(false);
 
-  const write = useWriteContract();
-  // The wallet returns a hash on broadcast, so neither the success line nor the refetch may hang
-  // off the send. A refetch at that moment re-reads pre-transaction state, which left "Done" next
-  // to a row that still said the session was live.
-  const receipt = useWaitForTransactionReceipt({ hash: write.data });
-  const settled = receipt.data?.status === "success" ? write.data : undefined;
-  useEffect(() => {
-    if (settled !== undefined) {
-      onRegistered();
-    }
-  }, [settled, onRegistered]);
+  const registration = useSend(() => {
+    // Emptied, or a second press would list the same API twice.
+    setName("");
+    setEndpoint("");
+    setTouched(false);
+    onRegistered();
+  });
   const price = parseAmount(priceInput, TOKEN_DECIMALS);
   const problems = checkListing({ name, endpoint, price, settler }, maxTextBytes);
   const show = (field: "name" | "endpoint" | "price" | "settler"): string | undefined =>
@@ -74,38 +70,36 @@ export function RegisterCard({
       </p>
       {show("endpoint") !== undefined && <p className="notice err small">{show("endpoint")}</p>}
 
-      <label>
-        Price per call in cUSDC
-        <input inputMode="decimal" value={priceInput} onChange={(event) => setPriceInput(event.target.value)} />
-      </label>
+      <AmountField label="Price per call in cUSDC" value={priceInput} onChange={setPriceInput} />
       <p className="dim small">
         What your cheapest route costs. The gate can charge a whole multiple of it for the others.
       </p>
-      {show("price") !== undefined && <p className="notice err small">{show("price")}</p>}
+      {show("price") !== undefined && amountProblem(priceInput, TOKEN_DECIMALS) === undefined && (
+        <p className="notice err small">{show("price")}</p>
+      )}
 
       <label>
         Settler address
         <input value={settler} onChange={(event) => setSettler(event.target.value)} placeholder="0x…" />
       </label>
       <p className="dim small">
-        The key your server uses to settle usage. It signs settlements and pays their gas, and it never needs to hold
-        your revenue, so it can be a key you rotate without touching this listing.
+        The key your server uses to settle usage. It signs settlements and pays their gas, and it never holds your
+        revenue, so a key of its own is safer. This wallet&apos;s address is filled in to start with.
       </p>
       {show("settler") !== undefined && <p className="notice err small">{show("settler")}</p>}
 
       <button
         type="button"
         className="primary wide"
-        disabled={write.isPending || receipt.isLoading}
+        disabled={registration.state.pending}
         onClick={() => {
           setTouched(true);
           if (problems.length > 0 || price === undefined) return;
-          write.writeContract({
+          registration.send({
             address: deployment.vault,
             abi: VAULT_ABI,
             functionName: "registerApi",
-            args: [name.trim(), endpoint.trim(), price, settler.trim() as Address],
-            chainId: CHAIN.id,
+            args: [name.trim(), endpoint.trim(), price, settler.trim()],
           });
         }}
       >
@@ -117,14 +111,7 @@ export function RegisterCard({
         buyer&apos;s balance and every amount spent stay encrypted.
       </p>
 
-      <TxState
-        explorer={deployment.explorer}
-        hash={write.data}
-        pending={write.isPending || receipt.isLoading}
-        error={write.error ?? receipt.error}
-        mined={receipt.data?.status}
-        done="API registered"
-      />
+      <TxState explorer={deployment.explorer} {...registration.state} done="API registered" />
     </section>
   );
 }

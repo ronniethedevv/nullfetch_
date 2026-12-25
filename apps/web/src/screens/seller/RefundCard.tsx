@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState } from "react";
-import { useWaitForTransactionReceipt, useWriteContract } from "wagmi";
+import { useRef, useState } from "react";
 import { useEncrypt } from "@zama-fhe/react-sdk";
-import type { Address, Hex } from "viem";
+import type { Address } from "viem";
+import { AmountField } from "../../components/AmountField.tsx";
 import { TxState } from "../../components/Tx.tsx";
-import { CHAIN } from "../../config/rpc.ts";
+import { useSend } from "../../hooks/useSend.ts";
 import type { SessionWithId } from "../../hooks/useVaultReads.ts";
 import type { Deployment } from "../../lib/deployment.ts";
-import { formatAmount, parseAmount, shortAddress } from "../../lib/format.ts";
+import { amountProblem, formatAmount, parseAmount, shortAddress } from "../../lib/format.ts";
 import { checkReceipt } from "../../lib/receipt.ts";
 import type { CheckedReceipt, ReceiptProblem } from "../../lib/receipt.ts";
 import { TOKEN_DECIMALS } from "../../lib/token.ts";
@@ -36,26 +36,28 @@ export function RefundCard({
   hasRevenue: boolean;
   onRefunded: () => void;
 }): React.ReactElement {
+  const [receiptInput, setReceiptInput] = useState("");
   const [sessionInput, setSessionInput] = useState("");
   const [amountInput, setAmountInput] = useState("");
   const [checked, setChecked] = useState<CheckedReceipt | ReceiptProblem | undefined>(undefined);
 
   const encrypt = useEncrypt();
-  const write = useWriteContract();
-  const mined = useWaitForTransactionReceipt({ hash: write.data });
-  const done = mined.data?.status === "success" ? write.data : undefined;
-  useEffect(() => {
-    if (done !== undefined) onRefunded();
-  }, [done, onRefunded]);
+  const refund = useSend(() => {
+    // Emptied, or a second press would pay it twice.
+    void check("");
+    setSessionInput("");
+    setAmountInput("");
+    onRefunded();
+  });
 
   const session = sessions.find(({ sessionId }) => sessionId.toString(10) === sessionInput.trim());
   const api = mine.find(({ apiId }) => apiId === session?.apiId);
   const amount = parseAmount(amountInput, TOKEN_DECIMALS);
-  const busy = encrypt.isPending || write.isPending || mined.isLoading;
 
   const latest = useRef("");
   async function check(text: string): Promise<void> {
     latest.current = text;
+    setReceiptInput(text);
     if (text.trim() === "") return setChecked(undefined);
     const result = await checkReceipt(text, { chainId: deployment.chainId, vault: deployment.vault, mine, sessions });
     // What was pasted since then is what counts.
@@ -78,7 +80,12 @@ export function RefundCard({
         <div>
           <label>
             The buyer&apos;s receipt, if they sent one
-            <textarea rows={6} spellCheck={false} onChange={(event) => void check(event.target.value)} />
+            <textarea
+              rows={6}
+              spellCheck={false}
+              value={receiptInput}
+              onChange={(event) => void check(event.target.value)}
+            />
           </label>
           {checked === undefined ? null : "problem" in checked ? (
             <p className="notice err small">{checked.problem}</p>
@@ -106,15 +113,7 @@ export function RefundCard({
             </p>
           )}
 
-          <label>
-            Amount in cUSDC
-            <input
-              inputMode="decimal"
-              value={amountInput}
-              onChange={(event) => setAmountInput(event.target.value)}
-              aria-invalid={amountInput.length > 0 && amount === undefined}
-            />
-          </label>
+          <AmountField label="Amount in cUSDC" value={amountInput} onChange={setAmountInput} />
           <p className="dim small">
             {hasRevenue
               ? "If your revenue is less than this, what is there goes back and nothing more."
@@ -124,42 +123,39 @@ export function RefundCard({
           <button
             type="button"
             className="wide"
-            disabled={busy || !hasRevenue || api === undefined || amount === undefined || amount === 0n}
+            disabled={
+              refund.state.pending ||
+              !hasRevenue ||
+              api === undefined ||
+              amount === undefined ||
+              amountProblem(amountInput, TOKEN_DECIMALS) !== undefined
+            }
             onClick={() => {
               if (session === undefined || amount === undefined) return;
-              write.reset();
-              encrypt.mutate(
-                {
+              refund.send(async () => {
+                const { encryptedValues, inputProof } = await encrypt.mutateAsync({
                   values: [{ value: amount, type: "euint64" }],
                   contractAddress: deployment.vault,
                   userAddress: account,
-                },
-                {
-                  onSuccess: ({ encryptedValues: [encrypted], inputProof }) => {
-                    if (encrypted === undefined) return;
-                    write.writeContract({
-                      address: deployment.vault,
-                      abi: VAULT_ABI,
-                      functionName: "refund",
-                      args: [session.sessionId, encrypted as Hex, inputProof],
-                      chainId: CHAIN.id,
-                    });
-                  },
-                },
-              );
+                });
+                return {
+                  address: deployment.vault,
+                  abi: VAULT_ABI,
+                  functionName: "refund",
+                  args: [session.sessionId, ...encryptedValues, inputProof],
+                };
+              });
             }}
           >
-            {encrypt.isPending ? "Encrypting the amount" : "Give it back"}
+            {refund.step === "preparing" ? "Encrypting the amount" : "Give it back"}
           </button>
         </div>
       </div>
 
       <TxState
         explorer={deployment.explorer}
-        hash={write.data}
-        pending={write.isPending || mined.isLoading}
-        error={encrypt.error ?? write.error ?? mined.error}
-        mined={mined.data?.status}
+        {...refund.state}
+        waiting="Encrypting the amount. This can take half a minute, and then your wallet asks you to send it."
         done="Paid back"
       />
     </section>

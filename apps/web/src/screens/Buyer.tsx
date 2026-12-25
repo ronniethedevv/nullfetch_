@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { useAccount } from "wagmi";
 import { useApis, useBuyerSessions, useConfidentialBalanceHandle, useGrace } from "../hooks/useVaultReads.ts";
 import { useAgentRequest } from "../hooks/useAgentRequest.ts";
@@ -63,7 +64,8 @@ export function BuyerScreen(): React.ReactElement {
   }
 
   return (
-    <>
+    // `key` on the account, so that nothing one account typed or was told stays on the screen for the next.
+    <Fragment key={address}>
       <ReadNotice failed={readFailed} />
       <BalanceCard handle={balanceHandle} reveal={reveal} />
       <AppsCard
@@ -76,12 +78,8 @@ export function BuyerScreen(): React.ReactElement {
         reading={sessionsLoading}
         readFailed={readFailed}
       />
-      {/* `key` on the account: ApproveCard shows a one-time session private key until it is
-          dismissed, and without this React kept the same instance across a wallet account switch,
-          leaving one account's key on screen for whoever was now connected. */}
       <div className="w5 rail">
         <ApproveCard
-          key={address}
           deployment={deployment}
           account={address}
           providers={providers}
@@ -89,14 +87,14 @@ export function BuyerScreen(): React.ReactElement {
           agent={agent}
           onAnswered={answered}
           // Known without a permit for an account that has never deposited, and after Show for the rest.
-          nothingToSpend={reveal.read(balanceHandle) === 0n}
+          free={reveal.read(balanceHandle)}
           onOpened={refresh}
           readFailed={readFailed}
         />
       </div>
-      <TopUpCard key={address} deployment={deployment} account={address} onDeposited={refresh} />
-      <WithdrawCard deployment={deployment} onWithdrawn={refresh} />
+      <TopUpCard deployment={deployment} account={address} onChanged={refresh} />
+      <WithdrawCard deployment={deployment} empty={reveal.read(balanceHandle) === 0n} onWithdrawn={refresh} />
       <RoutingCard />
-    </>
+    </Fragment>
   );
 }

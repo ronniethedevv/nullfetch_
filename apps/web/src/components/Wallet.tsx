@@ -1,3 +1,4 @@
+import { useMutationState } from "@tanstack/react-query";
 import { useAccount, useConnect, useDisconnect, useSwitchChain } from "wagmi";
 import { CHAIN } from "../config/wagmi.ts";
 import { shortAddress } from "../lib/format.ts";
@@ -75,4 +76,27 @@ export function NetworkNotice() {
       </button>
     </div>
   );
+}
+
+/** Why the last press of Connect came to nothing. There are two such buttons, so it is said once, in one place. */
+export function ConnectNotice(): React.ReactElement | null {
+  const { isConnected } = useAccount();
+  const last = useMutationState({ filters: { mutationKey: ["connect"] }, select: ({ state }) => state.error }).at(-1);
+  if (isConnected || last === undefined || last === null) return null;
+  return (
+    <p className="notice err" role="alert">
+      {connectProblem(last)}
+    </p>
+  );
+}
+
+export function connectProblem(error: Error): string {
+  if (error.name === "ProviderNotFoundError") {
+    return "There is no wallet in this browser. Add one, such as MetaMask, and reload the page. On a phone, open this page inside your wallet app instead.";
+  }
+  if (/already pending/i.test(error.message)) {
+    return "Your wallet is already asking about this. Open it and answer there.";
+  }
+  if (/rejected|denied/i.test(error.message)) return "You turned the connection down in your wallet.";
+  return "Your wallet did not connect. Open it, unlock it and try again.";
 }

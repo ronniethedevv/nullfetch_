@@ -21,8 +21,11 @@ import { VAULT_ABI } from "../../../../packages/gate/src/vault-abi.ts";
 /** Long enough that a busy page does not turn into a stream of requests to every seller. */
 const KEEP_MS = 60_000;
 
-/** The same limit the pages have. */
-const MOST_LISTINGS = 500n;
+/** The same limit the pages have, and the same end: the oldest. */
+const MOST_LISTINGS = 2_000n;
+
+/** How many sites are asked, the longest listed first. */
+const MOST_SITES = 500;
 
 export interface ProvidersOptions {
   /** The address of every listing on the vault. */
@@ -37,7 +40,7 @@ export function createProvidersHandler(options: ProvidersOptions): () => Promise
 
   async function report(): Promise<SiteReportJson> {
     const origins = new Set((await endpoints()).map(publicOrigin).filter((origin) => origin !== undefined));
-    const sites = [...origins].map(async (origin) => {
+    const sites = [...origins].slice(0, MOST_SITES).map(async (origin) => {
       const info = await ask(origin);
       const listing = info === undefined ? null : { ...info.listing, apiId: info.listing.apiId.toString(10) };
       return { origin, listing, routes: info?.routes ?? [], docs: info?.docs ?? null };

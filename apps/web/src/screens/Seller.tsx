@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { useAccount } from "wagmi";
 import {
   sameAddress,
@@ -64,7 +65,8 @@ export function SellerScreen(): React.ReactElement {
   const mine = providers.filter((api) => sameAddress(api.owner, address));
 
   return (
-    <>
+    // `key` on the account, so that nothing one account typed or was told stays on the screen for the next.
+    <Fragment key={address}>
       <ReadNotice failed={readFailed} />
       <RevenueCard deployment={deployment} handle={revenueHandle} reveal={reveal} onWithdrawn={refresh} />
       <ApisCard
@@ -76,11 +78,8 @@ export function SellerScreen(): React.ReactElement {
         reading={apisLoading}
         readFailed={readFailed}
       />
-      {/* `key` on the account: the settler field is seeded from the connected address once, so
-          without this a switch left the previous account proposed as settler. */}
       <div className="w5 rail">
         <RegisterCard
-          key={address}
           deployment={deployment}
           account={address}
           maxTextBytes={maxTextBytes === undefined ? FALLBACK_MAX_TEXT_BYTES : Number(maxTextBytes)}
@@ -90,7 +89,6 @@ export function SellerScreen(): React.ReactElement {
       <GateCard apis={mine} rpcUrl={RPC_URL} />
       {mine.length === 0 ? null : (
         <RefundCard
-          key={`refund ${address}`}
           deployment={deployment}
           account={address}
           mine={mine}
@@ -99,6 +97,6 @@ export function SellerScreen(): React.ReactElement {
           onRefunded={refresh}
         />
       )}
-    </>
+    </Fragment>
   );
 }

@@ -1,10 +1,8 @@
-import { useEffect } from "react";
-import { useWaitForTransactionReceipt, useWriteContract } from "wagmi";
 import type { Hex } from "viem";
 import { RevealNotice } from "../../components/RevealNotice.tsx";
 import { TxState } from "../../components/Tx.tsx";
 import { EncryptedAmount } from "../../components/Value.tsx";
-import { CHAIN } from "../../config/rpc.ts";
+import { useSend } from "../../hooks/useSend.ts";
 import { TOKEN_DECIMALS } from "../../lib/token.ts";
 import { VAULT_ABI } from "../../lib/vault.ts";
 import type { Reveal } from "../../hooks/useReveal.ts";
@@ -28,14 +26,7 @@ export function RevenueCard({
   reveal: Reveal;
   onWithdrawn: () => void;
 }): React.ReactElement {
-  const write = useWriteContract();
-  // The wallet returns a hash on broadcast. Until the receipt lands this card must not say the
-  // money moved.
-  const receipt = useWaitForTransactionReceipt({ hash: write.data });
-  const mined = receipt.data?.status === "success" ? write.data : undefined;
-  useEffect(() => {
-    if (mined !== undefined) onWithdrawn();
-  }, [mined, onWithdrawn]);
+  const withdrawal = useSend(onWithdrawn);
 
   return (
     <section className="card split lead-card">
@@ -66,14 +57,9 @@ export function RevenueCard({
           <button
             type="button"
             className="ghost"
-            disabled={write.isPending || receipt.isLoading}
+            disabled={withdrawal.state.pending}
             onClick={() =>
-              write.writeContract({
-                address: deployment.vault,
-                abi: VAULT_ABI,
-                functionName: "withdrawRevenue",
-                chainId: CHAIN.id,
-              })
+              withdrawal.send({ address: deployment.vault, abi: VAULT_ABI, functionName: "withdrawRevenue" })
             }
           >
             Withdraw revenue
@@ -87,14 +73,7 @@ export function RevenueCard({
       </div>
 
       <RevealNotice reveal={reveal} />
-      <TxState
-        explorer={deployment.explorer}
-        hash={write.data}
-        pending={write.isPending || receipt.isLoading}
-        error={write.error ?? receipt.error}
-        mined={receipt.data?.status}
-        done="Revenue withdrawn"
-      />
+      <TxState explorer={deployment.explorer} {...withdrawal.state} done="Revenue withdrawn" />
     </section>
   );
 }

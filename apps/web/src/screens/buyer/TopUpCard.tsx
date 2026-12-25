@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { useWriteContract, useWaitForTransactionReceipt } from "wagmi";
+import { useReadContract } from "wagmi";
 import { useShield, useConfidentialTransferAndCall } from "@zama-fhe/react-sdk";
 import type { Address } from "viem";
+import { AmountField } from "../../components/AmountField.tsx";
 import { TxState } from "../../components/Tx.tsx";
-import { parseAmount } from "../../lib/format.ts";
-import { CHAIN } from "../../config/rpc.ts";
+import { amountProblem, formatAmount, parseAmount } from "../../lib/format.ts";
 import { usePermit } from "../../hooks/usePermit.ts";
+import { useSend } from "../../hooks/useSend.ts";
 import { FAUCET_AMOUNT, TOKEN_DECIMALS } from "../../lib/token.ts";
 import type { Deployment } from "../../lib/deployment.ts";
 
@@ -21,6 +22,13 @@ const USDC_ABI = [
     ],
     outputs: [],
   },
+  {
+    type: "function",
+    name: "balanceOf",
+    stateMutability: "view",
+    inputs: [{ name: "account", type: "address" }],
+    outputs: [{ type: "uint256" }],
+  },
 ] as const;
 
 /**
@@ -34,17 +42,26 @@ const USDC_ABI = [
 export function TopUpCard({
   deployment,
   account,
-  onDeposited,
+  onChanged,
 }: {
   deployment: Deployment;
   account: Address;
-  onDeposited: () => void;
+  /** Something moved, so what the page read is out of date. */
+  onChanged: () => void;
 }): React.ReactElement {
   const [wrapInput, setWrapInput] = useState("10");
   const [depositInput, setDepositInput] = useState("5");
 
-  const mint = useWriteContract();
-  const mintReceipt = useWaitForTransactionReceipt({ hash: mint.data });
+  const { underlying } = deployment;
+  const mint = useSend(onChanged);
+  /** Public, like everything about this token, so it needs no signature. */
+  const { data: held } = useReadContract({
+    address: underlying,
+    abi: USDC_ABI,
+    functionName: "balanceOf",
+    args: [account],
+    query: { enabled: underlying !== undefined },
+  });
   // These two resolve once the transaction is mined and throw if it reverted, so having data at all
   // is the chain's answer and not the wallet's.
   const shield = useShield({ address: deployment.token });
@@ -53,13 +70,21 @@ export function TopUpCard({
   // time as anything else on the page that wants one. Asked for here, it waits its turn.
   const permit = usePermit();
 
+  const converted = shield.data?.txHash;
   const deposited = deposit.data?.txHash;
   useEffect(() => {
-    if (deposited !== undefined) onDeposited();
-  }, [deposited, onDeposited]);
+    if (converted !== undefined || deposited !== undefined) onChanged();
+  }, [converted, deposited, onChanged]);
 
   const wrapAmount = parseAmount(wrapInput, TOKEN_DECIMALS);
   const depositAmount = parseAmount(depositInput, TOKEN_DECIMALS);
+  const wrapProblem =
+    amountProblem(wrapInput, TOKEN_DECIMALS) ??
+    (held !== undefined && wrapAmount !== undefined && wrapAmount > held
+      ? held === 0n
+        ? "You hold no test USDC yet. Mint some first."
+        : `You hold ${formatAmount(held, TOKEN_DECIMALS)} test USDC. Mint more first, or enter less.`
+      : undefined);
 
   return (
     <section className="card">
@@ -75,28 +100,15 @@ export function TopUpCard({
           <button
             type="button"
             className="ghost"
-            disabled={mint.isPending || mintReceipt.isLoading || deployment.underlying === undefined}
+            disabled={mint.state.pending || underlying === undefined}
             onClick={() => {
-              if (deployment.underlying === undefined) return;
-              mint.writeContract({
-                address: deployment.underlying,
-                abi: USDC_ABI,
-                functionName: "mint",
-                args: [account, FAUCET_AMOUNT],
-                chainId: CHAIN.id,
-              });
+              if (underlying === undefined) return;
+              mint.send({ address: underlying, abi: USDC_ABI, functionName: "mint", args: [account, FAUCET_AMOUNT] });
             }}
           >
             Mint 100 test USDC
           </button>
-          <TxState
-            explorer={deployment.explorer}
-            hash={mint.data}
-            pending={mint.isPending || mintReceipt.isLoading}
-            error={mint.error ?? mintReceipt.error}
-            mined={mintReceipt.data?.status}
-            done="100 test USDC minted"
-          />
+          <TxState explorer={deployment.explorer} {...mint.state} done="100 test USDC minted" />
         </li>
 
         <li className="inset">
@@ -104,19 +116,15 @@ export function TopUpCard({
             02
           </b>
           <h3>Convert to cUSDC</h3>
-          <label>
-            Amount
-            <input
-              inputMode="decimal"
-              value={wrapInput}
-              onChange={(event) => setWrapInput(event.target.value)}
-              aria-invalid={wrapAmount === undefined}
-            />
-          </label>
+          <p className="dim small">
+            Your wallet asks twice, once to allow it and once to convert.
+            {held === undefined ? "" : ` You hold ${formatAmount(held, TOKEN_DECIMALS, { group: true })} test USDC.`}
+          </p>
+          <AmountField label="Amount" value={wrapInput} onChange={setWrapInput} problem={wrapProblem} />
           <button
             type="button"
             className="ghost"
-            disabled={wrapAmount === undefined || wrapAmount === 0n || shield.isPending}
+            disabled={wrapAmount === undefined || wrapProblem !== undefined || shield.isPending}
             onClick={() => {
               if (wrapAmount === undefined) return;
               shield.mutate({ amount: wrapAmount });
@@ -129,7 +137,7 @@ export function TopUpCard({
             hash={shield.data?.txHash}
             pending={shield.isPending}
             error={shield.error}
-            mined={shield.data === undefined ? undefined : "success"}
+            mined={shield.data !== undefined}
             done="Converted to cUSDC"
           />
         </li>
@@ -142,15 +150,7 @@ export function TopUpCard({
           <p className="dim small">
             Your wallet may ask for a signature first, which reads your own cUSDC balance and spends nothing.
           </p>
-          <label>
-            Amount
-            <input
-              inputMode="decimal"
-              value={depositInput}
-              onChange={(event) => setDepositInput(event.target.value)}
-              aria-invalid={depositAmount === undefined}
-            />
-          </label>
+          <AmountField label="Amount" value={depositInput} onChange={setDepositInput} />
           <button
             type="button"
             className="ghost"
@@ -172,7 +172,7 @@ export function TopUpCard({
             pending={permit.isPending || deposit.isPending}
             error={permit.error ?? deposit.error}
             waiting="Checking your balance and encrypting the amount. This can take half a minute, and then your wallet asks you to send it."
-            mined={deposit.data === undefined ? undefined : "success"}
+            mined={deposit.data !== undefined}
             done="Deposited"
           />
         </li>

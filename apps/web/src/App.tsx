@@ -1,6 +1,6 @@
 import { DeploymentNotice } from "./components/Deployment.tsx";
 import { Header } from "./components/Header.tsx";
-import { DisconnectButton, NetworkNotice, WalletStatus } from "./components/Wallet.tsx";
+import { ConnectNotice, DisconnectButton, NetworkNotice, WalletStatus } from "./components/Wallet.tsx";
 import { appLinks } from "./lib/nav.ts";
 import { ROUTE_TITLES } from "./lib/route.ts";
 import type { Route } from "./lib/route.ts";
@@ -33,6 +33,7 @@ export function App({ route }: { route: Route }): React.ReactElement | null {
           <h1>{ROUTE_TITLES[route]}</h1>
           <p>{INTRO[route]}</p>
         </header>
+        <ConnectNotice />
         <NetworkNotice />
         {route === "providers" || route === "buyer" || route === "seller" ? <DeploymentNotice /> : null}
         {route === "providers" ? <ProvidersScreen /> : null}
