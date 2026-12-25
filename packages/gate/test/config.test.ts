@@ -147,8 +147,22 @@ describe("the API behind the gate", () => {
     expect(chosen.docsUrl).toBe("https://docs.example.com/start");
   });
 
+  // A payment sent to a mistyped address cannot be had back.
+  it("takes x402 payments only when told to, and refuses an address with a typo", () => {
+    const payTo = "0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC";
+    expect(loadGateConfig(env({ NF_X402_MIN: "10000" })).x402).toBeUndefined();
+    expect(loadGateConfig(env({ NF_X402: "true" })).x402).toEqual({ minimum: 0n });
+    expect(loadGateConfig(env({ NF_X402: "true", NF_X402_MIN: "10000", NF_X402_PAY_TO: payTo })).x402).toEqual({
+      minimum: 10_000n,
+      payTo,
+    });
+    for (const wrong of [payTo.replace("F468", "f468"), payTo.slice(0, -1), `0x${"0".repeat(40)}`]) {
+      expect(() => loadGateConfig(env({ NF_X402: "true", NF_X402_PAY_TO: wrong })), wrong).toThrow(/NF_X402_PAY_TO/);
+    }
+  });
+
   it("refuses a yes or no that is neither, rather than guessing which way it was meant", () => {
-    for (const name of ["NF_CHARGE_ERRORS", "NF_IDENTIFY_BUYER", "NF_REWRITE_LINKS"]) {
+    for (const name of ["NF_CHARGE_ERRORS", "NF_IDENTIFY_BUYER", "NF_REWRITE_LINKS", "NF_X402"]) {
       for (const value of ["no", "0", "yes", "off"]) {
         expect(() => loadGateConfig(env({ [name]: value })), `${name}=${value}`).toThrow(/must be true or false/);
       }

@@ -122,6 +122,7 @@ describe("a gate in front of any API", () => {
       ],
       notCharged: "4xx and 5xx",
       apiLearnsWhoIsCalling: false,
+      takesX402: false,
     });
     expect((await fetch(`${url}/nf/info`, { method: "POST" })).status).toBe(405);
     expect(gate.ledger.usageOf(7n).unsettled).toBe(0n);

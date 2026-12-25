@@ -107,6 +107,9 @@ The rest have defaults, and the image sets the three that a container has to cha
 | `NF_IDENTIFY_BUYER`     | `false`        | unchanged    |
 | `NF_REWRITE_LINKS`      | `true`         | unchanged    |
 | `NF_DOCS_URL`           | none           | unchanged    |
+| `NF_X402`               | `false`        | unchanged    |
+| `NF_X402_MIN`           | `0`            | unchanged    |
+| `NF_X402_PAY_TO`        | the settler    | unchanged    |
 
 `NF_HOST` defaults to loopback so that running it on a laptop does not put it on the local network.
 In a container that default means the host cannot reach it at all.
@@ -190,6 +193,34 @@ in your API.
 
 Each answer from your API carries `x-nf-charged` with what it cost, as a multiple of the listing's price,
 and `0` if it was free. A refusal by the gate itself has no such header.
+
+### Taking x402 payments as well
+
+An agent that already has an [x402](https://github.com/x402-foundation/x402) wallet can pay you without
+opening a session, if you set `NF_X402=true`. A call with no session is then answered with x402's own
+request for payment beside the usual one, and a call that comes with a payment is checked, sent to your API,
+collected, and answered. Sessions go on as before.
+
+**These payments are public.** Anyone can read who paid you, how much and when. If you want your revenue
+private, leave this off.
+
+**Each one is a transaction, and you pay the gas.** About 87,000 of it, where one settlement covers every
+session's calls for a few minutes. At a low price that can cost more than the call earns, so set
+`NF_X402_MIN` to the least such a call should cost, in base units: `10000` is 0.01. It applies to x402 only.
+
+- **Where it goes.** To the settler's address, or the one in `NF_X402_PAY_TO`. The settler's key sends the
+  transactions either way, so keep some tBNB on it.
+- **What it is paid in.** The ordinary test USDC under cUSDC, which is `underlying` in `deployments.json`.
+  The buyer signs for the exact amount through Permit2, with x402's `exact` scheme.
+- **What is not charged.** The same as for a session. The payment is collected after your API has answered, so
+  a call that failed is never collected.
+- **What cannot be given back.** The payment for an answer that breaks off partway. It was collected before the
+  first byte went out.
+- **How long it adds.** Between one and two seconds when we tried it, because the answer waits for the payment
+  to land.
+
+At most eight payments are worked on at once, and more are answered with a 503. Checking one means reading
+the chain, and without a limit strangers could use up your RPC allowance and stop your sessions.
 
 ### Links and redirects
 

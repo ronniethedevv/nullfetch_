@@ -135,6 +135,11 @@ describe("the poll loop", () => {
       refresh,
       persist,
       chain,
+      assertChainInView: async () => {},
+      price: () => undefined,
+      forward: async () => {
+        throw new Error("not used");
+      },
       handle: async () => {
         throw new Error("not used");
       },

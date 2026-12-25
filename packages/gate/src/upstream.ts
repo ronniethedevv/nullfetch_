@@ -1,6 +1,6 @@
+import type { Address } from "viem";
 import { GateStartupError } from "./errors.ts";
 import { createLinkRewriter } from "./links.ts";
-import type { SessionRecord } from "./sessions.ts";
 import type { IncomingRequest } from "./verify.ts";
 
 /**
@@ -25,10 +25,16 @@ export interface UpstreamOptions {
   linkedPath?: (path: string) => boolean;
 }
 
+/** Who is paying for a call. No session when it is paid for by itself. */
+export interface Caller {
+  buyer: Address;
+  sessionId?: bigint;
+}
+
 export interface Upstream {
   /** Where a request for this signed path goes. */
   address(path: string): string;
-  request(incoming: IncomingRequest, session: SessionRecord): RequestInit;
+  request(incoming: IncomingRequest, caller: Caller): RequestInit;
   /** The API's answer as the buyer should see it. Throws when it is one the buyer could not use. */
   answer(response: Response, incoming: IncomingRequest, path: string): UpstreamAnswer;
 }
@@ -106,7 +112,7 @@ export function createUpstream(options: UpstreamOptions): Upstream {
     // is read as a host and would send the request, and the seller's key with it, somewhere else.
     address: (path) => (options.forward === "fixed" ? options.upstreamUrl : `${root}${path}`),
 
-    request(incoming, session) {
+    request(incoming, caller) {
       const headers = new Headers();
       for (const [name, value] of incoming.headers) {
         if (!isForwarded(name) || ownNames.has(folded(name))) continue;
@@ -122,10 +128,10 @@ export function createUpstream(options: UpstreamOptions): Upstream {
       // A compressed answer would have to be decoded before anything could be checked against it.
       headers.set("accept-encoding", "identity");
       if (options.identifyBuyer === true) {
-        // From the session the signature was checked against. What a caller sends under any `x-nf-`
-        // name was dropped above, so an API can take these as true.
-        headers.set(SESSION_HEADER, session.sessionId.toString(10));
-        headers.set(BUYER_HEADER, session.buyer);
+        // From what the signature was checked against. What a caller sends under any `x-nf-` name was
+        // dropped above, so an API can take these as true.
+        if (caller.sessionId !== undefined) headers.set(SESSION_HEADER, caller.sessionId.toString(10));
+        headers.set(BUYER_HEADER, caller.buyer);
       }
       for (const [name, value] of own) headers.set(name, value);
 
@@ -191,8 +197,9 @@ function isForwarded(name: string): boolean {
   if (!/^[a-z0-9-]+$/.test(name)) return false;
   if (HOP_BY_HOP.has(name) || PROXY_HEADER.test(name) || REROUTING_HEADER.test(name)) return false;
   // The NF-REQ-1 headers are for the gate. Forwarding them would hand the upstream a signature it has
-  // no use for and might log, and would let a caller write what `identifyBuyer` promises is checked.
-  return !name.startsWith("x-nf-");
+  // no use for and might log, and would let a caller write what `identifyBuyer` promises is checked. A
+  // payment is for the gate as well, and good until it has been collected.
+  return !name.startsWith("x-nf-") && name !== "payment-signature";
 }
 
 /** No message here quotes the address: an RPC provider's URL often has a key in its path. */

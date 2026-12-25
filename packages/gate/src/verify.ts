@@ -8,7 +8,7 @@ import {
   nonceToBytes32,
   recoverRequestSigner,
 } from "@nullfetch/client";
-import type { NfRequestMessage } from "@nullfetch/client";
+import type { CanonicalTarget, NfRequestMessage } from "@nullfetch/client";
 import type { Address, Hex } from "viem";
 import { GateRejection } from "./errors.ts";
 import type { NonceSet } from "./nonces.ts";
@@ -76,7 +76,7 @@ export async function verifyRequest(request: IncomingRequest, options: VerifyOpt
   // Normalising first would let two different targets collapse onto one signed path, so the
   // signature would cover a path that was not the one served.
   const target = canonicalTargetOf(request, options.publicOrigin);
-  if (request.target !== target.path) throw new GateRejection("bad_signature");
+  if (target === undefined) throw new GateRejection("bad_signature");
 
   const message: NfRequestMessage = {
     origin: options.publicOrigin,
@@ -112,11 +112,16 @@ export async function verifyRequest(request: IncomingRequest, options: VerifyOpt
   return { session: known, message, signature };
 }
 
-function canonicalTargetOf(request: IncomingRequest, publicOrigin: string) {
+/** The method and path asked for, or undefined when they are not written in the one form that is served. */
+export function canonicalTargetOf(
+  request: Pick<IncomingRequest, "method" | "target">,
+  publicOrigin: string,
+): CanonicalTarget | undefined {
   try {
-    return canonicalizeTarget(new URL(request.target, publicOrigin), request.method);
+    const target = canonicalizeTarget(new URL(request.target, publicOrigin), request.method);
+    return target.path === request.target ? target : undefined;
   } catch {
-    throw new GateRejection("bad_signature");
+    return undefined;
   }
 }
 

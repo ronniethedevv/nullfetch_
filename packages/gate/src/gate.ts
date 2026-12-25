@@ -10,8 +10,8 @@ import { loadState, saveState } from "./state.ts";
 import type { PersistedState } from "./state.ts";
 import type { SessionRecord } from "./sessions.ts";
 import { createUpstream } from "./upstream.ts";
-import type { ForwardMode } from "./upstream.ts";
-import { verifyRequest } from "./verify.ts";
+import type { Caller, ForwardMode } from "./upstream.ts";
+import { canonicalTargetOf, verifyRequest } from "./verify.ts";
 import type { IncomingRequest } from "./verify.ts";
 import { stillPending } from "./wait.ts";
 
@@ -108,9 +108,29 @@ export interface ChainView {
   takingCalls: boolean;
 }
 
+/** A call that is for sale. */
+export interface PricedCall {
+  method: string;
+  path: string;
+  /** What it costs, as a multiple of the listing's price. */
+  units: bigint;
+}
+
+/** The API's answer as the caller should see it, and whether it is one to pay for. */
+export interface Answered {
+  answer: Response;
+  charged: boolean;
+}
+
 export interface Gate {
   /** Verifies, reserves, forwards and meters one request. Throws `GateRejection` on refusal. */
   handle(request: IncomingRequest): Promise<GateResult>;
+  /** What this call costs, or undefined when it is not for sale. */
+  price(request: Pick<IncomingRequest, "method" | "target">): PricedCall | undefined;
+  /** Sends a call on to the API without metering it. For whoever has been paid for it some other way. */
+  forward(request: IncomingRequest, call: PricedCall, caller: Caller): Promise<Answered>;
+  /** Throws `GateRejection` when the chain cannot be read, after one more try. */
+  assertChainInView(): Promise<void>;
   /** Reloads sessions from the source. The poll loop calls this; tests call it directly. */
   refresh(): Promise<void>;
   /** Writes the restart state. */
@@ -202,6 +222,15 @@ export async function createGate(options: GateOptions): Promise<Gate> {
     nonces,
     refresh,
     chain,
+    assertChainInView,
+    forward,
+    price(request) {
+      const target = canonicalTargetOf(request, options.publicOrigin);
+      if (target === undefined) return undefined;
+      const { method, path } = target;
+      const units = sold.unitsFor(method, path);
+      return units === undefined ? undefined : { method, path, units };
+    },
     terms: {
       origin: options.publicOrigin,
       routes: sold.routes,
@@ -252,36 +281,51 @@ export async function createGate(options: GateOptions): Promise<Gate> {
       const reservation = ledger.reserve(verified.session, units);
       if (reservation === null) throw new GateRejection("allowance_exhausted");
 
-      return dispatch(verified.session, reservation, units, request, method, path);
+      return dispatch(verified.session, reservation, request, { method, path, units });
     },
   };
 
   async function dispatch(
     session: SessionRecord,
     reservation: Reservation,
-    units: bigint,
     request: IncomingRequest,
-    method: string,
-    path: string,
+    call: PricedCall,
   ): Promise<GateResult> {
+    let answered: Answered;
+    try {
+      answered = await forward(request, call, session);
+    } catch (error) {
+      ledger.release(reservation);
+      throw error;
+    }
+    const { answer, charged } = answered;
+    if (charged) ledger.owe(reservation);
+    else ledger.release(reservation);
+    const response = charged ? watchBody(answer, () => ledger.release(reservation)) : answer;
+    return { response, sessionId: session.sessionId, charged };
+  }
+
+  /**
+   * Throws when the request never reached the API, or came back with nothing the caller could use. Nothing was
+   * served then, and nothing is owed.
+   */
+  async function forward(
+    request: IncomingRequest,
+    { method, path, units }: PricedCall,
+    caller: Caller,
+  ): Promise<Answered> {
     let response: Response | undefined;
     try {
-      response = await fetchImpl(upstream.address(path), upstream.request(request, session));
+      response = await fetchImpl(upstream.address(path), upstream.request(request, caller));
       const { answer, leadsTo } = upstream.answer(response, request, path);
       // A request sent on to another path is paid for there, or one answer would cost two calls. Only
       // if it costs at least as much there: otherwise a dear route that answers with a redirect could
       // be used for nothing, or for the price of a cheap one.
       const paidThere = leadsTo !== undefined && (sold.unitsFor(method, leadsTo) ?? 0n) >= units;
       const charged = isCharged(answer.status, chargesErrors) && !paidThere;
-      const result = charged ? watchBody(answer, () => ledger.release(reservation)) : answer;
-      if (charged) ledger.owe(reservation);
-      else ledger.release(reservation);
-      result.headers.set(CHARGED_HEADER, charged ? units.toString(10) : "0");
-      return { response: result, sessionId: session.sessionId, charged };
+      answer.headers.set(CHARGED_HEADER, charged ? units.toString(10) : "0");
+      return { answer, charged };
     } catch (error) {
-      // The request never reached the upstream, or came back with nothing the caller could use, so
-      // nothing was served and nothing is owed.
-      ledger.release(reservation);
       void response?.body?.cancel().catch(() => {});
       throw error;
     }

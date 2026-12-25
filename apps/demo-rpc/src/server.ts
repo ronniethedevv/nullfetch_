@@ -13,8 +13,8 @@ import {
   sendResult,
   serveHealth,
   serveInfo,
-  serveNoSession,
   serveWhoami,
+  serveWithoutSession,
   toIncomingRequest,
 } from "@nullfetch/gate";
 import type { SellerIdentity } from "@nullfetch/gate";
@@ -84,7 +84,7 @@ async function rpc(options: DemoServerOptions, request: IncomingMessage, respons
   }
 
   if (!claimsSession(request)) {
-    serveNoSession(options, response);
+    await serveWithoutSession(options, request, response, async () => body);
     return;
   }
   await sendResult(await options.gate.handle(toIncomingRequest(request, body)), response);

@@ -2,7 +2,7 @@ import { mkdir } from "node:fs/promises";
 import { createServer } from "node:http";
 import { dirname } from "node:path";
 import { createPublicClient, createWalletClient, defineChain, http } from "viem";
-import { privateKeyToAccount } from "viem/accounts";
+import { nonceManager, privateKeyToAccount } from "viem/accounts";
 import { bscTestnet } from "viem/chains";
 import { createChainSettler } from "./chain-settler.ts";
 import { createChainSessionSource } from "./chain.ts";
@@ -18,9 +18,15 @@ import { closeServer, createSellerHandler } from "./server.ts";
 import type { RequestHandler, SellerIdentity } from "./server.ts";
 import { createSettlementLoop } from "./settlement.ts";
 import { VAULT_ABI } from "./vault-abi.ts";
+import { createX402Processor } from "./x402-chain.ts";
+import { createX402Door } from "./x402.ts";
+import type { X402Door } from "./x402.ts";
 
 /** How long open answers get to finish at shutdown. Hosts kill a process five to ten seconds in. */
 const SHUTDOWN_GRACE_MS = 3_000;
+
+/** How long to wait for an x402 payment to land. The caller is waiting for their answer meanwhile. */
+const PAYMENT_TIMEOUT_MS = 30_000;
 
 export interface RunningGate {
   /** The port the server is listening on, which is the configured one unless it was 0. */
@@ -48,7 +54,8 @@ export async function startGate(
   const chain = config.chainId === bscTestnet.id ? bscTestnet : unknownChain(config.chainId, config.rpcUrl);
   const transport = http(config.rpcUrl);
   const publicClient = createPublicClient({ chain, transport });
-  const account = privateKeyToAccount(config.settlerKey);
+  // Settlements and x402 payments can be sent at the same moment, and both numbered the same without this.
+  const account = privateKeyToAccount(config.settlerKey, config.x402 === undefined ? {} : { nonceManager });
   const walletClient = createWalletClient({ account, chain, transport });
 
   const decryptor = createZamaDecryptor({
@@ -107,6 +114,33 @@ export async function startGate(
   });
 
   await gate.refresh();
+  const price = remember(api.pricePerCall, async () => (await readApi()).pricePerCall);
+
+  let x402: X402Door | undefined;
+  if (config.x402 !== undefined) {
+    const { underlying } = deployment;
+    if (underlying === undefined) {
+      throw new GateStartupError(
+        `NF_X402 is on, and ${config.deploymentPath} does not name the token to be paid in. It goes under "underlying".`,
+      );
+    }
+    const { minimum, payTo = account.address } = config.x402;
+    x402 = createX402Door({
+      gate,
+      chainId: config.chainId,
+      token: underlying,
+      payTo,
+      price,
+      minimum,
+      processor: createX402Processor(walletClient, PAYMENT_TIMEOUT_MS),
+      onUnconfirmed: (transaction) => {
+        process.stderr.write(`x402 payment ${transaction} was sent and has not been seen to land.\n`);
+        // If it never lands, every later transaction would wait behind its number.
+        nonceManager.reset({ address: account.address, chainId: config.chainId });
+      },
+    });
+    process.stdout.write(`Also taking x402 payments, to ${payTo}. They are public.\n`);
+  }
 
   const settlement = createSettlementLoop({
     gate,
@@ -121,7 +155,10 @@ export async function startGate(
     graceSeconds,
     threshold: config.settleThreshold,
     intervalMs: config.settleIntervalMs,
-    onError: (error) => report("settlement", error),
+    onError: (error) => {
+      report("settlement", error);
+      nonceManager.reset({ address: account.address, chainId: config.chainId });
+    },
     onSettled: (batch, hash) => {
       // Ids and a transaction hash, both already public on chain. No amounts: they are the
       // buyer's, and this line would otherwise publish what the encryption is for.
@@ -152,7 +189,8 @@ export async function startGate(
       apiId: config.apiId,
       chainId: config.chainId,
       vault: deployment.vault,
-      price: remember(api.pricePerCall, async () => (await readApi()).pricePerCall),
+      price,
+      ...(x402 === undefined ? {} : { x402 }),
       ...(config.docsUrl === undefined ? {} : { docsUrl: config.docsUrl }),
       ...(deployment.app === undefined ? {} : { appUrl: deployment.app }),
     }),

@@ -19,7 +19,17 @@ export type { Deployment } from "./deployment.ts";
 export type { Reservation, Usage } from "./allowance.ts";
 export { GateRejection, GateStartupError, REJECTION_STATUS, oneLine } from "./errors.ts";
 export { MAX_CHAIN_AGE_SECONDS, createGate } from "./gate.ts";
-export type { ChainView, Gate, GateOptions, GateResult, GateSnapshotEntry, GateTerms, SessionSource } from "./gate.ts";
+export type {
+  Answered,
+  ChainView,
+  Gate,
+  GateOptions,
+  GateResult,
+  GateSnapshotEntry,
+  GateTerms,
+  PricedCall,
+  SessionSource,
+} from "./gate.ts";
 export { listingOriginError, listingOriginProblem } from "./listing-origin.ts";
 export type { ListingOriginProblem } from "./listing-origin.ts";
 export { BOOT_GUARD_SECONDS, NONCE_TTL_SECONDS, NonceSet } from "./nonces.ts";
@@ -40,8 +50,8 @@ export {
   pathOf,
   serveHealth,
   serveInfo,
-  serveNoSession,
   serveWhoami,
+  serveWithoutSession,
 } from "./server.ts";
 export type { RequestHandler, SellerIdentity } from "./server.ts";
 export { blockReason, isSettleable, sessionEnd } from "./sessions.ts";
@@ -58,11 +68,14 @@ export {
 export type { BatchSender, SettlementBatch, SettlementLoop, SettlementOptions } from "./settlement.ts";
 export { EMPTY_STATE, STATE_VERSION, loadState, saveState } from "./state.ts";
 export type { PersistedState } from "./state.ts";
-export type { ForwardMode } from "./upstream.ts";
+export type { Caller, ForwardMode } from "./upstream.ts";
 export { VAULT_ABI } from "./vault-abi.ts";
 export { MAX_REQUEST_AGE_SECONDS, verifyRequest } from "./verify.ts";
 export type { IncomingRequest, VerifiedRequest, VerifyOptions } from "./verify.ts";
 export { retryAfterMs } from "./wait.ts";
+export { createX402Processor } from "./x402-chain.ts";
+export { MAX_PAYMENTS_AT_ONCE, PAYMENT_HEADER, createX402Door } from "./x402.ts";
+export type { PaymentProcessor, X402Door, X402Options } from "./x402.ts";
 export {
   MAX_BODY_BYTES,
   PayloadTooLarge,

@@ -274,6 +274,36 @@ export function createNullFetchClient(options: NullFetchClientOptions): NullFetc
   };
 }
 
+/**
+ * A `fetch` that pays its seller from the session and leaves every other address to `rest`.
+ *
+ * For an agent that also pays elsewhere with x402. Put it underneath the x402 wrapper, and what is spent at this
+ * seller stays private:
+ *
+ *     const fetchPaid = wrapFetchWithPayment(sessionFetch(client), x402);
+ *
+ * A 402 from this seller is thrown and not returned. The wrapper would answer it by paying in public from the
+ * wallet, and a session that has run out is no reason to do that.
+ */
+export function sessionFetch(
+  client: NullFetchClient,
+  rest: typeof globalThis.fetch = defaultFetch(),
+): typeof globalThis.fetch {
+  return async (input, init) => {
+    const request = new Request(input, init);
+    if (new URL(request.url).origin !== client.origin) return rest(request);
+    const { url, method, headers, signal } = request;
+    const body = request.body === null ? undefined : new Uint8Array(await request.arrayBuffer());
+    const response = await client.fetch(url, { method, headers, body, signal });
+    if (response.status !== 402) return response;
+    await response.body?.cancel();
+    throw new NullFetchClientError(
+      "budget_spent",
+      `${client.origin} answered 402: this session does not have enough left for that call. It was not paid for in any other way.`,
+    );
+  };
+}
+
 function resolveIdentity(options: NullFetchClientOptions): {
   sessionId: bigint;
   signer: TypedDataSigner;

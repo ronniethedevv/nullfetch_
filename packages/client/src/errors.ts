@@ -11,6 +11,7 @@ export const CLIENT_ERROR_CODES = [
   "insecure_url",
   "wrong_origin",
   "unhashable_body",
+  "budget_spent",
 ] as const;
 
 export type ClientErrorCode = (typeof CLIENT_ERROR_CODES)[number];

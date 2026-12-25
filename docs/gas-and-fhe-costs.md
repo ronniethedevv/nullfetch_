@@ -76,7 +76,9 @@ each roughly 0.5 to 1.1 million gas, which is ten to twenty times an ordinary ER
 
 **Settlement is per batch, not per call.** The figures above settle one session, because each run
 had one. A seller metering a thousand calls across twelve sessions pays one `settle` for all of
-them, so the per-call share of settlement falls with usage. Nothing in a paid request touches the
+them, so the per-call share of settlement falls with usage. A call paid for with x402 has no such share: each
+is [a transaction of its own](https://testnet.bscscan.com/tx/0xe4efb8d57f4b5fc99761a6f8838e19c32cc302d010ccc1b5d56a2a4a5490e731),
+86,504 gas, paid by the seller. Nothing in a paid request touches the
 chain at all: the gate verifies a signature and meters locally.
 
 ## Batch size

@@ -8,8 +8,8 @@ An agent cannot approve itself. A person has to open the web app and approve it 
 - Every seller answers `GET /nf/info` for free, with its routes, its prices and the listing it serves.
 - Anyone can register a listing under any name and address. A listing is the seller's own only if `/nf/info` at its address names that same listing number. Otherwise it may be a copy.
 - An answer to a paid call says what it cost in the `x-nf-charged` header, as a multiple of the price per call. `0` is free.
-- A request with no session gets a 403 that says where the prices are and where to approve.
-- An x402 client cannot pay a NullFetch seller.
+- A request with no session gets a 403 that says where the prices are and where to approve. From a seller that also takes x402 it is a 402, with x402's `PAYMENT-REQUIRED` header.
+- x402 is for sellers that turn it on: `takesX402` in `/nf/info`. Those payments are public. What a session spends is not.
 - The demo seller is listing 10, JSON-RPC for BSC testnet at `https://nullfetch-seller.fly.dev/rpc`, 0.001 cUSDC a call.
 
 ## For agents

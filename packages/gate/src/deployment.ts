@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { isAddress } from "viem";
 import type { Address } from "viem";
 import { GateStartupError } from "./errors.ts";
 
@@ -7,6 +8,8 @@ export interface Deployment {
   /** The block the vault was deployed in, so the gate does not scan the chain from zero. */
   deploymentBlock: bigint;
   token?: Address;
+  /** The ordinary token the confidential one wraps. Public payments are made in it. */
+  underlying?: Address;
   /** The buyers' web app for this vault. */
   app?: string;
 }
@@ -60,11 +63,12 @@ export async function loadDeployment(path: string, chainId: number): Promise<Dep
     throw new GateStartupError(`The deployment block for chain ${chainId} must be positive.`);
   }
 
-  const { token, app } = record;
+  const { token, underlying, app } = record;
   return {
     vault: vault as Address,
     deploymentBlock,
     ...(typeof token === "string" && /^0x[0-9a-fA-F]{40}$/.test(token) ? { token: token as Address } : {}),
+    ...(typeof underlying === "string" && isAddress(underlying) ? { underlying } : {}),
     ...(typeof app === "string" && URL.canParse(app) ? { app } : {}),
   };
 }

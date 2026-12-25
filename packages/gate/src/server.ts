@@ -1,11 +1,13 @@
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { INFO_PATH, NF_HEADERS } from "@nullfetch/client";
 import type { Address } from "viem";
-import { createRequestHandler, sendJson } from "./adapter.ts";
+import { createRequestHandler, readRawBody, sendError, sendJson, sendResponse, toIncomingRequest } from "./adapter.ts";
 import type { RequestHandlerOptions } from "./adapter.ts";
 import { readClientAddress, truncateAddress } from "./client-address.ts";
 import type { ClientAddressOptions } from "./client-address.ts";
 import type { Gate } from "./gate.ts";
+import { PAYMENT_HEADER } from "./x402.ts";
+import type { X402Door } from "./x402.ts";
 
 export const HEALTH_PATH = "/nf/healthz";
 export const WHOAMI_PATH = "/nf/whoami";
@@ -28,6 +30,8 @@ export interface SellerIdentity {
   docsUrl?: string;
   /** Where a buyer approves an app. */
   appUrl?: string;
+  /** Takes ordinary x402 payments as well, when the seller wants them. */
+  x402?: X402Door;
 }
 
 /**
@@ -45,8 +49,8 @@ export function createSellerHandler(
     if (path === HEALTH_PATH) serveHealth(seller, request, response);
     else if (path === WHOAMI_PATH) serveWhoami(seller, request, response);
     else if (path === INFO_PATH) void serveInfo(seller, request, response);
-    else if (!claimsSession(request)) serveNoSession(seller, response);
-    else paid(request, response);
+    else if (claimsSession(request)) paid(request, response);
+    else void serveWithoutSession(seller, request, response, () => readRawBody(request, options.maxBodyBytes));
   };
 }
 
@@ -77,23 +81,49 @@ export function claimsSession(request: IncomingMessage): boolean {
 }
 
 /**
- * Refuses a call from something that has never heard of NullFetch, and says how to pay.
+ * Answers a call that claims no session.
  *
- * The same code a wrong session gets, with the way forward beside it: most callers here are an agent
- * or a person trying the address out. All of it is on chain or at `/nf/info` for anyone to read. A
- * request that does claim a session is answered by the gate, with the code and nothing else.
+ * Paid for with x402 where the seller takes it. Otherwise a refusal that says how to pay, with the code a wrong
+ * session gets: most callers here are an agent or a person trying the address out. All of it is on chain or at
+ * `/nf/info` for anyone to read. A request that does claim a session is answered by the gate, with the code and
+ * nothing else.
  */
-export function serveNoSession(seller: SellerIdentity, response: ServerResponse): void {
+export async function serveWithoutSession(
+  seller: SellerIdentity,
+  request: IncomingMessage,
+  response: ServerResponse,
+  readBody: () => Promise<Uint8Array> = () => readRawBody(request),
+): Promise<void> {
+  try {
+    const payment = request.headers[PAYMENT_HEADER];
+    if (seller.x402 !== undefined && typeof payment === "string") {
+      const incoming = toIncomingRequest(request, await readBody());
+      await sendResponse(await seller.x402.handle(incoming, payment), response);
+      return;
+    }
+    const { target, method } = toIncomingRequest(request, new Uint8Array());
+    const asked = await seller.x402?.ask({ target, method });
+    asked?.forEach((value, name) => void response.setHeader(name, value));
+    sendJson(response, asked === undefined ? 403 : 402, howToPay(seller, asked !== undefined));
+  } catch (error) {
+    sendError(response, error);
+  }
+}
+
+function howToPay(seller: SellerIdentity, takesX402: boolean) {
   const { origin } = seller.gate.terms;
-  sendJson(response, 403, {
+  const privately =
+    "This API is paid for by the call, from a NullFetch session. A buyer opens one by approving an app, and the app signs each request.";
+  return {
     error: "unknown_session",
-    message:
-      "This API is paid for by the call, from a NullFetch session. A buyer opens one by approving an app, and the app signs each request.",
+    message: takesX402
+      ? `${privately} What it spends is encrypted on chain. It can also be paid for one call at a time with x402, in public.`
+      : privately,
     prices: `${origin}${INFO_PATH}`,
     approve: seller.appUrl === undefined ? null : `${seller.appUrl}/#/buyer`,
     docs: seller.docsUrl ?? null,
     listing: { chainId: seller.chainId, vault: seller.vault, apiId: seller.apiId.toString(10) },
-  });
+  };
 }
 
 /**
@@ -134,6 +164,7 @@ export async function serveInfo(
     })),
     notCharged: chargesErrors ? "401 and 5xx" : "4xx and 5xx",
     apiLearnsWhoIsCalling: identifiesBuyer,
+    takesX402: seller.x402 !== undefined,
   };
   response.statusCode = 200;
   response.setHeader("content-type", "application/json");

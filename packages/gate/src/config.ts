@@ -1,3 +1,5 @@
+import { isAddress } from "viem";
+import type { Address } from "viem";
 import { GateStartupError } from "./errors.ts";
 import type { GateOptions } from "./gate.ts";
 import { parseRoutes } from "./routes.ts";
@@ -28,6 +30,15 @@ export interface SellerConfig {
   settleThreshold: bigint;
   settlerKey: `0x${string}`;
   transportSecret: string;
+  /** Present when the seller also takes ordinary x402 payments. */
+  x402?: X402Config;
+}
+
+export interface X402Config {
+  /** Where the payments go. The settler's own address when absent. */
+  payTo?: Address;
+  /** The least a call paid for this way costs, in token base units. */
+  minimum: bigint;
 }
 
 /** The part that depends on which API is behind the gate. */
@@ -99,7 +110,19 @@ export function loadSellerConfig(env: Env): SellerConfig {
   const header = env.NF_TRUSTED_ADDRESS_HEADER?.trim().toLowerCase();
   if (header !== undefined && header.length > 0) config.trustedHeader = header;
 
+  if (flag(env, "NF_X402", false)) {
+    config.x402 = { minimum: bigintOr(env, "NF_X402_MIN", 0n) };
+    const payTo = env.NF_X402_PAY_TO?.trim() ?? "";
+    if (payTo !== "") config.x402.payTo = address(payTo, "NF_X402_PAY_TO");
+  }
+
   return config;
+}
+
+/** Money sent to a mistyped address is gone, so a checksum that does not match is refused. */
+function address(raw: string, name: string): Address {
+  if (!isAddress(raw) || /^0x0{40}$/.test(raw)) throw new GateStartupError(`${name} is not an address, or has a typo.`);
+  return raw;
 }
 
 function required(env: Env, name: string): string {

@@ -171,8 +171,8 @@ npm test
 npm run test:contracts
 ```
 
-`npm test` prints one `Tests` line per workspace, which on this commit read 86, 331, 97, 25, 18,
-57, 70 and 253, for 937 in all. `npm run test:contracts` ends with:
+`npm test` prints one `Tests` line per workspace, which on this commit read 86, 349, 97, 25, 18,
+57, 70 and 253, for 955 in all. `npm run test:contracts` ends with:
 
 ```text
 Ran 15 test suites: 144 tests passed, 0 failed, 7 skipped (151 total tests)
@@ -182,7 +182,7 @@ The seven that skip are the fork tests. They print the reason and run only when
 `BNB_SMART_CHAIN_TESTNET_RPC_URL` is set; with it set the line reads 151 passed and 0 skipped, but
 that run reaches chain 97 and is no longer the no-network path. Elapsed times will not match.
 
-937 TypeScript tests and 151 contract tests. What they do not cover: on the path above, nothing
+955 TypeScript tests and 151 contract tests. What they do not cover: on the path above, nothing
 touches a live network, a wallet, or the Zama relayer. The chain side is covered by the
 [receipts above](#one-session-start-to-finish) and the attacks below.
 
@@ -451,7 +451,8 @@ it cannot reach, or it could approve a budget for itself. For an agent that read
 [llms.txt](https://nullfetch-demo.vercel.app/llms.txt).
 
 An agent that finds a gate on its own is told where to go: a call with no session is answered with where
-the prices are and where its owner can approve it. Calls go out directly, so the seller sees the address
+the prices are and where its owner can approve it. If the seller also takes [x402](#if-you-know-x402), the
+answer says so in x402's own way. Calls go out directly, so the seller sees the address
 of the machine. For the mixnet, use `npm run agent`.
 
 ### With a program you already have
@@ -544,11 +545,44 @@ either way. Whether to repeat it belongs to whoever is paying.
 
 ### If you know x402
 
-This is the same prepaid shape as x402's
+A seller can take ordinary x402 payments beside sessions, with one setting. An agent that already has an
+x402 wallet then pays for a call without an account here and without any code of ours. The same API has two
+doors:
+
+|                                  | A session                                       | x402                                      |
+| -------------------------------- | ----------------------------------------------- | ----------------------------------------- |
+| Who can see what is paid         | The buyer and the seller                        | Everyone                                  |
+| Transactions                     | One for a batch of sessions, however many calls | One for each call                         |
+| What the buyer does first        | Deposits, and approves the app once             | Lets x402's contract move the token, once |
+| What stops an agent overspending | A limit on chain, and revoking                  | Whatever the agent's own wallet allows    |
+
+It is off until the seller turns it on, and `/nf/info` says which it is. A few limits:
+
+- It takes x402 version 2, the `exact` scheme through Permit2, in the test USDC that cUSDC wraps.
+- An x402 client pays only in tokens it knows, and it knows none on BSC. Tell it about this one:
+
+```ts
+const x402 = new x402Client().register("eip155:97", new ExactEvmScheme(account)).setSpendControls({
+  allowedAssets: [{ network: "eip155:97", asset: "0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC" }],
+});
+const fetchPaid = wrapFetchWithPayment(fetch, x402);
+```
+
+An agent that pays in many places can keep its spending at one of them private. Put a session underneath:
+
+```ts
+import { sessionFetch } from "@nullfetch/client";
+
+const fetchPaid = wrapFetchWithPayment(sessionFetch(client), x402);
+```
+
+Calls to that seller are paid from the session, and the rest with x402. When the session runs out the call
+fails. It does not go on in public.
+
+A session is the same prepaid shape as x402's own
 [batch settlement](https://github.com/x402-foundation/x402/blob/main/specs/schemes/batch-settlement/scheme_batch_settlement_evm.md):
 deposit once, sign each request off chain, settle in batches. There the balances and claims are plain
-numbers on chain. Here the balances, budgets and revenue are encrypted. The two do not work together: an
-x402 client cannot pay a NullFetch seller.
+numbers on chain. Here the balances, budgets and revenue are encrypted.
 
 ## Security and limits
 
@@ -581,7 +615,8 @@ settles, and settlement is one transaction for a whole batch of sessions rather 
 Measured on BSC testnet against the deployed vault: a deposit is about 1.03 million gas, approving
 an app about 760,000, and settling about 578,000. A whole run from registering a listing to both
 parties withdrawing is 3.92 million. At the 0.1 gwei those transactions were mined at, that is
-about 0.0004 tBNB, which says more about a quiet testnet than about mainnet.
+about 0.0004 tBNB, which says more about a quiet testnet than about mainnet. A call paid for with x402 is a
+transaction of its own, about 87,000 gas, so a settlement costs about what seven of those do.
 [docs/gas-and-fhe-costs.md](docs/gas-and-fhe-costs.md) has every figure, the HCU budget that sets
 the batch size at 12, and why the second run is cheaper than the first.
 
@@ -605,7 +640,7 @@ npm run test:contracts
 npm run dev:web
 ```
 
-937 TypeScript tests and 151 contract tests. Both run with no network: the seven fork tests that want
+955 TypeScript tests and 151 contract tests. Both run with no network: the seven fork tests that want
 a testnet RPC skip themselves unless `BNB_SMART_CHAIN_TESTNET_RPC_URL` is set. Two scanners run in CI
 alongside them, one failing the build on any plaintext amount in a public parameter, return value,
 event field or struct member except the price, and one walking the Solidity syntax tree for

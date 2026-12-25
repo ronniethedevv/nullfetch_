@@ -218,6 +218,20 @@ and that it cannot rate limit one buyer. A seller can turn on `NF_IDENTIFY_BUYER
 buyer's address and session number, and it is then the API's work to keep them apart. `/nf/info` says
 whether it is on. The seller's gate can always tell sessions apart, because it has to count them.
 
+**An x402 payment is public, and ends where it began.** A seller can also take x402 payments, one for each call.
+Nothing about those is encrypted: the payer, the seller, the amount and the time are all on chain, and they say
+how busy that seller is. It is off by default and `/nf/info` says whether it is on. Each payment buys one answer,
+however often it is sent. The gate collects before it hands the answer over, so if it stops in between, or the
+answer breaks off, the buyer has paid and has no session to have the charge given back to. If a payment was sent
+and cannot be seen to land within 30 seconds, the buyer gets the answer and the seller carries the risk. A payer can also move their money away between the check and the
+collection. They get no answer then, but the API has done the work. Payments
+are sent with the settler's key, so a settler that has run out of tBNB can neither settle nor collect.
+
+**An x402 wrapper pays in public by itself.** Code that wraps `fetch` for x402 answers any 402 by paying from the
+wallet. `sessionFetch` in the client keeps one seller out of its reach: a session that has run out there throws,
+where the wrapper would have gone on to pay in the open. An agent that calls a seller without it has no such
+protection.
+
 **The helper signs for anything on the same machine.** `npm run helper` gives a session to programs that
 cannot sign, so every program that can open a connection on that machine can spend from it while it runs,
 including those of other users of the machine. It listens on the loopback address only, and refuses any
