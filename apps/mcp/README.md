@@ -29,11 +29,13 @@ copy in it:
   "mcpServers": {
     "nullfetch": {
       "command": "node",
-      "args": ["/full/path/to/nullfetch_/apps/mcp/src/cli.ts"]
+      "args": ["/full/path/to/nullfetch_/apps/mcp/src/cli.ts", "--max-call", "0.01", "--max-day", "1"]
     }
   }
 }
 ```
+
+The two numbers are limits in cUSDC, for one call and for a day. Set them to what suits you, or leave them out.
 
 Ask the agent what it can buy on NullFetch, or tell it to connect.
 
@@ -52,6 +54,8 @@ Ask the agent what it can buy on NullFetch, or tell it to connect.
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
 | `--home <folder>`  | Where its keys and its running totals are kept. The default is `~/.nullfetch`. Two agents with a folder each have a budget each |
 | `--wallet <0x...>` | The only wallet whose approvals count. Without it, a key belongs to the wallet that approved it first                           |
+| `--max-call <n>`   | The most one call may cost, in cUSDC. A dearer one is not sent                                                                  |
+| `--max-day <n>`    | The most a day may cost, in cUSDC, over every approval in the folder. A day starts at 00:00 UTC                                 |
 | `--app <url>`      | The web app to approve on                                                                                                       |
 | `--allow-local`    | Also call sellers on this machine, for trying things out                                                                        |
 
@@ -61,8 +65,13 @@ Ask the agent what it can buy on NullFetch, or tell it to connect.
 
 - **Compare the code.** The page works out a code from the address in the link. Approve only if your agent
   shows the same one. Anyone can send you a link with a key of theirs in it.
-- **The limit is what protects you.** The keys are files only your user can read, and an agent that can run
+- **The budget is what protects you.** The keys are files only your user can read, and an agent that can run
   commands on your machine is your user. Give it a budget you could lose.
+- **`--max-call` and `--max-day` are for mistakes**, such as an agent stuck in a loop. Each call is priced from
+  the seller's own list before it is sent, and one with no price to be found is not sent. A call that may have
+  been charged counts. An agent that can run commands could go round both. It cannot go round the budget.
+- **Keep your wallet where the agent cannot reach it.** An agent that controls the browser your wallet is in
+  could approve a budget for itself. Open the link on another device, or in a browser it does not control.
 - **You can check what you were charged.** `status` adds up what each call cost, going by what the seller's own
   answers said. The page you approved on shows what was really taken, which can be less for a few minutes,
   because sellers settle every so often. If it is more than the calls explain, the seller took more than it

@@ -172,7 +172,7 @@ npm run test:contracts
 ```
 
 `npm test` prints one `Tests` line per workspace, which on this commit read 86, 331, 97, 25, 18,
-38, 65 and 253, for 913 in all. `npm run test:contracts` ends with:
+57, 70 and 253, for 937 in all. `npm run test:contracts` ends with:
 
 ```text
 Ran 15 test suites: 144 tests passed, 0 failed, 7 skipped (151 total tests)
@@ -182,7 +182,7 @@ The seven that skip are the fork tests. They print the reason and run only when
 `BNB_SMART_CHAIN_TESTNET_RPC_URL` is set; with it set the line reads 151 passed and 0 skipped, but
 that run reaches chain 97 and is no longer the no-network path. Elapsed times will not match.
 
-913 TypeScript tests and 151 contract tests. What they do not cover: on the path above, nothing
+937 TypeScript tests and 151 contract tests. What they do not cover: on the path above, nothing
 touches a live network, a wallet, or the Zama relayer. The chain side is covered by the
 [receipts above](#one-session-start-to-finish) and the attacks below.
 
@@ -442,9 +442,11 @@ into it and give it no wallet:
 3. Tell the agent it is done. It finds the session on chain by itself.
 
 It has four tools: `list_apis`, `connect`, `status` and `call`. `status` keeps a running total of what the
-calls cost, which you can compare with what the web app says was taken. [apps/mcp/README.md](apps/mcp/README.md)
-has the setup, which is one entry in the agent's list of MCP servers, and what to know before you approve
-anything. For an agent that reads skills there is
+calls cost, which you can compare with what the web app says was taken. You can also set the most one call
+and one day may cost, so an agent stuck in a loop stops long before the budget does.
+[apps/mcp/README.md](apps/mcp/README.md) has the setup, which is one entry in the agent's list of MCP servers,
+and what to know before you approve anything. If your agent controls your browser, keep your wallet on a device
+it cannot reach, or it could approve a budget for itself. For an agent that reads skills there is
 [skills/nullfetch/SKILL.md](skills/nullfetch/SKILL.md), and the web app serves
 [llms.txt](https://nullfetch-demo.vercel.app/llms.txt).
 
@@ -483,6 +485,8 @@ Some things to know about it:
   rather than hand it to this seller, and tells you which. A key written into the address itself is not
   caught.
 - **It never signs a call twice.** The program using it might, if it retries by itself.
+- **You can limit it.** `npm run helper -- --max-call 0.01 --max-day 1` sends no call that costs more than
+  0.01 cUSDC, and stops at 1 cUSDC a day, counted from when it starts.
 - **It adds up what you are charged.** It prints each call with what the seller's answer said it cost, and the
   total since it started. The web app shows what was really taken. A call with no clear answer is marked and
   left out of the total, since it may or may not have been charged. An answer that breaks off halfway stays
@@ -601,7 +605,7 @@ npm run test:contracts
 npm run dev:web
 ```
 
-913 TypeScript tests and 151 contract tests. Both run with no network: the seven fork tests that want
+937 TypeScript tests and 151 contract tests. Both run with no network: the seven fork tests that want
 a testnet RPC skip themselves unless `BNB_SMART_CHAIN_TESTNET_RPC_URL` is set. Two scanners run in CI
 alongside them, one failing the build on any plaintext amount in a public parameter, return value,
 event field or struct member except the price, and one walking the Solidity syntax tree for

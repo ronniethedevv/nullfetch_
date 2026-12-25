@@ -232,11 +232,19 @@ the address, and keeps Approve off until the buyer ticks that their agent shows 
 ticks it without looking gives the stranger that budget, and what limits the loss is the cap, the expiry
 and revoking. The code carries 60 bits, so making a key whose code matches another's takes about 2^60 tries.
 
+**An agent that controls the buyer's browser can approve for itself.** The code and the tick protect a
+buyer from a stranger's key. They do nothing against software that can read the page, tick the box and press
+the wallet's button. The contract cannot tell whose hand signed. What helps is a wallet the agent cannot
+reach, on another device or in a browser it does not control. The approve page says so, and the MCP server
+tells the agent not to do it, which is a request and not a barrier.
+
 **An agent holds its own key, in a file.** The MCP server keeps each key it makes in a folder that only its
 user can open. An agent that can run commands is that user, so it can read the key and spend from the
 budget without the server. The server's own limits, that it calls only listed APIs at a public https
-address, never retries, and passes on no header that looks like a credential, keep a careless agent out of
-trouble and do not hold a determined one. The cap, the expiry and revoking do. The names, prices and
+address, never retries, passes on no header that looks like a credential, and keeps to `--max-call` and
+`--max-day` when they are set, keep a careless agent out of trouble and do not hold a determined one. Those
+two go by the seller's own price list. A seller that charges more than it lists is found out from its answer,
+so the first such call gets through. The cap, the expiry and revoking do. The names, prices and
 answers it passes on are written by strangers, and are marked that way.
 
 **Anyone can open a session for anyone's key.** The vault does not ask the key. An agent would then make

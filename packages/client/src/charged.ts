@@ -4,6 +4,11 @@ import { CHARGED_HEADER } from "./sign.ts";
 /** The pages a gate serves by itself, to anyone. No API can sell a route at these. */
 const FREE_PAGES: ReadonlySet<string> = new Set([INFO_PATH, "/nf/healthz", "/nf/whoami"]);
 
+/** @param path  Without the query. */
+export function isFreePage(path: string): boolean {
+  return FREE_PAGES.has(path);
+}
+
 /**
  * What a seller says a call cost, as a multiple of the session's price: 0 when it was free, and undefined when the
  * answer does not say.
@@ -17,5 +22,5 @@ const FREE_PAGES: ReadonlySet<string> = new Set([INFO_PATH, "/nf/healthz", "/nf/
 export function unitsCharged(answer: Response, path: string): number | undefined {
   const charged = answer.headers.get(CHARGED_HEADER);
   if (charged !== null) return /^\d{1,9}$/.test(charged) ? Number(charged) : undefined;
-  return FREE_PAGES.has(path) ? 0 : undefined;
+  return isFreePage(path) ? 0 : undefined;
 }

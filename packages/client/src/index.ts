@@ -13,7 +13,7 @@ import {
   EMPTY_BODY_HASH,
 } from "./canonical.ts";
 import type { CanonicalTarget, HashableBody } from "./canonical.ts";
-import { unitsCharged } from "./charged.ts";
+import { isFreePage, unitsCharged } from "./charged.ts";
 import { isCredentialHeader } from "./credentials.ts";
 import { GATE_ERROR_CODES, NullFetchClientError, isGateErrorCode } from "./errors.ts";
 import type { ClientErrorCode, GateErrorCode } from "./errors.ts";
@@ -66,6 +66,7 @@ export {
   GATE_ERROR_CODES,
   GATE_ERROR_HELP,
   isCredentialHeader,
+  isFreePage,
   isGateErrorCode,
   pairingCode,
   parseSessionId,

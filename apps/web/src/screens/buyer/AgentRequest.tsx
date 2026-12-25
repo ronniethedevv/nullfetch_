@@ -28,6 +28,10 @@ export function AgentRequest({
       </p>
       <p className="pairing">{pairingCode(agent)}</p>
       <p className="dim small breaks">{agent}</p>
+      <p className="notice warn">
+        Can your agent control this browser? Then it could tick the box and approve a budget for itself. Open the link
+        on a device it cannot reach, with your wallet there.
+      </p>
       <label className="check">
         <input type="checkbox" checked={matches} onChange={(event) => onMatches(event.target.checked)} />
         My agent shows this same code

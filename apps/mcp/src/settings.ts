@@ -1,5 +1,7 @@
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { readAmount } from "@nullfetch/helper/src/limits.ts";
+import type { Limits } from "@nullfetch/helper/src/limits.ts";
 import { getAddress, isAddress } from "viem";
 import type { Address } from "viem";
 import deployments from "../../../deployments.json" with { type: "json" };
@@ -11,6 +13,8 @@ export interface Settings {
   app: string;
   /** The only wallet whose approvals count. Otherwise, whichever approved a key first. */
   wallet: Address | undefined;
+  /** What may be spent from this machine, whatever was approved. */
+  limits: Limits;
   /** Call sellers on this machine too. */
   allowLocal: boolean;
   rpcUrl: string;
@@ -38,6 +42,8 @@ its own keys. Nothing has to be pasted into it.
                       agents with a folder each have a budget each
   --wallet <0x...>    the only wallet whose approvals count
   --app <url>         the web app to approve on (default ${DEPLOYMENT.app})
+  --max-call <n>      the most one call may cost, in cUSDC, such as 0.01
+  --max-day <n>       the most a day may cost, over all the approvals in the folder
   --allow-local       also call sellers on this machine, for trying things out
 
 BNB_SMART_CHAIN_TESTNET_RPC_URL changes which RPC endpoint is asked.`;
@@ -47,6 +53,7 @@ export function parseSettings(argv: readonly string[], env: Record<string, strin
     home: join(homedir(), ".nullfetch"),
     app: DEPLOYMENT.app,
     wallet: undefined,
+    limits: {},
     allowLocal: false,
     rpcUrl: env.BNB_SMART_CHAIN_TESTNET_RPC_URL?.trim() || DEFAULT_RPC_URL,
     chainId: 97,
@@ -63,6 +70,8 @@ export function parseSettings(argv: readonly string[], env: Record<string, strin
     else if (name === "--wallet" && isAddress(value)) settings.wallet = getAddress(value);
     else if (name === "--app" && /^https?:/.test(value) && URL.canParse(value))
       settings.app = value.replace(/\/+$/, "");
+    else if (name === "--max-call" && readAmount(value) !== undefined) settings.limits.perCall = readAmount(value);
+    else if (name === "--max-day" && readAmount(value) !== undefined) settings.limits.perDay = readAmount(value);
     else throw new UsageError(`That is not something this takes.\n\n${USAGE}`);
   }
   return settings;

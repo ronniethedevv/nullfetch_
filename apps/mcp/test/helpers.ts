@@ -7,6 +7,8 @@ import { join } from "node:path";
 import { createGate } from "@nullfetch/gate/src/gate.ts";
 import type { GateOptions } from "@nullfetch/gate/src/gate.ts";
 import { createSellerHandler } from "@nullfetch/gate/src/server.ts";
+import { createGuard, inFolder, openDayBook } from "@nullfetch/helper/src/limits.ts";
+import type { Limits } from "@nullfetch/helper/src/limits.ts";
 import type { Address } from "viem";
 import { createAgent } from "../src/agent.ts";
 import type { AgentOptions } from "../src/agent.ts";
@@ -65,7 +67,7 @@ export function listing(apiId: bigint, endpoint: string, more: Partial<Listing> 
 }
 
 /** An agent with an empty key folder, and a way to approve what it asks for as its owner would. */
-export async function agentWith(options: Partial<AgentOptions> = {}) {
+export async function agentWith({ limits = {}, ...options }: Partial<AgentOptions> & { limits?: Limits } = {}) {
   const vault = fakeVault();
   const home = await temporaryHome();
   const keys = openKeyStore(home);
@@ -87,6 +89,7 @@ export async function agentWith(options: Partial<AgentOptions> = {}) {
   const agent = createAgent({
     keys,
     totals,
+    guard: createGuard({ limits, days: openDayBook(inFolder(join(home, "spent"))) }),
     vault,
     chainId: 97,
     vaultAddress: VAULT,

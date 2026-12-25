@@ -28,6 +28,19 @@ describe("settings", () => {
     expect(settings).toMatchObject({ port: 9000, gate: "https://api.example.com", rpcUrl: "https://rpc.example.com" });
   });
 
+  it("can limit what a call and a day may cost, in cUSDC", () => {
+    expect(parseSettings([], {}).limits).toEqual({});
+    expect(parseSettings(["--max-call", "0.01", "--max-day", "2"], {}).limits).toEqual({
+      perCall: 10_000n,
+      perDay: 2_000_000n,
+    });
+    expect(() => parseSettings(["--max-day", "lots"], {})).toThrow(UsageError);
+    // With the seller's address given, nothing here reads the session's price.
+    expect(() => parseSettings(["--max-day", "2", "--gate", "https://api.example.com"], {})).toThrow(
+      /Leave out --gate/,
+    );
+  });
+
   // A command line is readable by every process on the machine, and ends up in shell history.
   it("do not include the session, and the error does not repeat it", () => {
     for (const argv of [[SESSION], ["--session", SESSION], [`--session=${SESSION}`], ["--port", "70000"], ["--port"]]) {

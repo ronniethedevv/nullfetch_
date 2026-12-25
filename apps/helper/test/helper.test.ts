@@ -12,6 +12,8 @@ import { privateKeyToAccount } from "viem/accounts";
 import { afterEach, describe, expect, it } from "vitest";
 import { createHelper } from "../src/helper.ts";
 import type { Call } from "../src/helper.ts";
+import { createGuard, inMemory, openDayBook } from "../src/limits.ts";
+import type { Limits } from "../src/limits.ts";
 
 const KEY = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as const;
 const VAULT = "0x1111111111111111111111111111111111111111" as const;
@@ -43,7 +45,7 @@ async function listen(): Promise<{ url: string; use(handler: Handler): void; sto
 }
 
 /** An API, a real gate in front of it, and the helper in front of that, each on its own port. */
-async function setUp(api: Handler, options: Partial<GateOptions> = {}, setAside = 100_000n) {
+async function setUp(api: Handler, options: Partial<GateOptions> = {}, setAside = 100_000n, limits: Limits = {}) {
   const behind = await listen();
   const received: { url: string; headers: IncomingHttpHeaders }[] = [];
   behind.use((request, response) => {
@@ -78,10 +80,12 @@ async function setUp(api: Handler, options: Partial<GateOptions> = {}, setAside 
   const calls: Call[] = [];
   const client = createNullFetchClient({ session: `7:${KEY}`, origin: seller.url, chainId: 97, vault: VAULT });
   const keptBack: string[] = [];
+  const guard = createGuard({ limits, days: openDayBook(inMemory()) });
   local.use(
     createHelper({
       client,
       origin: local.url,
+      hold: (call) => guard.hold({ ...call, origin: client.origin, pricePerCall: session.pricePerCall }),
       onCall: (call) => calls.push(call),
       onKeptBack: (header) => keptBack.push(header),
     }),
@@ -447,5 +451,50 @@ describe("when it does not work", () => {
 
     await expect(response.text()).rejects.toThrow();
     expect(helper.owed()).toBe(0n);
+  });
+});
+
+describe("a limit the buyer set", () => {
+  const ok: Handler = (_request, response) => response.end("ok");
+
+  it("holds back a call that costs too much, and tells the tool not to try again", async () => {
+    const helper = await setUp(ok, { routes: ["GET /v1/*", "GET /v1/report x5"] }, 100_000n, { perCall: 4_000n });
+
+    const response = await fetch(`${helper.url}/v1/report?day=1`);
+
+    expect(response.status).toBe(403);
+    expect(response.headers.get("x-should-retry")).toBe("false");
+    expect(await response.json()).toEqual({
+      error: "over_limit",
+      message: "That call costs 0.005 cUSDC, and the most one call may cost here is 0.004 cUSDC. Nothing was sent.",
+    });
+    expect(helper.received).toEqual([]);
+    expect(helper.calls).toEqual([{ method: "GET", path: "/v1/report", status: undefined, units: "held" }]);
+    expect((await fetch(`${helper.url}/v1/a`)).status).toBe(200);
+  });
+
+  it("stops a loop at the day's limit, and does not count what was free", async () => {
+    const helper = await setUp(
+      (request, response) => response.writeHead(request.url === "/missing" ? 404 : 200).end(),
+      {},
+      100_000n,
+      { perDay: 3_000n },
+    );
+    for (let count = 0; count < 5; count += 1) await fetch(`${helper.url}/missing`);
+
+    const statuses = await Promise.all(
+      Array.from({ length: 10 }, async () => (await fetch(`${helper.url}/v1/a`)).status),
+    );
+
+    expect(statuses.filter((status) => status === 200)).toHaveLength(3);
+    expect(statuses.filter((status) => status === 403)).toHaveLength(7);
+    expect(helper.owed()).toBe(3_000n);
+  });
+
+  it("does not count a call the gate refused", async () => {
+    const helper = await setUp(ok, { routes: ["GET /v1/*", "GET /v1/report x5"] }, 1_000n, { perDay: 6_000n });
+    for (let count = 0; count < 3; count += 1) expect((await fetch(`${helper.url}/v1/report`)).status).toBe(402);
+
+    expect((await fetch(`${helper.url}/v1/a`)).status).toBe(200);
   });
 });

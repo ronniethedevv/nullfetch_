@@ -301,6 +301,60 @@ describe("a paid call", () => {
   });
 });
 
+describe("a limit set on this machine", () => {
+  it("holds back a call that costs too much before anything is sent", async () => {
+    const { agent, vault, totals, approve } = await agentWith({ limits: { perCall: 4_000n } });
+    const { sessionId } = await approve(1n);
+    const seller = await sellerFor(vault, 1n, json({ ok: true }), { routes: ["GET /v1/*", "POST /v1/search x5"] });
+
+    await expect(agent.call({ api: 1n, path: "/v1/search", body: {} })).rejects.toThrow(
+      "That call costs 0.005 cUSDC, and the most one call may cost here is 0.004 cUSDC. Nothing was sent. The person you work for set that limit. Ask them before trying another way.",
+    );
+
+    expect(seller.received).toEqual([]);
+    expect(await totals.read(sessionId)).toEqual({ calls: 0, units: 0n, unclear: 0 });
+    await expect(agent.call({ api: 1n, path: "/v1/a" })).resolves.toBeDefined();
+  });
+
+  it("stops a loop at the day's limit, over every approval in the folder, and says where it stands", async () => {
+    const { agent, vault, approve } = await agentWith({ limits: { perDay: 5_000n } });
+    await approve(1n);
+    await approve(2n);
+    const one = await sellerFor(vault, 1n, json({}));
+    const two = await sellerFor(vault, 2n, json({}));
+
+    const calls = Array.from({ length: 30 }, (_, index) => agent.call({ api: index % 2 === 0 ? 1n : 2n, path: "/a" }));
+    const done = await Promise.allSettled(calls);
+
+    expect(done.filter(({ status }) => status === "fulfilled")).toHaveLength(5);
+    expect(one.received.length + two.received.length).toBe(5);
+    expect(await agent.status()).toContain(
+      "The most that may be spent from here: 0.005 cUSDC a day, of which 0.005 cUSDC is used. The person you work for set that, on this machine.",
+    );
+  });
+
+  it("counts only what was paid for, and what may have been", async () => {
+    const { agent, vault, approve } = await agentWith({ limits: { perDay: 2_000n }, timeoutMs: 200 });
+    await approve(1n);
+    let api: Handler = json({ error: "nope" }, 404);
+    await sellerFor(vault, 1n, (request, response) => api(request, response));
+
+    for (let count = 0; count < 5; count += 1) await agent.call({ api: 1n, path: "/a" });
+    expect(await agent.status()).toContain("of which 0 cUSDC is used");
+
+    api = () => {};
+    await expect(agent.call({ api: 1n, path: "/slow" })).rejects.toThrow(/may still have reached it/);
+    api = json({});
+    await agent.call({ api: 1n, path: "/a" });
+    await expect(agent.call({ api: 1n, path: "/a" })).rejects.toThrow(/over the limit of 0.002 cUSDC a day/);
+  });
+
+  it("is not mentioned when there is none", async () => {
+    const { agent } = await agentWith();
+    expect(await agent.status()).not.toContain("may be spent from here");
+  });
+});
+
 describe("when an approval is over", () => {
   it.each([
     ["revoked", { revokedAt: BigInt(NOW - 5) }, /is over: revoked/],

@@ -30,6 +30,12 @@ describe("what the helper prints for each call", () => {
     expect(report(call(1))).toContain("(0.002 cUSDC so far)");
   });
 
+  it("shows a call that a limit held back", () => {
+    const report = createReport(1_000n);
+    expect(report(call("held", { status: undefined }))).toBe("---  held     GET /v1/a  (over a limit, not sent)\n");
+    expect(report(call(1))).toContain("(0.001 cUSDC so far)");
+  });
+
   it("counts in the listing's price when it does not know what that is", () => {
     const report = createReport(undefined);
     report(call(1));

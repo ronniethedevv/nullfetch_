@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { NullFetchClientError, createNullFetchClient, readSessionFromStdin } from "@nullfetch/client";
 import { askHidden } from "./ask.ts";
 import { createHelper } from "./helper.ts";
+import { createGuard, inMemory, openDayBook } from "./limits.ts";
 import { USAGE, UsageError, parseSettings } from "./options.ts";
 import { createReport, printable } from "./report.ts";
 import { checkSeller, findSeller, readVault } from "./seller.ts";
@@ -37,9 +38,15 @@ async function main(): Promise<void> {
   }
 
   const report = createReport(seller.pricePerCall);
+  const guard = createGuard({ limits: settings.limits, days: openDayBook(inMemory()) });
+  const { pricePerCall } = seller;
   const helper = createHelper({
     client,
     origin,
+    // Without a price there are no limits either: `parseSettings` does not take one with --gate.
+    ...(pricePerCall === undefined
+      ? {}
+      : { hold: (call) => guard.hold({ ...call, origin: client.origin, pricePerCall }) }),
     onCall: (call) => process.stdout.write(report(call)),
     onKeptBack: (header) =>
       process.stdout.write(
@@ -57,6 +64,7 @@ async function main(): Promise<void> {
   use             ${origin}
   prices          ${origin}/nf/info
 
+${(await guard.describe()) ?? "No limit is set but the session's own. --max-call and --max-day set one."}
 Every program on this machine can spend from the session while this runs. Press Ctrl+C to stop.
 
 `);

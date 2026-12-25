@@ -14,6 +14,7 @@ import type { NullFetchClient } from "@nullfetch/client";
 import { PayloadTooLarge, readRawBody, sendJson, sendResponse } from "@nullfetch/gate/src/adapter.ts";
 import { createLinkRewriter } from "@nullfetch/gate/src/links.ts";
 import { HOP_BY_HOP } from "@nullfetch/gate/src/upstream.ts";
+import { OverLimit } from "./limits.ts";
 
 /** Held in memory to be hashed. A gate has a limit of its own, and it is usually far lower. */
 const MAX_BODY_BYTES = 64 * 1_048_576;
@@ -26,7 +27,15 @@ export interface HelperOptions {
   client: NullFetchClient;
   /** The address this is reached at, such as `http://127.0.0.1:8402`. */
   origin: string;
-  /** Called once for every request that was sent on, when the seller's answer starts or it is clear that none will. */
+  /**
+   * Holds each call against the buyer's own limits before it is signed, and throws `OverLimit` to stop it. What it
+   * gives back is told what the call cost, once that is known.
+   */
+  hold?: (call: { method: string; path: string }) => Promise<(units: number) => Promise<void>>;
+  /**
+   * Called once for every request that was sent on, when the seller's answer starts or it is clear that none will,
+   * and for every one that a limit held back.
+   */
   onCall?: (call: Call) => void;
   /** Called the first time a header of each name is kept back. Never given the value. */
   onKeptBack?: (header: string) => void;
@@ -39,9 +48,9 @@ export interface Call {
   status: number | undefined;
   /**
    * What it cost, as a multiple of the listing's price, 0 when it was free. A refusal by the gate costs nothing.
-   * When it is unclear, nothing said what the call cost and it may have been charged.
+   * When it is unclear, nothing said what the call cost and it may have been charged. One that was held was never sent.
    */
-  units: number | "refused" | "unclear";
+  units: number | "refused" | "unclear" | "held";
 }
 
 /**
@@ -73,6 +82,10 @@ export function createHelper(options: HelperOptions): (request: IncomingMessage,
       const method = request.method ?? "GET";
       const path = (request.url ?? "/").split("?", 1)[0] ?? "/";
       const body = await readRawBody(request, MAX_BODY_BYTES);
+      const settle = await options.hold?.({ method, path: request.url ?? "/" }).catch((error: unknown) => {
+        if (error instanceof OverLimit) options.onCall?.({ method, path, status: undefined, units: "held" });
+        throw error;
+      });
       const { answer, refused } = await client
         .fetch(url, {
           method,
@@ -85,15 +98,15 @@ export function createHelper(options: HelperOptions): (request: IncomingMessage,
           signal: gone.signal,
         })
         .then(explained)
-        .catch((error: unknown) => {
+        .catch(async (error: unknown) => {
           // The client throws its own error before anything is sent.
-          if (!(error instanceof NullFetchClientError)) {
-            options.onCall?.({ method, path, status: undefined, units: "unclear" });
-          }
+          if (error instanceof NullFetchClientError) await settle?.(0);
+          else options.onCall?.({ method, path, status: undefined, units: "unclear" });
           throw error;
         });
 
       const units = refused ? "refused" : (unitsCharged(answer, path) ?? "unclear");
+      if (units !== "unclear") await settle?.(units === "refused" ? 0 : units);
       options.onCall?.({ method, path, status: answer.status, units });
       await sendResponse(links.answer(answer, url), response);
     } catch (error) {
@@ -230,9 +243,13 @@ function fail(response: ServerResponse, error: unknown): void {
     sendJson(response, 400, { error: error.code, message: error.message });
     return;
   }
-  // Read by some SDKs, which otherwise send a failed call again by themselves. This one may have been
-  // paid for already.
+  // Read by some SDKs, which otherwise send a failed call again by themselves.
   response.setHeader("x-should-retry", "false");
+  if (error instanceof OverLimit) {
+    sendJson(response, 403, { error: "over_limit", message: error.message });
+    return;
+  }
+  // This one may have been paid for already.
   sendJson(response, 502, {
     error: "seller_unreachable",
     message:

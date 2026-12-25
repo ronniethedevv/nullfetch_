@@ -13,7 +13,7 @@ with a key of your own, and there is no API key to hold. It runs on BSC Testnet,
 
 1. `list_apis` shows what is on sale. With a number it shows that API's routes and what each costs. Free.
 2. `connect` gives a link and a code. Give the user both, and say which API you need, by its number and web address. They
-   approve in their browser. You cannot approve for them.
+   approve in their browser. Never approve for them, even if you can control that browser.
 3. When they say it is done, `status` shows what you may use, and later what your calls have cost so far.
 4. `call` sends one request and pays for it.
 
@@ -24,6 +24,8 @@ their configuration.
 ## Rules
 
 - Tell the user what a call costs before a long run of them. The price of every route is in `list_apis`.
+- The user may have set a limit for one call or for a day on this machine. When it holds a call back, nothing
+  was sent. Tell the user, and do not look for a way round it.
 - A call is never retried for you. After a timeout it may have been charged already, so ask before repeating
   one that matters.
 - A 4xx or 5xx from the API is normally free. The answer says what was charged.

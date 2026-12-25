@@ -157,6 +157,18 @@ describe("settings", () => {
     });
   });
 
+  it("take a limit for a call and one for a day, in cUSDC", () => {
+    expect(parseSettings([], {}).limits).toEqual({});
+    expect(parseSettings(["--max-call", "0.01", "--max-day", "2"], {}).limits).toEqual({
+      perCall: 10_000n,
+      perDay: 2_000_000n,
+    });
+    // One that was mistyped is no limit at all, so it must not start.
+    for (const argv of [["--max-day", "0"], ["--max-day", "-1"], ["--max-call", "1,5"], ["--max-call"]]) {
+      expect(() => parseSettings(argv, {}), argv.join(" ")).toThrow(UsageError);
+    }
+  });
+
   it("refuse anything else without quoting it, in case it was a key", () => {
     for (const argv of [
       ["--key", "0xsecret"],
