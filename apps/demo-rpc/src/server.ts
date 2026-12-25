@@ -4,6 +4,7 @@ import {
   GateRejection,
   INFO_PATH,
   PayloadTooLarge,
+  RECEIPT_PATH,
   WHOAMI_PATH,
   claimsSession,
   pathOf,
@@ -13,6 +14,7 @@ import {
   sendResult,
   serveHealth,
   serveInfo,
+  serveReceipt,
   serveWhoami,
   serveWithoutSession,
   toIncomingRequest,
@@ -54,6 +56,10 @@ async function route(options: DemoServerOptions, request: IncomingMessage, respo
     }
     if (path === INFO_PATH) {
       await serveInfo(options, request, response);
+      return;
+    }
+    if (path.startsWith(RECEIPT_PATH)) {
+      await serveReceipt(options, request, response);
       return;
     }
     if (path === RPC_PATH) {

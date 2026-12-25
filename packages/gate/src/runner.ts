@@ -14,6 +14,7 @@ import { GateStartupError, oneLine } from "./errors.ts";
 import { MAX_CHAIN_AGE_SECONDS, createGate } from "./gate.ts";
 import { listingOriginError, listingOriginProblem } from "./listing-origin.ts";
 import { startPolling } from "./poll.ts";
+import { createReceiptBook } from "./receipts.ts";
 import { closeServer, createSellerHandler } from "./server.ts";
 import type { RequestHandler, SellerIdentity } from "./server.ts";
 import { createSettlementLoop } from "./settlement.ts";
@@ -95,6 +96,8 @@ export async function startGate(
     await publicClient.readContract({ address: deployment.vault, abi: VAULT_ABI, functionName: "GRACE" }),
   );
 
+  const receipts = createReceiptBook({ chainId: config.chainId, vault: deployment.vault, account });
+
   await mkdir(dirname(config.statePath), { recursive: true });
   const gate = await createGate({
     chainId: config.chainId,
@@ -109,6 +112,7 @@ export async function startGate(
     ...(config.identifyBuyer === undefined ? {} : { identifyBuyer: config.identifyBuyer }),
     ...(config.rewriteLinks === undefined ? {} : { rewriteLinks: config.rewriteLinks }),
     sessions,
+    receipts,
     statePath: config.statePath,
     fetch: watchForRefusals(globalThis.fetch.bind(globalThis)),
   });
@@ -190,6 +194,7 @@ export async function startGate(
       chainId: config.chainId,
       vault: deployment.vault,
       price,
+      receipts,
       ...(x402 === undefined ? {} : { x402 }),
       ...(config.docsUrl === undefined ? {} : { docsUrl: config.docsUrl }),
       ...(deployment.app === undefined ? {} : { appUrl: deployment.app }),

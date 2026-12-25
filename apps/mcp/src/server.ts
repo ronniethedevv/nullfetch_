@@ -67,6 +67,12 @@ export function createServer(agent: Agent): McpServer {
         method: z.string().optional().describe("GET, or POST when there is a body, unless given"),
         headers: z.record(z.string(), z.string()).optional().describe("Extra headers. No keys: none is needed"),
         body: z.unknown().optional().describe("What to send: text, or anything else to be sent as JSON"),
+        receipt: z
+          .boolean()
+          .optional()
+          .describe(
+            "Keep the seller's signed receipt and the answer on this machine, for when it may be disputed. Free",
+          ),
       }),
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     },

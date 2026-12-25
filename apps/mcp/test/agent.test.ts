@@ -1,11 +1,11 @@
-import { readdir, stat, writeFile } from "node:fs/promises";
+import { readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { GATE_ERROR_CODES, pairingCode } from "@nullfetch/client";
+import { GATE_ERROR_CODES, pairingCode, readReceipt, receiptMatches, receiptSigners } from "@nullfetch/client";
 import type { Address } from "viem";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Refusal, callableOrigin } from "../src/agent.ts";
 import type { CallRequest } from "../src/agent.ts";
-import { APP, NOW, OWNER, STRANGER, agentWith, listen, listing, sellerFor, stopServers } from "./helpers.ts";
+import { APP, NOW, OWNER, SETTLER, STRANGER, agentWith, listen, listing, sellerFor, stopServers } from "./helpers.ts";
 import type { Handler } from "./helpers.ts";
 
 afterEach(stopServers);
@@ -47,7 +47,6 @@ describe("asking for a budget", () => {
 
   it("never says anything with a private key in it", async () => {
     const { agent, home, vault, approve } = await agentWith();
-    const { readFile } = await import("node:fs/promises");
     await approve(1n);
     vault.listed.push(listing(1n, "https://api.example.com"));
 
@@ -298,6 +297,51 @@ describe("a paid call", () => {
     expect((long as { text: string }).text).toContain("Cut here");
     expect((await call({ path: "/image" }))[1]).toEqual({ type: "image", data: "AQID", mimeType: "image/png" });
     expect((await call({ path: "/file" }))[1]).toMatchObject({ text: expect.stringContaining("application/zip") });
+  });
+});
+
+describe("a receipt", () => {
+  async function asked(api: Handler, request: Partial<CallRequest> = {}, options = {}) {
+    const setup = await agentWith();
+    const seller = await sellerFor(setup.vault, 1n, api, options);
+    const session = await setup.approve(1n);
+    await seller.gate.refresh();
+    const parts = await setup.agent.call({ api: 1n, path: "/v1/price", receipt: true, ...request });
+    return { ...setup, session, said: parts.map((part) => ("text" in part ? part.text : part.mimeType)), seller };
+  }
+  const kept = async (home: string): Promise<string[]> => readdir(join(home, "receipts")).catch(() => []);
+
+  it("is kept with the answer it is for when asked, readable by this user only", async () => {
+    const { home, session, said, seller } = await asked(json({ price: "61234.50" }));
+
+    const names = await kept(home);
+    expect(names).toHaveLength(2);
+    const [answer, file] = names.sort().map((name) => join(home, "receipts", name)) as [string, string];
+    expect(said[0]).toContain(`The receipt is in ${file}, and the answer it is for is in ${answer}.`);
+    for (const path of [answer, file]) expect((await stat(path)).mode & 0o777).toBe(0o600);
+
+    const receipt = readReceipt(JSON.parse(await readFile(file, "utf8")));
+    expect(receipt).toBeDefined();
+    expect(await receiptSigners(receipt!)).toEqual({ app: session.sessionKey, seller: SETTLER.address });
+    expect(await receiptMatches(receipt!, { answer: await readFile(answer) })).toBe(true);
+    expect(seller.owed(1n)).toBe(1_000n);
+  });
+
+  it("is not asked for or kept otherwise", async () => {
+    const { home, said } = await asked(json({}), { receipt: undefined });
+    expect(await kept(home)).toEqual([]);
+    expect(said[0]).not.toMatch(/receipt/i);
+  });
+
+  it("is not claimed where there is none, and the answer is still shown", async () => {
+    const none = await asked(json({ price: "1" }), {}, { receipts: undefined });
+    expect(none.said[0]).toContain("The seller gave no receipt for this answer.");
+    expect(none.said[1]).toContain('"price"');
+    expect(await kept(none.home)).toEqual([]);
+
+    const long = await asked((_, response) => void response.end("x".repeat(200_000)));
+    expect(long.said[0]).toContain("There is no receipt, because the whole answer was not read.");
+    expect(await kept(long.home)).toEqual([]);
   });
 });
 

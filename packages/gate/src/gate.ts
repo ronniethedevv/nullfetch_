@@ -1,9 +1,12 @@
+import { createHash } from "node:crypto";
 import { CHARGED_HEADER } from "@nullfetch/client";
+import type { NfRequestMessage } from "@nullfetch/client";
 import type { Address } from "viem";
 import { AllowanceLedger } from "./allowance.ts";
 import type { Reservation, Usage } from "./allowance.ts";
 import { GateRejection, GateStartupError } from "./errors.ts";
 import { NonceSet } from "./nonces.ts";
+import type { ReceiptBook } from "./receipts.ts";
 import { parseRoutes } from "./routes.ts";
 import type { Route } from "./routes.ts";
 import { loadState, saveState } from "./state.ts";
@@ -13,7 +16,7 @@ import type { SessionRecord } from "./sessions.ts";
 import { createUpstream } from "./upstream.ts";
 import type { Caller, ForwardMode } from "./upstream.ts";
 import { canonicalTargetOf, verifyRequest } from "./verify.ts";
-import type { IncomingRequest } from "./verify.ts";
+import type { IncomingRequest, VerifiedRequest } from "./verify.ts";
 import { stillPending } from "./wait.ts";
 
 /**
@@ -64,6 +67,8 @@ export interface GateOptions {
    */
   rewriteLinks?: boolean;
   sessions: SessionSource;
+  /** Told of every answer once all of it has been passed on, so that it can sign a receipt for it. */
+  receipts?: ReceiptBook;
   /** Path to the restart state file. */
   statePath: string;
   /** Defaults to the global fetch. The seller's own traffic is direct; only agents route. */
@@ -288,12 +293,12 @@ export async function createGate(options: GateOptions): Promise<Gate> {
         throw new GateRejection(waits ? "daily_limit_reached" : "allowance_exhausted");
       }
 
-      return dispatch(verified.session, reservation, request, { method, path, units });
+      return dispatch(verified, reservation, request, { method, path, units });
     },
   };
 
   async function dispatch(
-    session: SessionRecord,
+    { session, message }: VerifiedRequest,
     reservation: Reservation,
     request: IncomingRequest,
     call: PricedCall,
@@ -308,7 +313,18 @@ export async function createGate(options: GateOptions): Promise<Gate> {
     const { answer, charged } = answered;
     if (charged) ledger.owe(reservation);
     else ledger.release(reservation);
-    const response = charged ? watchBody(answer, () => ledger.release(reservation)) : answer;
+
+    const { receipts } = options;
+    const hash = receipts === undefined ? undefined : createHash("sha256");
+    const response = watchBody(answer, {
+      onPart: (part) => void hash?.update(part),
+      onEnd() {
+        if (hash === undefined) return;
+        const units = charged ? call.units : 0n;
+        receipts?.note(message, { status: answer.status, bodySha256: `0x${hash.digest("hex")}`, units });
+      },
+      onBroken: () => ledger.release(reservation),
+    });
     return { response, sessionId: session.sessionId, charged };
   }
 
@@ -355,8 +371,15 @@ function isCharged(status: number, chargesErrors: boolean): boolean {
 /** How much longer the API may be kept waiting by its caller than it kept the caller waiting. */
 const PATIENCE_MS = 1_000;
 
+interface BodyWatcher {
+  onPart(part: Uint8Array): void;
+  /** All of it has been passed on. Called before the caller can see that it has. */
+  onEnd(): void;
+  onBroken(): void;
+}
+
 /**
- * Passes a body through and reports if the upstream breaks off before the end of it.
+ * Passes a body through, and reports each part, the end, and whether the upstream broke off before that.
  *
  * The body is not held back to find out first, or a streamed answer would only arrive once it was
  * complete. A caller who stops reading is a different case, and not reported: the API was serving
@@ -366,8 +389,11 @@ const PATIENCE_MS = 1_000;
  * so someone who read most of a large answer and then sat still could have it for nothing. The time
  * spent waiting on each side says which of the two it was.
  */
-function watchBody(response: Response, onBroken: () => void): Response {
-  if (response.body === null) return response;
+function watchBody(response: Response, { onPart, onEnd, onBroken }: BodyWatcher): Response {
+  if (response.body === null) {
+    onEnd();
+    return response;
+  }
   const reader = response.body.getReader();
   let abandoned = false;
   let onApi = 0;
@@ -393,8 +419,13 @@ function watchBody(response: Response, onBroken: () => void): Response {
         return;
       }
       if (abandoned) return;
-      if (chunk.done) controller.close();
-      else controller.enqueue(chunk.value);
+      if (chunk.done) {
+        onEnd();
+        controller.close();
+      } else {
+        onPart(chunk.value);
+        controller.enqueue(chunk.value);
+      }
     },
     async cancel(reason) {
       abandoned = true;

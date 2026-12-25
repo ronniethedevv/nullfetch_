@@ -1,17 +1,18 @@
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
-import { INFO_PATH, NF_HEADERS } from "@nullfetch/client";
-import type { Address } from "viem";
+import { INFO_PATH, NF_HEADERS, RECEIPT_PATH } from "@nullfetch/client";
+import type { Address, Hex } from "viem";
 import { createRequestHandler, readRawBody, sendError, sendJson, sendResponse, toIncomingRequest } from "./adapter.ts";
 import type { RequestHandlerOptions } from "./adapter.ts";
 import { readClientAddress, truncateAddress } from "./client-address.ts";
 import type { ClientAddressOptions } from "./client-address.ts";
 import type { Gate } from "./gate.ts";
+import type { ReceiptBook } from "./receipts.ts";
 import { PAYMENT_HEADER } from "./x402.ts";
 import type { X402Door } from "./x402.ts";
 
 export const HEALTH_PATH = "/nf/healthz";
 export const WHOAMI_PATH = "/nf/whoami";
-export { INFO_PATH };
+export { INFO_PATH, RECEIPT_PATH };
 
 /** What cUSDC reports on chain 97, and what every amount here is written in. */
 const TOKEN_DECIMALS = 6;
@@ -32,12 +33,14 @@ export interface SellerIdentity {
   appUrl?: string;
   /** Takes ordinary x402 payments as well, when the seller wants them. */
   x402?: X402Door;
+  /** The one the gate was given. Without it there are no receipts. */
+  receipts?: ReceiptBook;
 }
 
 /**
  * The whole public face of a gate in front of someone's API.
  *
- * Three paths under `/nf/` are answered here, free and unsigned. Everything else is a paid request.
+ * Four paths under `/nf/` are answered here, free and unsigned. Everything else is a paid request.
  */
 export function createSellerHandler(
   seller: SellerIdentity,
@@ -49,6 +52,7 @@ export function createSellerHandler(
     if (path === HEALTH_PATH) serveHealth(seller, request, response);
     else if (path === WHOAMI_PATH) serveWhoami(seller, request, response);
     else if (path === INFO_PATH) void serveInfo(seller, request, response);
+    else if (path.startsWith(RECEIPT_PATH)) void serveReceipt(seller, request, response);
     else if (claimsSession(request)) paid(request, response);
     else void serveWithoutSession(seller, request, response, () => readRawBody(request, options.maxBodyBytes));
   };
@@ -165,11 +169,33 @@ export async function serveInfo(
     notCharged: chargesErrors ? "401 and 5xx" : "4xx and 5xx",
     apiLearnsWhoIsCalling: identifiesBuyer,
     takesX402: seller.x402 !== undefined,
+    signsReceipts: seller.receipts !== undefined,
   };
   response.statusCode = 200;
   response.setHeader("content-type", "application/json");
   response.setHeader("x-content-type-options", "nosniff");
   response.end(`${JSON.stringify(info, null, 2)}\n`);
+}
+
+/** Hands an app the signed receipt for a request it made, for a few minutes after the answer. */
+export async function serveReceipt(
+  seller: SellerIdentity,
+  request: IncomingMessage,
+  response: ServerResponse,
+): Promise<void> {
+  if (request.method !== "GET") {
+    sendJson(response, 405, { error: "method_not_allowed" });
+    return;
+  }
+  const asked = /^(\d{1,78})\/(0x[0-9a-fA-F]{32})$/.exec(pathOf(request).slice(RECEIPT_PATH.length));
+  try {
+    const receipt =
+      asked === null ? undefined : await seller.receipts?.find(BigInt(asked[1] as string), asked[2] as Hex);
+    if (receipt === undefined) sendJson(response, 404, { error: "no_receipt" });
+    else sendJson(response, 200, receipt);
+  } catch (error) {
+    sendError(response, error);
+  }
 }
 
 function decimal(amount: bigint): string {

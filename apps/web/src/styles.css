@@ -1108,7 +1108,8 @@ label {
   font-size: 14px;
 }
 input,
-select {
+select,
+textarea {
   display: block;
   width: 100%;
   min-height: 48px;
@@ -1122,11 +1123,13 @@ select {
   transition: border-color 0.3s var(--ease);
 }
 input:hover,
-select:hover {
+select:hover,
+textarea:hover {
   border-color: var(--edge-hi);
 }
 input:focus-visible,
-select:focus-visible {
+select:focus-visible,
+textarea:focus-visible {
   outline-offset: 0;
 }
 input::placeholder {

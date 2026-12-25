@@ -14,6 +14,7 @@ import { ConnectCard } from "../components/ConnectCard.tsx";
 import { ReadNotice } from "../components/ReadNotice.tsx";
 import { ApisCard } from "./seller/ApisCard.tsx";
 import { RevenueCard } from "./seller/RevenueCard.tsx";
+import { RefundCard } from "./seller/RefundCard.tsx";
 import { RegisterCard } from "./seller/RegisterCard.tsx";
 import { GateCard } from "./seller/GateCard.tsx";
 import { readDeployment } from "../lib/deployment.ts";
@@ -85,6 +86,17 @@ export function SellerScreen(): React.ReactElement {
           maxTextBytes={maxTextBytes === undefined ? FALLBACK_MAX_TEXT_BYTES : Number(maxTextBytes)}
           onRegistered={refresh}
         />
+        {mine.length === 0 ? null : (
+          <RefundCard
+            key={`refund ${address}`}
+            deployment={deployment}
+            account={address}
+            mine={mine}
+            sessions={sessions}
+            hasRevenue={revenueHandle !== undefined && BigInt(revenueHandle) !== 0n}
+            onRefunded={refresh}
+          />
+        )}
       </div>
       <GateCard apis={mine} rpcUrl={RPC_URL} />
     </>

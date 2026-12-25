@@ -8,6 +8,8 @@ export interface ReadAnswer {
   part: Part;
   /** Whether it stopped before its end. */
   brokeOff: boolean;
+  /** Every byte of it, unless it broke off or was not read to the end. */
+  whole?: Uint8Array;
 }
 
 /**
@@ -29,7 +31,8 @@ export async function readAnswer(answer: Response): Promise<ReadAnswer> {
   const { bytes, ending } = await readUpTo(answer, limit);
   const brokeOff = ending === "broken";
   if (isImage && ending === "whole") {
-    return { part: { type: "image", data: Buffer.from(bytes).toString("base64"), mimeType: type }, brokeOff };
+    const data = Buffer.from(bytes).toString("base64");
+    return { part: { type: "image", data, mimeType: type }, brokeOff, whole: bytes };
   }
   if (isImage) return { part: words("(The answer is an image that is too large, or that broke off.)"), brokeOff };
 
@@ -37,7 +40,7 @@ export async function readAnswer(answer: Response): Promise<ReadAnswer> {
   if (ending === "cut")
     return { part: words(`${text}\n(Cut here. Only the first ${limit} bytes are shown.)`), brokeOff };
   if (brokeOff) return { part: words(`${text}\n(The answer broke off here.)`), brokeOff };
-  return { part: words(text === "" ? "(The answer is empty.)" : text), brokeOff };
+  return { part: words(text === "" ? "(The answer is empty.)" : text), brokeOff, whole: bytes };
 }
 
 function words(text: string): Part {

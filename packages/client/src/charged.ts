@@ -1,4 +1,5 @@
 import { INFO_PATH } from "./listing.ts";
+import { RECEIPT_PATH } from "./receipt.ts";
 import { CHARGED_HEADER } from "./sign.ts";
 
 /** The pages a gate serves by itself, to anyone. No API can sell a route at these. */
@@ -6,7 +7,7 @@ const FREE_PAGES: ReadonlySet<string> = new Set([INFO_PATH, "/nf/healthz", "/nf/
 
 /** @param path  Without the query. */
 export function isFreePage(path: string): boolean {
-  return FREE_PAGES.has(path);
+  return FREE_PAGES.has(path) || path.startsWith(RECEIPT_PATH);
 }
 
 /**

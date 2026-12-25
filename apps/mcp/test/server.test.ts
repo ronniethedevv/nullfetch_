@@ -66,6 +66,8 @@ describe("the tools", () => {
 
     expect(answer.isError).not.toBe(true);
     expect(answer.content).toMatchObject([{ text: expect.stringContaining("It cost 0.001 cUSDC") }, { text: "hello" }]);
+    const proven = await use("call", { api: 1, path: "/hello", receipt: true });
+    expect(proven.content).toMatchObject([{ text: expect.stringContaining("The receipt is in ") }, { text: "hello" }]);
   });
 
   it.each(["../README.md", "../../../README.md", "../../../skills/nullfetch/SKILL.md", "../../web/public/llms.txt"])(

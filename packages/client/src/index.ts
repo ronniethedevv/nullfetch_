@@ -29,6 +29,17 @@ import {
 } from "./listing.ts";
 import type { ListingId, SiteInfo, SiteReport, SiteReportJson } from "./listing.ts";
 import { pairingCode } from "./pairing.ts";
+import {
+  NF_RECEIPT_TYPES,
+  RECEIPT_PATH,
+  joinReceipt,
+  readReceipt,
+  receiptMatches,
+  receiptSigners,
+  requestDigest,
+  sha256,
+} from "./receipt.ts";
+import type { Receipt, ReceiptMessage, ReceiptSigners } from "./receipt.ts";
 import { parseSessionId, parseSessionString, readSessionFromStdin } from "./session.ts";
 import type { ParsedSession } from "./session.ts";
 import {
@@ -46,7 +57,7 @@ import {
   recoverRequestSigner,
   signRequestMessage,
 } from "./sign.ts";
-import type { NfRequestMessage, TypedDataSigner } from "./sign.ts";
+import type { NfRequestMessage, SignedNfRequest, TypedDataSigner } from "./sign.ts";
 
 export {
   canonicalContentType,
@@ -77,13 +88,20 @@ export {
   MAX_REQUEST_AGE_SECONDS,
   NF_HEADERS,
   NF_PRIMARY_TYPE,
+  NF_RECEIPT_TYPES,
   NF_REQUEST_TYPES,
+  RECEIPT_PATH,
   buildDomain,
   checkFreshness,
   nonceFromBytes32,
   nonceToBytes32,
   randomNonce,
+  readReceipt,
+  receiptMatches,
+  receiptSigners,
   recoverRequestSigner,
+  requestDigest,
+  sha256,
   signRequestMessage,
   unitsCharged,
 };
@@ -95,6 +113,9 @@ export type {
   ListingId,
   NfRequestMessage,
   ParsedSession,
+  Receipt,
+  ReceiptMessage,
+  ReceiptSigners,
   SiteInfo,
   SiteReport,
   SiteReportJson,
@@ -145,12 +166,10 @@ export interface NullFetchClientOptions {
   nonce?: () => Hex;
 }
 
-export interface SignedRequest {
+export interface SignedRequest extends SignedNfRequest {
   url: string;
   method: string;
   headers: Record<string, string>;
-  message: NfRequestMessage;
-  signature: Hex;
 }
 
 export interface NullFetchClient {
@@ -166,6 +185,20 @@ export interface NullFetchClient {
    * call, and that is the caller's to make.
    */
   fetch(url: string | URL, init?: NullFetchRequestInit): Promise<Response>;
+  /**
+   * Gets the seller's signed receipt for an answer this client was given, within ten minutes of it. Free.
+   *
+   *     const response = await client.fetch("/v1/search?q=cats");
+   *     const body = new Uint8Array(await response.arrayBuffer());
+   *     const receipt = await client.receipt(response, body);
+   *
+   * `undefined` when there is none, or when it is not for this request, this status, this cost and these bytes. It
+   * proves what the seller answered and not that the answer is right. `receiptSigners` says whose key signed it.
+   *
+   * @param response  The object `fetch` returned, not a copy.
+   * @param body  The whole of its body.
+   */
+  receipt(response: Response, body: Uint8Array): Promise<Receipt | undefined>;
   /** Signs without sending, for tests, for a proxy, and for the agent's own transport. */
   sign(url: string | URL, init?: NullFetchRequestInit): Promise<SignedRequest>;
 }
@@ -180,6 +213,8 @@ export function createNullFetchClient(options: NullFetchClientOptions): NullFetc
   const timeoutMs = options.timeoutMs ?? (routed ? DEFAULT_ROUTED_TIMEOUT_MS : undefined);
   const now = options.now ?? (() => Math.floor(Date.now() / 1000));
   const nonce = options.nonce ?? randomNonce;
+  /** What was signed for each answer, for as long as the caller holds on to it. */
+  const asked = new WeakMap<Response, SignedRequest>();
 
   async function sign(url: string | URL, init: NullFetchRequestInit = {}): Promise<SignedRequest> {
     const destination = resolveOn(url, origin);
@@ -269,7 +304,34 @@ export function createNullFetchClient(options: NullFetchClientOptions): NullFetc
 
       // One attempt. A timeout or an abort does not cancel a request already in the mixnet, so the
       // gate may still have served and metered it; retrying here would charge the buyer twice.
-      return fetchImpl(signed.url, request);
+      const response = await fetchImpl(signed.url, request);
+      asked.set(response, signed);
+      return response;
+    },
+    async receipt(response, body) {
+      const signed = asked.get(response);
+      if (signed === undefined) return undefined;
+      const { sessionId: session, nonce: padded } = signed.message;
+      const signal = combineSignals(undefined, timeoutMs);
+      try {
+        const answer = await fetchImpl(`${origin}${RECEIPT_PATH}${session}/${nonceFromBytes32(padded)}`, {
+          redirect: "manual",
+          ...(signal === undefined ? {} : { signal }),
+        });
+        if (!answer.ok) return undefined;
+        const receipt = joinReceipt(options.chainId, options.vault, signed, await answer.json());
+        if (receipt === undefined) return undefined;
+        const { status, units, bodySha256 } = receipt.answer;
+        const isForThis =
+          status === response.status &&
+          units === unitsCharged(response, new URL(signed.url).pathname) &&
+          bodySha256.toLowerCase() === (await sha256(body)) &&
+          (await receiptSigners(receipt)) !== undefined;
+        return isForThis ? receipt : undefined;
+      } catch {
+        // The answer is already here and paid for. Going without a receipt must not lose it.
+        return undefined;
+      }
     },
   };
 }

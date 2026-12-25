@@ -6,19 +6,24 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createGate } from "@nullfetch/gate/src/gate.ts";
 import type { GateOptions } from "@nullfetch/gate/src/gate.ts";
+import { createReceiptBook } from "@nullfetch/gate/src/receipts.ts";
 import { createSellerHandler } from "@nullfetch/gate/src/server.ts";
 import { createGuard, inFolder, openDayBook } from "@nullfetch/helper/src/limits.ts";
 import type { Limits } from "@nullfetch/helper/src/limits.ts";
 import type { Address } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
 import { createAgent } from "../src/agent.ts";
 import type { AgentOptions } from "../src/agent.ts";
 import { openKeyStore } from "../src/keys.ts";
+import { openReceipts } from "../src/receipts.ts";
 import { openTotals } from "../src/totals.ts";
 import type { Listing, Session, VaultReader } from "../src/vault.ts";
 
 export const VAULT = "0x1111111111111111111111111111111111111111" as const;
 export const OWNER = "0x2222222222222222222222222222222222222222" as const;
 export const STRANGER = "0x3333333333333333333333333333333333333333" as const;
+/** The key every seller here settles with, and signs receipts with. */
+export const SETTLER = privateKeyToAccount(`0x${"5".repeat(64)}`);
 export const APP = "https://app.example.com";
 export const NOW = Math.floor(Date.now() / 1000);
 
@@ -89,6 +94,7 @@ export async function agentWith({ limits = {}, ...options }: Partial<AgentOption
   const agent = createAgent({
     keys,
     totals,
+    receipts: openReceipts(join(home, "receipts")),
     guard: createGuard({ limits, days: openDayBook(inFolder(join(home, "spent"))) }),
     vault,
     chainId: 97,
@@ -136,6 +142,7 @@ export async function sellerFor(
       api(request, response);
     });
   });
+  const receipts = createReceiptBook({ chainId: 97, vault: VAULT, account: SETTLER });
   const front = await listen();
   vault.listed.push(listing(apiId, front.url));
   const gate = await createGate({
@@ -158,6 +165,7 @@ export async function sellerFor(
           })),
       lastBlockTime: () => Date.now() / 1000,
     },
+    receipts,
     statePath: join(await temporaryHome(), "state.json"),
     ...options,
   });
@@ -169,6 +177,7 @@ export async function sellerFor(
       vault: VAULT,
       address: { trustedHops: 0 },
       price: async () => 1_000n,
+      receipts,
     }),
   );
   return { url: front.url, gate, received, owed: (id: bigint) => gate.ledger.usageOf(id).unsettled };

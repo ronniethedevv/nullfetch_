@@ -36,6 +36,8 @@ export { BOOT_GUARD_SECONDS, NONCE_TTL_SECONDS, NonceSet } from "./nonces.ts";
 export type { NonceEntry } from "./nonces.ts";
 export { DEFAULT_POLL_INTERVAL_MS, startPolling } from "./poll.ts";
 export type { PollOptions } from "./poll.ts";
+export { RECEIPT_SECONDS, createReceiptBook } from "./receipts.ts";
+export type { ReceiptBook, ReceiptBookOptions } from "./receipts.ts";
 export { parseRoutes } from "./routes.ts";
 export type { Route, RouteTable } from "./routes.ts";
 export { startGate } from "./runner.ts";
@@ -43,6 +45,7 @@ export type { RunningGate } from "./runner.ts";
 export {
   HEALTH_PATH,
   INFO_PATH,
+  RECEIPT_PATH,
   WHOAMI_PATH,
   claimsSession,
   closeServer,
@@ -50,6 +53,7 @@ export {
   pathOf,
   serveHealth,
   serveInfo,
+  serveReceipt,
   serveWhoami,
   serveWithoutSession,
 } from "./server.ts";

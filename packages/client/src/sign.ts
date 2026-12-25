@@ -58,6 +58,11 @@ export interface NfRequestMessage {
   nonce: Hex;
 }
 
+export interface SignedNfRequest {
+  message: NfRequestMessage;
+  signature: Hex;
+}
+
 /** Anything that can sign EIP-712 typed data: a viem account, or a wallet client bound to one. */
 export interface TypedDataSigner {
   signTypedData(parameters: {
