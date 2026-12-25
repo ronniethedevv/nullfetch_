@@ -451,7 +451,10 @@ describe("the restart state", () => {
     expect(raw).not.toContain(SESSION_ACCOUNT.address);
     expect(raw).not.toContain("secret");
     // Every hex string in it is a 16-byte nonce, never a 20-byte address or a 32-byte key.
-    for (const [, hex] of raw.matchAll(/0x([0-9a-f]+)/g)) {
+    // The one address in it is the vault's own, which says whose session numbers these are.
+    const { vault, ...rest } = JSON.parse(raw) as { vault: string };
+    expect(vault).toBe(VAULT);
+    for (const [, hex] of JSON.stringify(rest).matchAll(/0x([0-9a-fA-F]+)/g)) {
       expect(hex?.length).toBe(32);
     }
   });

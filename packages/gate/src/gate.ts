@@ -9,7 +9,7 @@ import { NonceSet } from "./nonces.ts";
 import type { ReceiptBook } from "./receipts.ts";
 import { parseRoutes } from "./routes.ts";
 import type { Route } from "./routes.ts";
-import { loadState, saveState } from "./state.ts";
+import { STATE_VERSION, loadState, saveState } from "./state.ts";
 import type { PersistedState } from "./state.ts";
 import { dayOf, isReadable } from "./sessions.ts";
 import type { SessionRecord } from "./sessions.ts";
@@ -178,7 +178,7 @@ export async function createGate(options: GateOptions): Promise<Gate> {
   const nonces = new NonceSet(now());
   const cache = new Map<string, SessionRecord>();
 
-  const restored = await loadState(options.statePath, options.apiId);
+  const restored = await loadState(options.statePath, options.vault, options.apiId);
   restoreLedger(ledger, restored);
   nonces.restore(restored.nonces, now());
 
@@ -263,7 +263,7 @@ export async function createGate(options: GateOptions): Promise<Gate> {
       });
     },
     async persist() {
-      await saveState(options.statePath, buildState(options.apiId, ledger, nonces, now()));
+      await saveState(options.statePath, buildState(options.vault, options.apiId, ledger, nonces, now()));
     },
     async handle(request) {
       // Before anything about the session. One opened since the last read is not known here, and to say so would
@@ -476,7 +476,13 @@ function restoreLedger(ledger: AllowanceLedger, state: PersistedState): void {
   }
 }
 
-function buildState(apiId: bigint, ledger: AllowanceLedger, nonces: NonceSet, nowSeconds: number): PersistedState {
+function buildState(
+  vault: string,
+  apiId: bigint,
+  ledger: AllowanceLedger,
+  nonces: NonceSet,
+  nowSeconds: number,
+): PersistedState {
   const reported: Record<string, string> = {};
   const unsettled: Record<string, string> = {};
   for (const sessionId of ledger.sessionIds()) {
@@ -486,7 +492,8 @@ function buildState(apiId: bigint, ledger: AllowanceLedger, nonces: NonceSet, no
     if (usage.unsettled !== 0n) unsettled[key] = usage.unsettled.toString(10);
   }
   return {
-    version: 1,
+    version: STATE_VERSION,
+    vault,
     apiId: apiId.toString(10),
     reported,
     unsettled,
