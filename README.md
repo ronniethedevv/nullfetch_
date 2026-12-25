@@ -8,7 +8,7 @@ and settles on chain in batches. The balance, the limits, the spending so far an
 encrypted. The price per call is public. The chain enforces that an app cannot spend past its limits without
 those limits being published on chain.
 
-![The buyer page. The balance, and what each app has set aside, spent and left, are shown as dots. Beside them an agent asks for a budget with the code F4TA-4SGT-8RQK, and the provider nullfetch-seller.fly.dev is marked as confirmed by its own site.](docs/images/buyer.png)
+![The buyer page. The balance, and what each app has set aside, spent and left, are shown as dots. Beside them an agent asks for a budget with the code 2PBP-N0HN-A67V, and the provider nullfetch-seller.fly.dev is marked as confirmed by its own site.](docs/images/buyer.png)
 
 The buyer page on BSC testnet, with one of our test wallets. An agent has asked for a budget. The
 buyer checks that the agent shows the same code, sees that the provider's own site confirms the
@@ -85,6 +85,8 @@ More from the same vault:
 - **A refund.** The app kept a [receipt](#receipts-and-refunds) for one of those calls. The seller page checked it, and
   the seller [gave the 0.001 back](https://testnet.bscscan.com/tx/0x86047b97c9117a175f13bf1331cf5885a4677d295293d98baed1b4e9462d11bd). The chain shows which session was
   refunded and not how much.
+- **The hosted seller** [settling by itself](https://testnet.bscscan.com/tx/0xd490d2b1539418d609c8650171c6402aad636cbcaf7ce60ca5b4afe2fb9baa6e), eight minutes after an agent paid it
+  for three calls.
 - **Attacks the vault refused**, 24 of them, each with its transaction, in [docs/live-attacks.md](docs/live-attacks.md).
 
 From the vault before it, which worked the same way for all of these:
@@ -92,7 +94,6 @@ From the vault before it, which worked the same way for all of these:
 - **A limit that was never used.** [Closing session 4](https://testnet.bscscan.com/tx/0xdd2ba8c7b3eac1fee8c68752f521865aec0c02edf9ca9d263255283031576fb2)
   gave the buyer all 0.02 cUSDC back, and they [withdrew it](https://testnet.bscscan.com/tx/0x8f213e32c5abacf079701f63fd03119652b1ff55844f5577c83c3daecf28a23c).
 - **A call through the Nym mixnet**, paid for and [settled](https://testnet.bscscan.com/tx/0x14c811834e88cc57e7d30df199d39a592087579b41e5609a942be18a77c1c447).
-- **The hosted seller** [settling by itself](https://testnet.bscscan.com/tx/0x0f0337b6702ac8416b1d182327dd5055b69dd9c70893b426be96d24d37d9ea55).
 - **A copied listing** that we [registered](https://testnet.bscscan.com/tx/0xf38cb68395a04faa387733a9bc5ccf9c9ba1612dda9e88b8e3c0a42d36713f1f)
   as a test. The app refused to approve it.
 
@@ -596,7 +597,8 @@ doors:
 | What stops an agent overspending | A limit on chain, and revoking                  | Whatever the agent's own wallet allows    |
 
 It is off until the seller turns it on, and `/nf/info` says which it is. The demo seller takes both, and charges
-0.01 for a call paid with x402. A few limits:
+0.01 for a call paid with x402: [this one](https://testnet.bscscan.com/tx/0xc9bc3c2f4e19b33d80ea5c2215fcf8185b803e1c572c7e788e80393b879c1397) was, and the amount is there for anyone to read.
+A few limits:
 
 - It takes x402 version 2, the `exact` scheme through Permit2, in the test USDC that cUSDC wraps.
 - An x402 client pays only in tokens it knows, and it knows none on BSC. Tell it about this one:
