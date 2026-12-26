@@ -11,7 +11,12 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const { chromium } = createRequire(process.env.PLAYWRIGHT_FROM ?? import.meta.url)("playwright-core");
+const engines = createRequire(process.env.PLAYWRIGHT_FROM ?? import.meta.url)("playwright-core");
+// The Chrome that is installed, or Playwright's own build of the one named: chromium, firefox or webkit.
+const [engine, options] =
+  (process.env.BROWSER || "chrome") === "chrome"
+    ? [engines.chromium, { channel: "chrome", args: ["--no-sandbox"] }]
+    : [engines[process.env.BROWSER], {}];
 const pageUrl = process.env.PAGE_URL;
 if (!pageUrl) throw new Error("PAGE_URL is not set.");
 // Options for the tunnel's setup that the page itself does not offer, to compare one setting with another.
@@ -28,9 +33,8 @@ const log = (line) => console.log(`${((Date.now() - started) / 1000).toFixed(1).
 
 // One profile for every visit, because the mixnet client keeps its identity in the browser between them, and a second
 // visit with a kept identity is not the same test as a first one.
-const context = await chromium.launchPersistentContext(await mkdtemp(join(tmpdir(), "console-smoke-")), {
-  ...(process.env.CHROME_CHANNEL ? { channel: process.env.CHROME_CHANNEL } : {}),
-  args: ["--no-sandbox"],
+const context = await engine.launchPersistentContext(await mkdtemp(join(tmpdir(), "console-smoke-")), {
+  ...options,
   viewport: { width: 1280, height: 1400 },
 });
 if (injected) {
