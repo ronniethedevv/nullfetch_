@@ -323,6 +323,11 @@ What the check does not do:
 - Whoever takes over an address can change its answer. They would have the API and its buyers' calls too.
 - The page's answer comes from the web app's own server, so it is worth as much as the page is. Anyone can
   repeat it by opening `/nf/info` at the address.
+- What an API does, its limits and its example calls are the seller's own words, and nobody checks them. The page
+  shows them in quotation marks or says whose they are. Agents read them too, marked as information and not
+  instructions, which is no guarantee that an agent treats them so.
+- "Answered in 240 ms" is about one free page at the seller's gate, timed once by the web app's server. A gate can be
+  quick and the API behind it slow, or wrong.
 - It covers the first 500 listings on the vault, which is as many as the app reads. Listing costs only gas, so
   someone could fill those places, and a seller who registers after that would not be shown.
 - The vault does not enforce it. A program that opens a session by itself is warned by nothing.

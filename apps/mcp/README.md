@@ -41,12 +41,12 @@ Ask the agent what it can buy on NullFetch, or tell it to connect.
 
 ## What the agent gets
 
-| Tool        | What it does                                                                                     | Costs         |
-| ----------- | ------------------------------------------------------------------------------------------------ | ------------- |
-| `list_apis` | The APIs on sale whose own site confirms the listing. With a number, one API's routes and prices | Nothing       |
-| `connect`   | A link and a code for you, to approve a budget                                                   | Nothing       |
-| `status`    | What it is approved for, until when, and what its calls have cost so far                         | Nothing       |
-| `call`      | One request to an API it is approved for, sent once and never retried                            | The API's fee |
+| Tool        | What it does                                                                                                                        | Costs         |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| `list_apis` | The APIs on sale whose own site confirms the listing, and what each does. With a number, one API's prices, limits and example calls | Nothing       |
+| `connect`   | A link and a code for you, to approve a budget                                                                                      | Nothing       |
+| `status`    | What it is approved for, until when, and what its calls have cost so far                                                            | Nothing       |
+| `call`      | One request to an API it is approved for, sent once and never retried                                                               | The API's fee |
 
 ## Settings
 
@@ -88,7 +88,7 @@ Ask the agent what it can buy on NullFetch, or tell it to connect.
 - **Check the web address, not the name.** Anyone can list an API under any name. `list_apis` and the page
   you approve on both ask the site at each address whether the listing is its own, and warn about a copy. A
   lookalike address can still confirm a listing of its own.
-- **What an API answers is a stranger's text.** It is marked that way for the agent, which is no guarantee
-  that the agent treats it so.
+- **What a seller says about an API, and what the API answers, is a stranger's text.** It is marked that way for the
+  agent, which is no guarantee that the agent treats it so.
 - **It connects directly.** The seller sees your network address, and so does the RPC provider. The mixnet
   is for now only in the [client and the agent demo](https://github.com/ronniethedevv/nullfetch_#network-privacy).

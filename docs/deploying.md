@@ -106,6 +106,7 @@ The rest have defaults, and the image sets the three that a container has to cha
 | `NF_CHARGE_ERRORS`      | `false`        | unchanged    |
 | `NF_IDENTIFY_BUYER`     | `false`        | unchanged    |
 | `NF_REWRITE_LINKS`      | `true`         | unchanged    |
+| `NF_DESCRIPTION`        | none           | unchanged    |
 | `NF_DOCS_URL`           | none           | unchanged    |
 | `NF_X402`               | `false`        | unchanged    |
 | `NF_X402_MIN`           | `0`            | unchanged    |
@@ -252,14 +253,48 @@ because your API sends http requests to https, the gate prints a line telling yo
 A request that carries no session is answered with where the prices are and where a buyer approves an app,
 so a program that finds the gate by itself knows what to do next.
 
-`GET /nf/info` shows anyone what is on sale and at what price, without a session. Set `NF_DOCS_URL` to
-add a link to your documentation. `GET /nf/healthz`, `GET /nf/whoami` and `GET /nf/receipt/` are free as well. An API with
-routes of its own at those paths cannot sell them.
+`GET /nf/info` shows anyone what is on sale and at what price, without a session. `GET /nf/healthz`,
+`GET /nf/whoami` and `GET /nf/receipt/` are free as well. An API with routes of its own at those paths cannot sell
+them.
 
 `/nf/info` is also what proves the listing is yours. The web app asks it which listing it serves, and shows
 buyers only listings that their own address confirms. A gate started with the right `NF_API_ID`, at the
 address you registered, answers correctly by itself. If you register again, change `NF_API_ID` to the new
 number: from then on the old listing counts as out of date.
+
+### Say what your API does
+
+A buyer decides from your page under Providers, and an agent decides from the same text. Without your words, both
+see only a name, a price and a route list. So write a JSON file, such as `api.json`:
+
+```json
+{
+  "description": "Weather for any city.",
+  "limits": "60 calls a minute.",
+  "examples": [
+    {
+      "description": "The weather in a city now.",
+      "request": "GET /v1/now?city=Lagos",
+      "answer": { "celsius": 31 }
+    }
+  ]
+}
+```
+
+Set `NF_DESCRIPTION` to its path, and `NF_DOCS_URL` to your documentation if you have any. A host that takes settings
+and no files can have the JSON itself in `NF_DESCRIPTION`. The gate reads it when it starts and shows it at `/nf/info`.
+The web app and the agent tools pick it up from there within minutes.
+
+- **An example is one call, as a buyer would make it.** It can have `headers` and a `body` as well. Agents send it as it
+  is, so try it first. The gate adds what it costs, from your route list.
+- **All of it is public.** The gate refuses a header that looks like a key. It cannot tell when an address or an answer
+  holds something private.
+- **The gate does not start if something is wrong with it**: an example that is not on your route list, a name it does
+  not know, or a text that is too long. It says which. A text can have 500 characters, a body or an answer 4,000, and a
+  file 50 examples.
+
+Buyers also see how long your gate took to answer that page when the web app last asked, how long ago that was, and
+whether the gate was taking calls. It times the gate and not the API behind it, and nobody keeps a history of it.
 
 ### Receipts and refunds
 
@@ -272,7 +307,7 @@ A refusal by the gate has no receipt, and nor does an answer that broke off.
 your name. If you point the listing at a new settler, older receipts no longer check out against it. The total is what
 your own gate has counted, and it settles by the same count, so the two agree by themselves.
 
-If a buyer sends you one, paste it into the refund part of the seller page. It checks the signature and fills in the
+If a buyer sends you one, paste it into Refunds on the seller page. It checks the signature and fills in the
 session and the cost, and the money goes from your revenue to the buyer's balance, encrypted. Nothing makes you refund.
 The page cannot tell whether you have paid for the same receipt before, so keep a note.
 

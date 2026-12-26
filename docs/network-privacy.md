@@ -56,8 +56,9 @@ reads the chain directly each time it checks what it is approved for.
 Finding out which sellers are confirmed means asking every one of them, and anyone can become one. Asked
 from a browser, opening the Providers page would show the buyer's address to all of them. So the web app's
 server asks, always all of them at once, and neither they nor the server learn which one a buyer is
-interested in. The agent tools get the list from the same place. Looking at one seller with `list_apis`
-and a number asks that seller directly, and so does the helper when it starts.
+interested in. A provider's own page is filled from the same answer, so opening one asks nobody. The agent
+tools get the list from the same place. Looking at one seller with `list_apis` and a number asks that seller
+directly, and so does the helper when it starts.
 
 A browser extension's wallet sends its own transactions over its own connection. A web page cannot
 route that and should not pretend to.

@@ -11,11 +11,15 @@ encrypted. The price per call is public. Calls are not transactions, so anyone w
 session was settled, and not how many calls it made. The chain enforces that an app cannot spend past its limits without
 those limits being published on chain.
 
-![The buyer page. The balance, and what each app has set aside, spent and left, are shown as dots. Beside them an agent asks for a budget with the code 2PBP-N0HN-A67V, and the provider nullfetch-seller.fly.dev is marked as confirmed by its own site.](docs/images/buyer.png)
+![Approving an app. An agent asks for a budget with the code 68F6-FRE9-8V5D, and the buyer has ticked that their agent shows the same one. The provider, nullfetch-seller.fly.dev, is marked as confirmed by its own site. The app may spend 5 cUSDC in all and 0.5 in one day, for 7 days.](docs/images/approve.png)
 
-The buyer page on BSC testnet, with one of our test wallets. An agent has asked for a budget. The
-buyer checks that the agent shows the same code, sees that the provider's own site confirms the
-listing, and sets a limit. The amounts stay as dots until the buyer signs to read them.
+Approving an agent on BSC testnet, with one of our test wallets. The buyer checks that the agent shows the
+same code, sees that the provider's own site confirms the listing, and sets what it may spend. The limits are
+encrypted in the browser before they are sent.
+
+![The buyer's apps. The balance, and what each app has set aside, spent and left, are shown as dots.](docs/images/apps.png)
+
+From then on the amounts are dots, until the buyer signs to read them.
 
 ## Live
 
@@ -39,7 +43,7 @@ a wallet.
 The demo seller is a JSON-RPC endpoint for BSC testnet behind a gate, at 0.001 cUSDC a call. It is
 listing 1. The ones after it are our own test runs, registered at local addresses, so nobody else can call them.
 Its prices are at [/nf/info](https://nullfetch-seller.fly.dev/nf/info), free to read. To pay it, open Providers,
-press Approve an app, then paste the session string into the agent console, or use
+choose it and press Approve an app, then paste the session string into the agent console, or use
 [any of the other ways](#for-buyers-and-agents). It runs on one small machine
 and settles every ten minutes, so revenue shows up a little after the calls do.
 
@@ -184,7 +188,7 @@ npm test
 npm run test:contracts
 ```
 
-`npm test` prints one `Tests` line per workspace, which on this commit read 86, 403, 97, 25, 18, 58, 78 and 280, for 1,045 in all. `npm run test:contracts` ends with:
+`npm test` prints one `Tests` line per workspace, which on this commit read 92, 413, 97, 25, 19, 58, 80 and 294, for 1,078 in all. `npm run test:contracts` ends with:
 
 ```text
 Ran 17 test suites: 172 tests passed, 0 failed, 7 skipped (179 total tests)
@@ -194,7 +198,7 @@ The seven that skip are the fork tests. They print the reason and run only when
 `BNB_SMART_CHAIN_TESTNET_RPC_URL` is set; with it set the line reads 179 passed and 0 skipped, but
 that run reaches chain 97 and is no longer the no-network path. Elapsed times will not match.
 
-1,045 TypeScript tests and 179 contract tests. What they do not cover: on the path above, nothing
+1,078 TypeScript tests and 179 contract tests. What they do not cover: on the path above, nothing
 touches a live network, a wallet, or the Zama relayer. The chain side is covered by the
 [receipts above](#one-session-start-to-finish) and the attacks below.
 
@@ -307,11 +311,13 @@ The app catches this by asking the address. Every gate says at `/nf/info` which 
 only whoever runs that address can change the answer. When the listing names the address and the address
 names the listing, the listing is confirmed. A copy fails, because the real address names the real one.
 
-- **Providers** shows confirmed listings by web address, with what each sells and for how much. The rest
-  are behind a button.
+- **Providers** shows confirmed listings by web address, with what each does and costs. Each has a page of its
+  own with its routes, limits and example calls. The rest are behind a button.
 - **Approving** a copy is refused. A listing that is only unconfirmed needs a tick to say you know whose
   it is.
 - **The agent tools and the helper** make the same check.
+
+![A provider's page: its address, marked as confirmed by the site itself, then the price of a call, how fast its gate answered, the routes, the limits, the terms, and an example request with its answer.](docs/images/provider.png)
 
 We tried it on the vault before this one: [listing 11](https://testnet.bscscan.com/tx/0xf38cb68395a04faa387733a9bc5ccf9c9ba1612dda9e88b8e3c0a42d36713f1f)
 is a copy of the demo seller, registered from another wallet and since paused. The app refused to approve
@@ -339,7 +345,7 @@ and it says no.
 The running total is there to show a wrong count. The vault should never take more than the total on the last receipt
 and the calls after it. If it does, the buyer has the seller's own signature against it.
 
-**A refund.** The seller page has a place to paste a receipt. It checks it, and fills in the session and the cost. The
+**A refund.** The seller pastes the receipt into the web app. It checks it, and fills in the session and the cost. The
 seller sends the money back from their revenue, encrypted, straight to the buyer's balance.
 
 A receipt proves what this seller answered and charged. It does not prove that the answer is right. There is no judge
@@ -419,6 +425,10 @@ Once it answers at that address, the listing appears on the Providers page by it
 it. The seller screen then gives you a link to put on your own site, so that buyers start from the right
 listing.
 
+Tell buyers what your API does with a small file that says so and shows [example calls](docs/deploying.md#say-what-your-api-does).
+It fills your page under Providers, and an agent can send an example as it is. Buyers also see whether your gate
+was answering in the last few minutes, and how fast.
+
 What it does with a request it has verified:
 
 - **Forwards it** to the same path and query on `NF_UPSTREAM_URL`, with the same method and body. The
@@ -489,7 +499,8 @@ into it and give it no wallet:
    and approve with your wallet.
 3. Tell the agent it is done. It finds the session on chain by itself.
 
-It has four tools: `list_apis`, `connect`, `status` and `call`. `status` keeps a running total of what the
+It has four tools: `list_apis`, `connect`, `status` and `call`. `list_apis` says what each API does and gives the
+seller's example calls. `status` keeps a running total of what the
 calls cost, which you can compare with what the web app says was taken. `call` can keep a
 [receipt](#receipts-and-refunds) beside the answer, and says so if the seller has signed for more than was
 counted on your machine. You can also set the most one call
@@ -704,7 +715,7 @@ npm run test:contracts
 npm run dev:web
 ```
 
-1,045 TypeScript tests and 179 contract tests. Both run with no network: the seven fork tests that want
+1,078 TypeScript tests and 179 contract tests. Both run with no network: the seven fork tests that want
 a testnet RPC skip themselves unless `BNB_SMART_CHAIN_TESTNET_RPC_URL` is set. Two scanners run in CI
 alongside them, one failing the build on any plaintext amount in a public parameter, return value,
 event field or struct member except the price, and one walking the Solidity syntax tree for

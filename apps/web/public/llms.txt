@@ -5,7 +5,7 @@
 An agent cannot approve itself. A person has to open the web app and approve it with a wallet.
 
 - Balances, limits, spending and sellers' revenue are encrypted on chain. The price per call is public, and so is which address approved which API and when.
-- Every seller answers `GET /nf/info` for free, with its routes, its prices and the listing it serves.
+- Every seller answers `GET /nf/info` for free, with its routes, its prices and the listing it serves. It can also say what the API does and what its limits are, and give example calls: send the `method`, `path`, `headers` and `body` of one as they are.
 - Anyone can register a listing under any name and address. A listing is the seller's own only if `/nf/info` at its address names that same listing number. Otherwise it may be a copy.
 - An answer to a paid call says what it cost in the `x-nf-charged` header, as a multiple of the price per call. `0` is free.
 - The person can also limit what may be spent in one day. It fills up again at 00:00 UTC.
@@ -27,5 +27,5 @@ An agent cannot approve itself. A person has to open the web app and approve it 
 
 ## Optional
 
-- [Providers](https://nullfetch-demo.vercel.app/#/providers): who is selling, by web address, with prices. No wallet needed
-- [Approve an agent or an app](https://nullfetch-demo.vercel.app/#/buyer): the page a person opens, with a wallet
+- [Providers](https://nullfetch-demo.vercel.app/#/providers): who is selling, by web address, with what each does and costs. No wallet needed
+- [Approve an agent or an app](https://nullfetch-demo.vercel.app/#/buyer/approve): the page a person opens, with a wallet
