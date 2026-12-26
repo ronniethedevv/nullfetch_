@@ -57,9 +57,10 @@ exact. A call with no clear answer may or may not have been charged, calls signe
 key are not in it, and what was taken is a few minutes behind, because sellers settle every so often.
 
 You can prove an answer to someone else. For ten minutes after one, the app that asked for it can fetch a receipt,
-which the seller signs with the key it settles with. It names the request, the status, the cost and a hash of the
-body, so a seller cannot deny it later. What it does not do is below, under
-[the gaps](#known-gaps-not-closed).
+which the seller signs with the key it settles with. It names the request, the status, the cost, a hash of the body
+and what the session has cost so far, so a seller cannot deny any of it later. If the vault takes more than the total
+on your last receipt and the calls after it, the seller has signed for less than it took. What a receipt does not do is
+below, under [the gaps](#known-gaps-not-closed).
 
 **The seller's custody of the settler key.** That key can settle usage for sessions on its own API,
 and it can read the set-aside and spending of those sessions. Whoever holds it can do both. It
@@ -328,8 +329,8 @@ evidence, for the seller or for whoever else you show it to. Four things to know
 
 - A seller can refuse to give one, or run a gate that has none. `/nf/info` says whether it does, so ask for one
   early if you will need them. The gate keeps what it needs for ten minutes, in memory, so a restart loses it.
-- Showing someone a receipt shows them what you asked, when, and which session you used. The session leads to your
-  wallet's address on chain.
+- Showing someone a receipt shows them what you asked, when, which session you used and what it had cost by then. The
+  session leads to your wallet's address on chain.
 - It is checked against the key the listing settles with now. An owner can change that key, and an old receipt then
   no longer matches it.
 - The same receipt can be sent twice. The chain shows that a session was refunded and not what for, so the seller

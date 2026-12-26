@@ -58,6 +58,7 @@ async function main(): Promise<boolean> {
       ? "It was not charged."
       : `It was charged as ${answer.units} at ${session.pricePerCall} base units of cUSDC each.`,
   );
+  say(`By the seller's count, the session had cost ${answer.sessionTotal} base units of cUSDC by then.`);
   say("");
   for (const [claim, holds] of checks) say(`${holds ? "yes" : "NO "}  ${claim}`);
   if (signers.seller !== api.settler) say("     A seller can change that key. If they have, this cannot tell.");

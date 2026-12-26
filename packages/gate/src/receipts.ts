@@ -23,6 +23,8 @@ export interface ServedAnswer {
   status: number;
   bodySha256: Hex;
   units: bigint;
+  /** What the session has cost in all, this call included, in the token's smallest unit. */
+  sessionTotal: bigint;
 }
 
 /** What is sent to an app that asks. The app has the request itself. */
@@ -30,6 +32,7 @@ export interface SignedAnswer {
   status: number;
   bodySha256: Hex;
   units: number;
+  sessionTotal: string;
   servedAt: number;
   signature: Hex;
 }
@@ -56,7 +59,7 @@ export function createReceiptBook(options: ReceiptBookOptions): ReceiptBook {
   const served = new Map<string, { message: ReceiptMessage; signature?: Promise<Hex> }>();
 
   return {
-    note(message, { status, bodySha256, units }) {
+    note(message, { status, bodySha256, units, sessionTotal }) {
       // In the order they were served, which is the order a Map keeps.
       for (const [key, entry] of served) {
         if (served.size < most && Number(entry.message.servedAt) + RECEIPT_SECONDS > now()) break;
@@ -68,6 +71,7 @@ export function createReceiptBook(options: ReceiptBookOptions): ReceiptBook {
           status,
           bodySha256,
           units,
+          sessionTotal,
           servedAt: BigInt(now()),
         },
       });
@@ -75,7 +79,7 @@ export function createReceiptBook(options: ReceiptBookOptions): ReceiptBook {
     async find(sessionId, nonce) {
       const entry = served.get(keyOf(sessionId, nonceToBytes32(nonce)));
       if (entry === undefined) return undefined;
-      const { status, bodySha256, units, servedAt } = entry.message;
+      const { status, bodySha256, units, sessionTotal, servedAt } = entry.message;
       if (Number(servedAt) + RECEIPT_SECONDS <= now()) return undefined;
       entry.signature ??= account.signTypedData({
         domain: buildDomain(chainId, vault),
@@ -83,7 +87,14 @@ export function createReceiptBook(options: ReceiptBookOptions): ReceiptBook {
         primaryType: "Receipt",
         message: entry.message,
       });
-      return { status, bodySha256, units: Number(units), servedAt: Number(servedAt), signature: await entry.signature };
+      return {
+        status,
+        bodySha256,
+        units: Number(units),
+        sessionTotal: sessionTotal.toString(10),
+        servedAt: Number(servedAt),
+        signature: await entry.signature,
+      };
     },
   };
 }

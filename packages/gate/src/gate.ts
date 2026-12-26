@@ -321,6 +321,8 @@ export async function createGate(options: GateOptions): Promise<Gate> {
     if (charged) ledger.owe(reservation);
     else ledger.release(reservation);
     const { sessionId } = session;
+    // Taken now. By the time the answer has been passed on, other calls may have been charged.
+    const sessionTotal = ledger.cumulative(sessionId);
     const writeDown = () => file.charged(sessionId, ledger.cumulative(sessionId));
     // Before the answer goes out, so that a gate that is killed has lost no call it was to be paid for. But not for
     // long: a disk that is full or stuck is the seller's trouble, and saving the whole state will fail and say so.
@@ -332,8 +334,12 @@ export async function createGate(options: GateOptions): Promise<Gate> {
       onPart: (part) => void hash?.update(part),
       onEnd() {
         if (hash === undefined) return;
-        const units = charged ? call.units : 0n;
-        receipts?.note(message, { status: answer.status, bodySha256: `0x${hash.digest("hex")}`, units });
+        receipts?.note(message, {
+          status: answer.status,
+          bodySha256: `0x${hash.digest("hex")}`,
+          units: charged ? call.units : 0n,
+          sessionTotal,
+        });
       },
       onBroken() {
         ledger.release(reservation);

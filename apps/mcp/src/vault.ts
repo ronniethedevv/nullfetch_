@@ -22,6 +22,8 @@ export interface Listing {
   endpoint: string;
   pricePerCall: bigint;
   active: boolean;
+  /** The key that settles its sessions, and that its receipts have to be signed with. */
+  settler: Address;
 }
 
 export interface VaultReader {

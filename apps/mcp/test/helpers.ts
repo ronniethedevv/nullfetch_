@@ -68,7 +68,15 @@ export function fakeVault(): VaultReader & { opened: Session[]; listed: Listing[
 }
 
 export function listing(apiId: bigint, endpoint: string, more: Partial<Listing> = {}): Listing {
-  return { apiId, endpoint, name: `API ${apiId}`, pricePerCall: 1_000n, active: true, ...more };
+  return {
+    apiId,
+    endpoint,
+    name: `API ${apiId}`,
+    pricePerCall: 1_000n,
+    active: true,
+    settler: SETTLER.address,
+    ...more,
+  };
 }
 
 /** An agent with an empty key folder, and a way to approve what it asks for as its owner would. */

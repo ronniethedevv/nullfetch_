@@ -323,8 +323,8 @@ Confirmed says who runs it, and nothing about whether they are honest.
 An answer from an API can be wrong, and a seller can count wrong. Two things help.
 
 **A receipt.** For ten minutes after an answer, the app that asked can fetch a receipt for it, free. It says which
-request it was, what the status and the cost were, and what the answer's SHA-256 is, and the seller signs it with the
-key it settles with. The app can show it to anyone:
+request it was, what the status and the cost were, what the answer's SHA-256 is and what the session has cost so far,
+and the seller signs it with the key it settles with. The app can show it to anyone:
 
 ```bash
 npm run receipt -- receipt.json answer.json
@@ -332,6 +332,9 @@ npm run receipt -- receipt.json answer.json
 
 checks the signature against the listing on chain, and the answer against the hash. Change one character of either
 and it says no.
+
+The running total is there to show a wrong count. The vault should never take more than the total on the last receipt
+and the calls after it. If it does, the buyer has the seller's own signature against it.
 
 **A refund.** The seller page has a place to paste a receipt. It checks it, and fills in the session and the cost. The
 seller sends the money back from their revenue, encrypted, straight to the buyer's balance.
@@ -484,7 +487,8 @@ into it and give it no wallet:
 
 It has four tools: `list_apis`, `connect`, `status` and `call`. `status` keeps a running total of what the
 calls cost, which you can compare with what the web app says was taken. `call` can keep a
-[receipt](#receipts-and-refunds) beside the answer. You can also set the most one call
+[receipt](#receipts-and-refunds) beside the answer, and says so if the seller has signed for more than was
+counted on your machine. You can also set the most one call
 and one day may cost, so an agent stuck in a loop stops long before the budget does.
 [apps/mcp/README.md](apps/mcp/README.md) has the setup, which is one entry in the agent's list of MCP servers,
 and what to know before you approve anything. If your agent controls your browser, keep your wallet on a device

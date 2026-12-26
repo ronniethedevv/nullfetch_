@@ -263,12 +263,13 @@ number: from then on the old listing counts as out of date.
 ### Receipts and refunds
 
 For ten minutes after an answer, the app that asked can fetch a receipt for it: which request it was, the status, the
-cost and the SHA-256 of the body, signed with the settler's key. There is nothing to turn on. The gate remembers up
-to 10,000 answers, in memory, and signs only when someone asks. A restart forgets them. A refusal by the gate has no
-receipt, and nor does an answer that broke off.
+cost, the SHA-256 of the body and what the session has cost so far, signed with the settler's key. There is nothing to
+turn on. The gate remembers up to 10,000 answers, in memory, and signs only when someone asks. A restart forgets them.
+A refusal by the gate has no receipt, and nor does an answer that broke off.
 
 **You cannot deny a receipt later**, so treat the settler's key as your signature. Whoever has it can sign receipts in
-your name. If you point the listing at a new settler, older receipts no longer check out against it.
+your name. If you point the listing at a new settler, older receipts no longer check out against it. The total is what
+your own gate has counted, and it settles by the same count, so the two agree by themselves.
 
 If a buyer sends you one, paste it into the refund part of the seller page. It checks the signature and fills in the
 session and the cost, and the money goes from your revenue to the buyer's balance, encrypted. Nothing makes you refund.

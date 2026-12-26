@@ -111,7 +111,7 @@ describe("a receipt", () => {
       chainId: CHAIN_ID,
       vault: VAULT,
       request: { origin, sessionId: "7", method: "POST", path: "/v1/quote" },
-      answer: { status: 200, units: 3 },
+      answer: { status: 200, units: 3, sessionTotal: "3000" },
     });
     expect(await receiptSigners(receipt!)).toEqual({ app: SESSION_ACCOUNT.address, seller: SETTLER.address });
     const request = new TextEncoder().encode('{"pair":"BTC"}');
@@ -135,6 +135,7 @@ describe("a receipt", () => {
       (changed) => (changed.request.ts = "1"),
       (changed) => (changed.answer.status = 500),
       (changed) => (changed.answer.units = 0),
+      (changed) => (changed.answer.sessionTotal = "0"),
       (changed) => (changed.answer.servedAt += 1),
       (changed) => (changed.answer.bodySha256 = `0x${"00".repeat(32)}`),
       (changed) => (changed.vault = "0x2222222222222222222222222222222222222222"),
@@ -165,6 +166,47 @@ describe("a receipt", () => {
     const missing = await call("/v1/missing");
     expect(missing.response.headers.get(CHARGED_HEADER)).toBe("0");
     expect(missing.receipt?.answer).toMatchObject({ status: 404, units: 0 });
+  });
+
+  it("has the seller's total for the session, up to that call and with it", async () => {
+    const { call, gate } = await seller(
+      (request, response) => {
+        if (request.url === "/v1/missing") return void response.writeHead(404).end();
+        if (request.url !== "/v1/broken") return sayJson(request, response);
+        response.write("the first half");
+        setTimeout(() => response.destroy(), 20);
+      },
+      { routes: ["* /*", "GET /v1/dear x4"] },
+    );
+    const total = async (path: string) => (await call(path)).receipt?.answer.sessionTotal;
+
+    expect(await total("/v1/quote")).toBe("1000");
+    expect(await total("/v1/dear")).toBe("5000");
+    // Free, so the total stays where it was. And what was given back is in none that come after it.
+    expect(await total("/v1/missing")).toBe("5000");
+    await expect(call("/v1/broken")).rejects.toThrow();
+    expect(await total("/v1/quote")).toBe("6000");
+
+    // What has been settled is still in it: it is what the session has cost, not what is owed.
+    gate.ledger.markSettled(7n, 6_000n);
+    expect(await total("/v1/quote")).toBe("7000");
+  });
+
+  it("leaves out of the total what was charged while the answer was on its way", async () => {
+    const waiting: ServerResponse[] = [];
+    const { client } = await seller((request, response) => {
+      if (request.url !== "/v1/slow") return void response.end("quick");
+      response.write("one ");
+      waiting.push(response);
+    });
+    const slow = await client.fetch("/v1/slow");
+    const quick = await client.fetch("/v1/quick");
+    waiting[0]?.end("two");
+
+    const read = async (response: Response) =>
+      (await client.receipt(response, new Uint8Array(await response.arrayBuffer())))?.answer.sessionTotal;
+    expect(await read(quick)).toBe("2000");
+    expect(await read(slow)).toBe("1000");
   });
 
   it("is for what the app was sent, not for what the API said", async () => {
@@ -232,6 +274,10 @@ describe("a receipt that is not for the answer it came with", () => {
     ["another cost", { units: 9 }],
     ["no signature", { signature: "0x" }],
     ["a cost that is no number", { units: "1" }],
+    ["no total", { sessionTotal: undefined }],
+    // The same number, and the seller's signature is good for it. Whoever reads the file has to see it as it is.
+    ["a total that is not in plain digits", { sessionTotal: "0x3e8" }],
+    ["a total that no vault could hold", { sessionTotal: "9".repeat(30) }],
   ])("is left out when it names %s", async (_, change) => {
     const { call } = await seller(sayJson, {}, (receipt) => ({ ...receipt, ...change }));
     const { response, receipt } = await call("/v1/quote");
@@ -258,7 +304,7 @@ describe("the receipts a gate remembers", () => {
     ts: 1n,
     nonce: `0x${nonce.toString(16).padStart(64, "0")}` as const,
   });
-  const served = { status: 200, bodySha256: `0x${"22".repeat(32)}` as const, units: 1n };
+  const served = { status: 200, bodySha256: `0x${"22".repeat(32)}` as const, units: 1n, sessionTotal: 1_000n };
   const nonceOf = (nonce: number) => `0x${nonce.toString(16).padStart(32, "0")}` as const;
 
   it("are no more than so many, and the oldest go first", async () => {

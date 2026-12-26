@@ -80,8 +80,9 @@ Ask the agent what it can buy on NullFetch, or tell it to connect.
   your machine can go round it. It starts again at 00:00 UTC.
 - **It can keep receipts.** With `receipt` set, `call` asks the seller to sign what it answered and charged, and keeps
   that and the answer in the `receipts` folder of its home. `npm run receipt -- <receipt> <answer>` checks one. It shows
-  what you asked, so send it only to someone you want to see that. A seller can refund you from it, and does not
-  have to.
+  what you asked and what the approval had cost by then, so send it only to someone you want to see that. A seller can
+  refund you from it, and does not have to.
+- **A receipt has the seller's own total in it.** If the seller signs for more than was counted here, the agent is told.
 - **It calls only APIs listed on NullFetch**, at a public https address, and never sends a header that looks
   like a key for something else.
 - **Check the web address, not the name.** Anyone can list an API under any name. `list_apis` and the page

@@ -168,7 +168,7 @@ export const LIMITATIONS: readonly Limitation[] = [
   {
     title: "A receipt shows what was answered, not that it was right",
     detail:
-      "For ten minutes after an answer, an app can fetch a receipt that the seller signed: the request, the status, the cost and a hash of the answer. A seller can pay you back from it. Whether they do is up to them. Nobody here decides who is right.",
+      "For ten minutes after an answer, an app can fetch a receipt that the seller signed: the request, the status, the cost, a hash of the answer and what the app has cost so far. A seller can pay you back from it. Whether they do is up to them. Nobody here decides who is right.",
   },
   {
     title: "A daily limit goes by when usage is settled",

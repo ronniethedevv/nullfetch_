@@ -36,7 +36,8 @@ their configuration.
   each day on chain. A call that would go over it is refused in the same way, and says so. It starts again at 00:00 UTC.
 - For an answer the user may want to dispute, set `receipt` in `call`. It keeps the seller's signed receipt and the
   answer on this machine, free. It has to be asked for with the call. It proves what the seller sent, not that it is
-  right.
+  right. It also has the seller's total for the approval. When that is more than was counted here, the answer says so,
+  and the user should hear it.
 - Anyone can list an API under any name. Do not ask for a budget for one that `list_apis` calls not confirmed
   or a copy, unless the user chose it.
 - Some sellers also take x402, one public payment for each call. If the user has a NullFetch budget there, use

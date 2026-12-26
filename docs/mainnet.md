@@ -159,7 +159,8 @@ filesystems are ephemeral by default. [docs/deploying.md](deploying.md) covers t
 
 A buyer who thinks an answer was wrong, or was charged for more than they used, has three things. Each answer says
 what its call cost. A [receipt](threat-model.md#known-gaps-not-closed) has the seller's signature on what was
-answered and charged. And a seller can pay a buyer back from their revenue, which is one press on the seller page.
+answered and charged, and on what the session had cost by then. And a seller can pay a buyer back from their revenue,
+which is one press on the seller page.
 
 What they do not have is a judge. The contract enforces that the seller's count never exceeds the set-aside or the
 daily limit, never arrives late and never goes backwards. Inside those it takes the seller's word, and a refund is the

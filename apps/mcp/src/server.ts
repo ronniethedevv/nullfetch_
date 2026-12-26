@@ -71,7 +71,7 @@ export function createServer(agent: Agent): McpServer {
           .boolean()
           .optional()
           .describe(
-            "Keep the seller's signed receipt and the answer on this machine, for when it may be disputed. Free",
+            "Keep the seller's signed receipt and the answer on this machine, for when it may be disputed. The receipt also has the seller's total for the approval so far. Free",
           ),
       }),
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },

@@ -19,6 +19,7 @@ export const NF_RECEIPT_TYPES = {
     { name: "status", type: "uint16" },
     { name: "bodySha256", type: "bytes32" },
     { name: "units", type: "uint256" },
+    { name: "sessionTotal", type: "uint64" },
     { name: "servedAt", type: "uint64" },
   ],
 } as const;
@@ -30,6 +31,13 @@ export interface ReceiptMessage {
   bodySha256: Hex;
   /** What the call cost, as a multiple of the session's price. 0 when it was not charged. */
   units: bigint;
+  /**
+   * What the session has cost so far, this call included, by the seller's count and in the token's smallest unit.
+   *
+   * It is what makes a wrong count show. The app can hold it against its own, and the buyer against what the vault
+   * says was taken, and the seller's signature is under it.
+   */
+  sessionTotal: bigint;
   /** Unix seconds, by the seller's clock, when the answer ended. */
   servedAt: bigint;
 }
@@ -44,7 +52,14 @@ export interface Receipt {
     /** The app's own signature, from the key the buyer approved. */
     signature: Hex;
   };
-  answer: { status: number; bodySha256: Hex; units: number; servedAt: number; signature: Hex };
+  answer: {
+    status: number;
+    bodySha256: Hex;
+    units: number;
+    sessionTotal: string;
+    servedAt: number;
+    signature: Hex;
+  };
 }
 
 /** Who stands behind a receipt. Whether they are who they should be is on chain, and for the caller to compare. */
@@ -92,17 +107,18 @@ export function readReceipt(value: unknown): Receipt | undefined {
   const answer = asRecord(parsed.answer);
   const { chainId, vault } = parsed;
   const { origin, sessionId, method, path, contentType, bodyHash, ts, nonce } = request;
-  const { status, bodySha256, units, servedAt } = answer;
+  const { status, bodySha256, units, sessionTotal, servedAt } = answer;
   if (!isCount(chainId) || !isHex(vault, 20)) return undefined;
   if (!isText(origin) || !isText(method) || !isText(path) || !isText(contentType)) return undefined;
   if (!isDigits(sessionId) || !isDigits(ts) || !isHex(bodyHash, 32) || !isHex(nonce, 32)) return undefined;
   if (!isCount(status) || !isCount(units) || !isCount(servedAt) || !isHex(bodySha256, 32)) return undefined;
+  if (!isDigits(sessionTotal)) return undefined;
   if (!isHex(request.signature, 65) || !isHex(answer.signature, 65)) return undefined;
   return {
     chainId,
     vault,
     request: { origin, sessionId, method, path, contentType, bodyHash, ts, nonce, signature: request.signature },
-    answer: { status, bodySha256, units, servedAt, signature: answer.signature },
+    answer: { status, bodySha256, units, sessionTotal, servedAt, signature: answer.signature },
   };
 }
 
@@ -128,6 +144,7 @@ export async function receiptSigners(receipt: Receipt): Promise<ReceiptSigners |
           status: answer.status,
           bodySha256: answer.bodySha256,
           units: BigInt(answer.units),
+          sessionTotal: BigInt(answer.sessionTotal),
           servedAt: BigInt(answer.servedAt),
         },
         signature: answer.signature,

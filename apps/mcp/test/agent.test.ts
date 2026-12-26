@@ -1,10 +1,12 @@
 import { readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { GATE_ERROR_CODES, pairingCode, readReceipt, receiptMatches, receiptSigners } from "@nullfetch/client";
+import type { Gate } from "@nullfetch/gate/src/gate.ts";
 import type { Address } from "viem";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Refusal, callableOrigin } from "../src/agent.ts";
 import type { CallRequest } from "../src/agent.ts";
+import type { Listing } from "../src/vault.ts";
 import { APP, NOW, OWNER, SETTLER, STRANGER, agentWith, listen, listing, sellerFor, stopServers } from "./helpers.ts";
 import type { Handler } from "./helpers.ts";
 
@@ -301,11 +303,17 @@ describe("a paid call", () => {
 });
 
 describe("a receipt", () => {
-  async function asked(api: Handler, request: Partial<CallRequest> = {}, options = {}) {
+  async function asked(
+    api: Handler,
+    request: Partial<CallRequest> = {},
+    options = {},
+    before: (setup: Awaited<ReturnType<typeof agentWith>>, gate: Gate) => unknown = () => undefined,
+  ) {
     const setup = await agentWith();
     const seller = await sellerFor(setup.vault, 1n, api, options);
     const session = await setup.approve(1n);
     await seller.gate.refresh();
+    await before(setup, seller.gate);
     const parts = await setup.agent.call({ api: 1n, path: "/v1/price", receipt: true, ...request });
     return { ...setup, session, said: parts.map((part) => ("text" in part ? part.text : part.mimeType)), seller };
   }
@@ -325,6 +333,48 @@ describe("a receipt", () => {
     expect(await receiptSigners(receipt!)).toEqual({ app: session.sessionKey, seller: SETTLER.address });
     expect(await receiptMatches(receipt!, { answer: await readFile(answer) })).toBe(true);
     expect(seller.owed(1n)).toBe(1_000n);
+  });
+
+  /** What the seller has counted before a call that costs 0.001. */
+  const alreadyCounted = (gate: Gate, unsettled: bigint) => gate.ledger.setUsage(1n, { reported: 0n, unsettled });
+
+  it("says what the seller signed as the cost so far, and no more when that is what was counted here", async () => {
+    const { said } = await asked(json({}));
+    expect(said[0]).toContain("The seller signed in it that this approval has cost 0.001 cUSDC so far. What follows");
+
+    // As after a seller has lost its count. It is to the buyer's good, and nothing to be told about.
+    const less = await asked(json({}), {}, {}, ({ totals }) => totals.cost(1n, 5n));
+    expect(less.said[0]).toContain("has cost 0.001 cUSDC so far. What follows");
+  });
+
+  // Whoever is asked for a receipt later can only hold it against the key on the listing.
+  it("is not kept when it is signed with another key than the seller settles with", async () => {
+    const { home, said } = await asked(json({ price: "1" }), {}, {}, ({ vault }) => {
+      (vault.listed[0] as Listing).settler = STRANGER;
+    });
+    expect(said[0]).toContain("not signed with the key it settles with. It proves nothing and was not kept.");
+    expect(said[0]).not.toContain("The seller signed in it");
+    expect(said[1]).toContain('"price"');
+    expect(await kept(home)).toEqual([]);
+  });
+
+  it("says so when the seller has signed for more than was counted here", async () => {
+    const { said } = await asked(json({}), {}, {}, (_, gate) => alreadyCounted(gate, 5_000n));
+    expect(said[0]).toContain("signed in it that this approval has cost 0.006 cUSDC so far.");
+    expect(said[0]).toContain("more than the 0.001 cUSDC counted here. Either the count here is missing some, or");
+    expect(said[0]).toContain("Tell the person you work for.");
+  });
+
+  // A call that is still under way looks the same as one that never got an answer, and either may be in the total.
+  it("accuses nobody while a call has no clear answer", async () => {
+    const { said } = await asked(json({}), {}, {}, async ({ totals }, gate) => {
+      await totals.sent(1n);
+      alreadyCounted(gate, 1_000n);
+    });
+    expect(said[0]).toContain(
+      "more than the 0.001 cUSDC counted here, which may be the calls that got no clear answer.",
+    );
+    expect(said[0]).not.toContain("Tell the person");
   });
 
   it("is not asked for or kept otherwise", async () => {

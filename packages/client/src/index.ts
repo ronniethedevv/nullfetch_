@@ -195,6 +195,9 @@ export interface NullFetchClient {
    * `undefined` when there is none, or when it is not for this request, this status, this cost and these bytes. It
    * proves what the seller answered and not that the answer is right. `receiptSigners` says whose key signed it.
    *
+   * It also has the seller's total for the session. That is not checked here, because this client does not know what
+   * the session was charged before it.
+   *
    * @param response  The object `fetch` returned, not a copy.
    * @param body  The whole of its body.
    */
