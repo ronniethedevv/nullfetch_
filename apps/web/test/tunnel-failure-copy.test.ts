@@ -41,7 +41,7 @@ describe("the seller field says which seller it can reach", () => {
   const source = readFileSync(new URL("../src/agent/Console.tsx", import.meta.url), "utf8");
 
   it("names the demo seller's listing only while the field holds that seller", () => {
-    expect(source).toMatch(/sellerOrigin === demoSeller\.origin && \(/);
+    expect(source).toMatch(/sellerOrigin === demoSeller\.origin \? \(\s*<p/);
     expect(source).toMatch(/This is the demo seller, listing #/);
   });
 
@@ -50,6 +50,6 @@ describe("the seller field says which seller it can reach", () => {
   });
 
   it("gives the reason rather than only the rule", () => {
-    expect(source).toMatch(/leaves the mixnet at a gateway elsewhere/);
+    expect(source).toMatch(/because the call leaves\s+the mixnet at a gateway elsewhere/);
   });
 });

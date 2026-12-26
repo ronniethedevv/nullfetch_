@@ -14,7 +14,7 @@ import type { Amount } from "../../lib/amounts.ts";
 import { approvalStore } from "../../lib/approval.ts";
 import { Refused, send } from "../../lib/send.ts";
 import type { SendStep } from "../../lib/send.ts";
-import { VAULT_ABI, expiryFromDays, isLinkableEndpoint } from "../../lib/vault.ts";
+import { VAULT_ABI, expiryFromDays } from "../../lib/vault.ts";
 import { canApprove, needsWord, optionLabel, splitByCheck } from "../../lib/providers.ts";
 import type { Provider } from "../../lib/providers.ts";
 import { HELPER_COMMANDS, clientSnippet, generateSessionKey, sessionString } from "../../lib/session-key.ts";
@@ -51,7 +51,7 @@ export function ApproveCard({
   providers,
   linked,
   agent,
-  onAnswered,
+  onDone,
   free,
   onOpened,
   readFailed,
@@ -63,8 +63,8 @@ export function ApproveCard({
   linked: bigint | undefined;
   /** From the link this page was opened with, if an agent sent one. */
   agent: Address | "damaged" | undefined;
-  /** The buyer approved that agent or turned it away. */
-  onAnswered: () => void;
+  /** The buyer is through with the form: an app is approved and its key put away, or an agent turned down. */
+  onDone: () => void;
   /** The balance that is not set aside for any app, once it can be read. */
   free: Amount;
   onOpened: () => void;
@@ -175,27 +175,23 @@ export function ApproveCard({
     });
   }
 
-  // Opened from a link, the card is what the buyer came for, and on a phone it is well down the page.
-  const card = useRef<HTMLElement>(null);
-  useEffect(() => {
-    if (agent !== undefined || linked !== undefined) card.current?.scrollIntoView({ block: "start" });
-  }, [agent, linked]);
   useEffect(() => {
     if (linked !== undefined) setApiId(linked.toString(10));
   }, [linked]);
   // The form gives way to something shorter, which leaves the page further down than the buyer was. What
   // is off the screen then is the key that is shown once.
+  const card = useRef<HTMLElement>(null);
   useEffect(() => {
     if (shown !== null) card.current?.scrollIntoView({ block: "nearest" });
   }, [shown]);
 
-  function startAgain(): void {
+  function finish(): void {
     approvalStore.clear(account);
     setLabel("");
     setCapTyped(undefined);
     setDailyInput("");
     setPastedAddress("");
-    if (shown?.toAgent === true) onAnswered();
+    onDone();
   }
 
   if (shown?.toAgent === true) {
@@ -203,7 +199,7 @@ export function ApproveCard({
       <section className="card" ref={card}>
         <h2>Your agent is approved</h2>
         <p>Go back to it and tell it so. It finds the session by itself, and there is nothing to copy.</p>
-        <button type="button" onClick={startAgain}>
+        <button type="button" onClick={finish}>
           Done
         </button>
       </section>
@@ -211,51 +207,57 @@ export function ApproveCard({
   }
 
   if (shown !== null) {
+    const holdsKey = shown.session.length > 0;
     return (
       <section className="card" ref={card}>
         <h2>Your app is approved</h2>
-        {shown.session.length > 0 ? (
+        {holdsKey ? (
           <>
             <p className="notice warn">
-              This key is shown once, so copy it before you close this. Anyone with it can spend up to this app&apos;s
-              limit until it expires or you revoke it.
+              This key is shown once, so copy it now. Anyone with it can spend up to this app&apos;s limit until it
+              expires or you revoke it.
             </p>
             <pre className="secret">{shown.session}</pre>
-            <CopyButton text={shown.session} label="Copy the session string" />
+            <div className="buttons">
+              <CopyButton text={shown.session} label="Copy the session string" />
+              <button type="button" onClick={finish}>
+                I have copied the key
+              </button>
+            </div>
           </>
         ) : (
-          <p>
-            The session is open for the address you gave. That app signs with the key it already holds, so there is
-            nothing here to copy.
-          </p>
-        )}
-        {shown.session.length > 0 && (
           <>
-            <h3>With a program you already have</h3>
-            <p>
-              The helper runs on your machine and signs what other programs send. Use its address,{" "}
-              <code>http://127.0.0.1:8402</code>, in place of the seller&apos;s. It works with curl, Python and most
-              SDKs.
-            </p>
-            <pre className="snippet">{HELPER_COMMANDS}</pre>
-            <CopyButton text={HELPER_COMMANDS} label="Copy the commands" />
+            <p>That app signs with the key it already holds, so there is nothing here to copy.</p>
+            <button type="button" onClick={finish}>
+              Done
+            </button>
           </>
         )}
-        <h3>From your own code</h3>
-        <pre className="snippet">
-          {clientSnippet({ endpoint: shown.endpoint, chainId: deployment.chainId, vault: deployment.vault })}
-        </pre>
-        <button type="button" onClick={startAgain}>
-          {shown.session.length > 0 ? "I have copied the key" : "Done"}
-        </button>
+        <div className="halves">
+          {holdsKey ? (
+            <div>
+              <h3>With a program you already have</h3>
+              <p className="small">
+                The helper runs on your machine and signs what other programs send. Use{" "}
+                <code>http://127.0.0.1:8402</code> in place of the seller&apos;s address.
+              </p>
+              <pre className="snippet">{HELPER_COMMANDS}</pre>
+              <CopyButton text={HELPER_COMMANDS} label="Copy the commands" />
+            </div>
+          ) : null}
+          <div>
+            <h3>From your own code</h3>
+            <pre className="snippet">
+              {clientSnippet({ endpoint: shown.endpoint, chainId: deployment.chainId, vault: deployment.vault })}
+            </pre>
+          </div>
+        </div>
       </section>
     );
   }
 
   return (
-    <section className="card follow" ref={card}>
-      <h2>Approve an app</h2>
-
+    <section className="card" ref={card}>
       {agent === "damaged" && (
         <p className="notice err">
           The address in that link is not complete. Ask your agent for the link again, and copy all of it.
@@ -266,7 +268,7 @@ export function ApproveCard({
           agent={asking}
           matches={checked === asking}
           onMatches={(matches) => setChecked(matches ? asking : undefined)}
-          onDismiss={onAnswered}
+          onDismiss={onDone}
         />
       )}
       {nothingToSpend && (
@@ -274,165 +276,165 @@ export function ApproveCard({
           {balance === 0n
             ? "Your balance is empty, so an app approved now could spend nothing."
             : `Your balance is ${formatAmount(balance ?? 0n, TOKEN_DECIMALS)} cUSDC, which does not pay for one call.`}{" "}
-          Deposit some cUSDC first, under Top up.
+          <a href="#/buyer/money">Add money first</a>
         </p>
       )}
 
-      <label>
-        API
-        <select value={apiId} onChange={(event) => setApiId(event.target.value)}>
-          <option value="">Choose one</option>
-          {[...confirmed, ...offered].map((api) => (
-            <option key={api.apiId.toString(10)} value={api.apiId.toString(10)}>
-              {api.check === "confirmed" ? "" : "Not confirmed: "}
-              {optionLabel(api)}
-              {api.active ? "" : " (paused)"}
-            </option>
-          ))}
-        </select>
-      </label>
-      {rest.length > 0 && !providers.some(({ check }) => check === "checking") ? (
-        <label className="check">
-          <input type="checkbox" checked={showRest} onChange={(event) => setShowRest(event.target.checked)} />
-          Also list the {rest.length} that no site has confirmed
-        </label>
-      ) : null}
-      {asking === undefined ? (
-        <p className="small">
-          <a href="#/providers">Compare the providers</a>
-        </p>
-      ) : null}
-
-      {providers.length === 0 ? (
-        <p className="dim small">
-          {readFailed
-            ? "The list of APIs could not be read just now, so the picker is empty for want of an answer rather than for want of listings."
-            : "No APIs are registered on this deployment yet."}
-        </p>
-      ) : null}
-
-      {chosen !== undefined && (
-        <div className="api-detail">
-          <ProviderIdentity provider={chosen} explorer={deployment.explorer} />
-          {needsWord(chosen.check) && (
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={known === chosen.apiId}
-                onChange={(event) => setKnown(event.target.checked ? chosen.apiId : undefined)}
-              />
-              I know who runs this listing, and that nothing has confirmed it
-            </label>
-          )}
-          {chosen.names !== undefined && providers.some((api) => api.apiId === chosen.names) && (
-            <button type="button" className="ghost" onClick={() => setApiId(String(chosen.names))}>
-              Choose #{chosen.names.toString(10)} instead
-            </button>
-          )}
-          <p className="dim small">
-            {formatAmount(chosen.pricePerCall, TOKEN_DECIMALS)} cUSDC a call. The seller can charge a multiple of that
-            for some routes. Those are listed at{" "}
-            {isLinkableEndpoint(chosen.endpoint) ? (
-              <a href={new URL("/nf/info", chosen.endpoint).href} target="_blank" rel="noreferrer noopener">
-                {chosen.site}/nf/info
-              </a>
-            ) : (
-              <code>/nf/info</code>
-            )}
-            , and the seller can change them after you approve. Whatever they charge, this app can never cost more than
-            your cap.
-          </p>
-          {chosen.active ? null : (
-            <p className="notice err small">
-              This listing is paused by its owner. The vault refuses a new app on it, so there is nothing to approve.
-              Sessions that are already open keep working.
+      <div className="form-halves">
+        <div>
+          <h2>Who it pays</h2>
+          <label>
+            API
+            <select value={apiId} onChange={(event) => setApiId(event.target.value)}>
+              <option value="">Choose one</option>
+              {[...confirmed, ...offered].map((api) => (
+                <option key={api.apiId.toString(10)} value={api.apiId.toString(10)}>
+                  {api.check === "confirmed" ? "" : "Not confirmed: "}
+                  {optionLabel(api)}
+                  {api.active ? "" : " (paused)"}
+                </option>
+              ))}
+            </select>
+          </label>
+          {providers.length === 0 ? (
+            <p className="dim small">
+              {readFailed
+                ? "The list of APIs could not be read just now, so the picker is empty for want of an answer rather than for want of listings."
+                : "No APIs are registered on this deployment yet."}
             </p>
+          ) : null}
+
+          {chosen !== undefined && (
+            <div className="api-detail inset">
+              <ProviderIdentity provider={chosen} explorer={deployment.explorer} />
+              {needsWord(chosen.check) && (
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={known === chosen.apiId}
+                    onChange={(event) => setKnown(event.target.checked ? chosen.apiId : undefined)}
+                  />
+                  I know who runs this listing, and that nothing has confirmed it
+                </label>
+              )}
+              {chosen.names !== undefined && providers.some((api) => api.apiId === chosen.names) && (
+                <button type="button" className="ghost" onClick={() => setApiId(String(chosen.names))}>
+                  Choose #{chosen.names.toString(10)} instead
+                </button>
+              )}
+              <p className="small">
+                {formatAmount(chosen.pricePerCall, TOKEN_DECIMALS)} cUSDC a call, or a multiple of it for some routes.
+                The seller can change the routes, but this app can never cost more than your cap.
+              </p>
+              {chosen.active ? null : (
+                <p className="notice err small">
+                  This listing is paused by its owner. The vault refuses a new app on it. Sessions that are already open
+                  keep working.
+                </p>
+              )}
+            </div>
           )}
+
+          {asking === undefined ? (
+            <p className="small">
+              <a href={chosen === undefined ? "#/providers" : `#/providers?api=${chosen.apiId}`}>
+                {chosen === undefined ? "Compare the providers" : "See what it sells"}
+              </a>
+            </p>
+          ) : null}
+          {rest.length > 0 && !providers.some(({ check }) => check === "checking") ? (
+            <label className="check">
+              <input type="checkbox" checked={showRest} onChange={(event) => setShowRest(event.target.checked)} />
+              Also list the {rest.length} that no site has confirmed
+            </label>
+          ) : null}
         </div>
-      )}
 
-      <label>
-        Label, for you only
-        <input value={label} onChange={(event) => setLabel(event.target.value)} placeholder="research agent" />
-      </label>
+        <div>
+          <h2>What it may spend</h2>
+          <AmountField label="Cap in cUSDC" value={capInput} onChange={setCapTyped} problem={capProblem} />
+          {balance !== undefined && !nothingToSpend && cap !== undefined && cap > balance ? (
+            <p className="notice warn small">
+              Your balance is {formatAmount(balance, TOKEN_DECIMALS)} cUSDC, so that is all this app would get.
+              Depositing more later does not add to it.
+            </p>
+          ) : null}
 
-      <AmountField label="Cap in cUSDC" value={capInput} onChange={setCapTyped} problem={capProblem} />
-      {balance !== undefined && !nothingToSpend && cap !== undefined && cap > balance ? (
-        <p className="notice warn small">
-          Your balance is {formatAmount(balance, TOKEN_DECIMALS)} cUSDC, so that is all this app would get. Depositing
-          more later does not add to it.
-        </p>
-      ) : null}
+          <AmountField
+            label="Most in one day, if you want a limit"
+            value={dailyInput}
+            onChange={setDailyInput}
+            placeholder="No daily limit"
+            problem={dailyProblem}
+          />
+          {limited && cap !== undefined && daily !== undefined && daily >= cap ? (
+            <p className="dim small">That is not less than the cap, so it limits nothing.</p>
+          ) : null}
 
-      <AmountField
-        label="Most in one day, if you want a limit"
-        value={dailyInput}
-        onChange={setDailyInput}
-        placeholder="No daily limit"
-        problem={dailyProblem}
-      />
-      {limited && cap !== undefined && daily !== undefined && daily >= cap ? (
-        <p className="dim small">That is not less than the cap, so it limits nothing.</p>
-      ) : null}
+          <fieldset>
+            <legend>Expires in</legend>
+            <div className="seg">
+              {EXPIRY_CHOICES.map((choice) => (
+                <label key={choice}>
+                  <input type="radio" name="expiry" checked={days === choice} onChange={() => setDays(choice)} />
+                  {choice} {choice === 1 ? "day" : "days"}
+                </label>
+              ))}
+            </div>
+          </fieldset>
 
-      <fieldset>
-        <legend>Expires in</legend>
-        <div className="seg">
-          {EXPIRY_CHOICES.map((choice) => (
-            <label key={choice}>
-              <input type="radio" name="expiry" checked={days === choice} onChange={() => setDays(choice)} />
-              {choice} {choice === 1 ? "day" : "days"}
-            </label>
-          ))}
-        </div>
-      </fieldset>
+          {asking === undefined && (
+            <fieldset>
+              <legend>Key</legend>
+              <div className="seg">
+                <label>
+                  <input type="radio" name="key" checked={mode === "generate"} onChange={() => setMode("generate")} />
+                  Make one for this app
+                </label>
+                <label>
+                  <input type="radio" name="key" checked={mode === "address"} onChange={() => setMode("address")} />
+                  Use my app&apos;s address
+                </label>
+              </div>
+              {mode === "address" && (
+                <input
+                  aria-label="Your app's address"
+                  value={pastedAddress}
+                  onChange={(event) => setPastedAddress(event.target.value.trim())}
+                  placeholder="0x…"
+                  aria-invalid={pastedAddress.length > 0 && pasted === undefined}
+                />
+              )}
+              {mode === "address" && pastedAddress.length > 0 && pasted === undefined ? (
+                <p className="notice err small">No app holds an address like that. Copy it again, all 42 characters.</p>
+              ) : null}
+            </fieldset>
+          )}
 
-      {asking === undefined && (
-        <fieldset>
-          <legend>Key</legend>
-          <div className="seg">
-            <label>
-              <input type="radio" name="key" checked={mode === "generate"} onChange={() => setMode("generate")} />
-              Generate a key for this app
-            </label>
-            <label>
-              <input type="radio" name="key" checked={mode === "address"} onChange={() => setMode("address")} />
-              Use my app&apos;s address
-            </label>
-          </div>
-          {mode === "address" && (
-            <input
-              aria-label="Your app's address"
-              value={pastedAddress}
-              onChange={(event) => setPastedAddress(event.target.value.trim())}
-              placeholder="0x…"
-              aria-invalid={pastedAddress.length > 0 && pasted === undefined}
+          <label>
+            Label, for you only
+            <input value={label} onChange={(event) => setLabel(event.target.value)} placeholder="research agent" />
+          </label>
+
+          <button type="button" className="primary wide" disabled={!ready} onClick={approve}>
+            {underWay ? STEP_LABEL[approval.step] : "Approve"}
+          </button>
+          <p className="dim small">
+            The app gets the cap or your whole balance, whichever is smaller. A day ends at midnight UTC. Encrypting the
+            amounts can take half a minute.
+          </p>
+
+          {approval === undefined || approval.step === "open" ? null : (
+            <TxState
+              explorer={deployment.explorer}
+              pending={underWay}
+              hash={approval.hash}
+              error={approval.step === "failed" ? approval.error : undefined}
+              waiting={WAITING}
             />
           )}
-          {mode === "address" && pastedAddress.length > 0 && pasted === undefined ? (
-            <p className="notice err small">No app holds an address like that. Copy it again, all 42 characters.</p>
-          ) : null}
-        </fieldset>
-      )}
-
-      <button type="button" className="primary wide" disabled={!ready} onClick={approve}>
-        {underWay ? STEP_LABEL[approval.step] : "Approve"}
-      </button>
-
-      <p className="dim small">
-        Both amounts are encrypted before they are sent, which can take half a minute. The set-aside is the smaller of
-        the cap and your balance. A daily limit starts again at midnight UTC, and binds the app and the seller alike.
-      </p>
-
-      {approval === undefined || approval.step === "open" ? null : (
-        <TxState
-          explorer={deployment.explorer}
-          pending={underWay}
-          hash={approval.hash}
-          error={approval.step === "failed" ? approval.error : undefined}
-          waiting={WAITING}
-        />
-      )}
+        </div>
+      </div>
     </section>
   );
 }

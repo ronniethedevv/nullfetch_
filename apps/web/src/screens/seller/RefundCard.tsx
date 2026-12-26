@@ -68,14 +68,16 @@ export function RefundCard({
     setAmountInput(formatAmount(result.cost, TOKEN_DECIMALS));
   }
 
+  if (mine.length === 0) {
+    return (
+      <section className="card">
+        <p>You have no API yet, so there is nobody to pay back.</p>
+      </section>
+    );
+  }
+
   return (
     <section className="card">
-      <h2>Give money back</h2>
-      <p>
-        Pays a buyer from your revenue, into their NullFetch balance. The chain shows that you did, and only the two of
-        you can read how much.
-      </p>
-
       <div className="form-halves">
         <div>
           <label>

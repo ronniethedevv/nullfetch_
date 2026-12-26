@@ -12,14 +12,17 @@ import { useProviders } from "../hooks/useProviders.ts";
 import { useReveal } from "../hooks/useReveal.ts";
 import { useVaultRefresh } from "../hooks/useVaultRefresh.ts";
 import { ConnectCard } from "../components/ConnectCard.tsx";
+import { useDeployment } from "../components/Deployment.tsx";
+import { Page } from "../components/Page.tsx";
 import { ReadNotice } from "../components/ReadNotice.tsx";
 import { ApisCard } from "./seller/ApisCard.tsx";
+import { DescribeCard } from "./seller/DescribeCard.tsx";
 import { RevenueCard } from "./seller/RevenueCard.tsx";
 import { RefundCard } from "./seller/RefundCard.tsx";
 import { RegisterCard } from "./seller/RegisterCard.tsx";
 import { GateCard } from "./seller/GateCard.tsx";
-import { readDeployment } from "../lib/deployment.ts";
-import { CHAIN, RPC_URL } from "../config/wagmi.ts";
+import { RPC_URL } from "../config/wagmi.ts";
+import type { Route } from "../lib/route.ts";
 import type { Hex } from "viem";
 
 /**
@@ -29,15 +32,14 @@ import type { Hex } from "viem";
 const FALLBACK_MAX_TEXT_BYTES = 256;
 
 /**
- * The seller dashboard.
+ * The seller's pages.
  *
  * Revenue is the only encrypted number here, and it is under the same one-tap permit as the
  * buyer's figures: nothing asks the wallet for anything until the seller presses Show.
  */
-export function SellerScreen(): React.ReactElement {
+export function SellerScreen({ route }: { route: Route }): React.ReactElement {
   const { address, isConnected } = useAccount();
-  const state = readDeployment(CHAIN.id);
-  const deployment = state.status === "ready" ? state.deployment : undefined;
+  const deployment = useDeployment();
 
   const grace = useGrace(deployment?.vault);
   const maxTextBytes = useMaxTextBytes(deployment?.vault);
@@ -52,7 +54,7 @@ export function SellerScreen(): React.ReactElement {
   const reveal = useReveal(deployment?.vault, handles);
 
   // The red notice above already explains an undeployed chain.
-  if (state.status !== "ready" || deployment === undefined) return <></>;
+  if (deployment === undefined) return <></>;
 
   if (!isConnected || address === undefined) {
     return (
@@ -68,26 +70,31 @@ export function SellerScreen(): React.ReactElement {
     // `key` on the account, so that nothing one account typed or was told stays on the screen for the next.
     <Fragment key={address}>
       <ReadNotice failed={readFailed} />
-      <RevenueCard deployment={deployment} handle={revenueHandle} reveal={reveal} onWithdrawn={refresh} />
-      <ApisCard
-        deployment={deployment}
-        apis={mine}
-        sessions={sessions}
-        grace={grace}
-        onChanged={refresh}
-        reading={apisLoading}
-        readFailed={readFailed}
-      />
-      <div className="w5 rail">
+      <Page shown={route === "seller"}>
+        <RevenueCard deployment={deployment} handle={revenueHandle} reveal={reveal} onWithdrawn={refresh} />
+        <ApisCard
+          deployment={deployment}
+          apis={mine}
+          sessions={sessions}
+          grace={grace}
+          onChanged={refresh}
+          reading={apisLoading}
+          readFailed={readFailed}
+        />
+      </Page>
+      <Page shown={route === "seller/add"}>
         <RegisterCard
           deployment={deployment}
           account={address}
           maxTextBytes={maxTextBytes === undefined ? FALLBACK_MAX_TEXT_BYTES : Number(maxTextBytes)}
           onRegistered={refresh}
         />
-      </div>
-      <GateCard apis={mine} rpcUrl={RPC_URL} />
-      {mine.length === 0 ? null : (
+      </Page>
+      <Page shown={route === "seller/gate"}>
+        <GateCard apis={mine} rpcUrl={RPC_URL} />
+        <DescribeCard />
+      </Page>
+      <Page shown={route === "seller/refund"}>
         <RefundCard
           deployment={deployment}
           account={address}
@@ -96,7 +103,7 @@ export function SellerScreen(): React.ReactElement {
           hasRevenue={revenueHandle !== undefined && BigInt(revenueHandle) !== 0n}
           onRefunded={refresh}
         />
-      )}
+      </Page>
     </Fragment>
   );
 }

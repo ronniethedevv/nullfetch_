@@ -12,7 +12,15 @@ import type { Hex } from "viem";
  * permit TTL to one day; the copy says 24 hours, so the TTL has to stay at one day for it to be
  * true.
  */
-export function BalanceCard({ handle, reveal }: { handle: Hex | undefined; reveal: Reveal }): React.ReactElement {
+export function BalanceCard({
+  handle,
+  reveal,
+  onMoneyPage,
+}: {
+  handle: Hex | undefined;
+  reveal: Reveal;
+  onMoneyPage: boolean;
+}): React.ReactElement {
   return (
     <section className="card split lead-card">
       <div>
@@ -20,18 +28,24 @@ export function BalanceCard({ handle, reveal }: { handle: Hex | undefined; revea
         <p className="figure">
           <EncryptedAmount amount={reveal.read(handle)} decimals={TOKEN_DECIMALS} /> <span className="unit">cUSDC</span>
         </p>
-        <p className="dim small">Visible only to you.</p>
+        {reveal.unlocked ? null : (
+          <p className="dim small">
+            Only you can read it. One signature shows your numbers for 24 hours, and spends nothing.
+          </p>
+        )}
       </div>
-      {!reveal.unlocked && (
-        <div className="split-side">
+      <div className="buttons">
+        {reveal.unlocked ? null : (
           <button type="button" onClick={reveal.unlock} disabled={reveal.busy || handle === undefined}>
             {reveal.busy ? "Check your wallet" : "Show"}
           </button>
-          <p className="dim small">
-            One signature unlocks your numbers for 24 hours. It approves nothing and spends nothing.
-          </p>
-        </div>
-      )}
+        )}
+        {onMoneyPage ? null : (
+          <a className="btn" href="#/buyer/money">
+            Add or withdraw
+          </a>
+        )}
+      </div>
       <RevealNotice reveal={reveal} />
     </section>
   );

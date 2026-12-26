@@ -1,6 +1,7 @@
 import { isSameListing, publicOrigin } from "@nullfetch/client";
-import type { SiteInfo, SiteReport } from "@nullfetch/client";
+import type { CallExample, SiteAnswer, SiteReport } from "@nullfetch/client";
 import type { Address } from "viem";
+import { timeAgo } from "./format.ts";
 import { inOfferOrder } from "./vault.ts";
 import type { Api } from "./vault.ts";
 
@@ -23,9 +24,8 @@ export interface Provider extends Api {
   check: SiteCheck;
   /** For `other`: the listing the site says is its own, if that is on this vault. */
   names?: bigint;
-  /** The site's own words, and empty until it has confirmed the listing. */
-  routes: SiteInfo["routes"];
-  docs?: string;
+  /** What the site says about itself, once it has confirmed the listing. For any other these are not its words. */
+  said?: SiteAnswer;
 }
 
 /**
@@ -42,24 +42,18 @@ export function checkProviders(
   return apis.map((listing) => {
     const api = { ...listing, name: printable(listing.name) };
     const origin = publicOrigin(api.endpoint);
-    if (origin === undefined) return { ...api, site: printable(api.endpoint), check: "private", routes: [] };
+    if (origin === undefined) return { ...api, site: printable(api.endpoint), check: "private" };
 
-    const provider: Provider = { ...api, site: new URL(origin).host, check: "unknown", routes: [] };
+    const provider: Provider = { ...api, site: new URL(origin).host, check: "unknown" };
     if (report === "checking") return { ...provider, check: "checking" };
     if (report === undefined || !report.has(origin)) return provider;
 
-    const info = report.get(origin);
-    if (info === undefined) return { ...provider, check: "unanswered" };
-    if (isSameListing(info.listing, { ...deployment, apiId: api.apiId })) {
-      return {
-        ...provider,
-        check: "confirmed",
-        routes: info.routes,
-        ...(info.docs === undefined ? {} : { docs: info.docs }),
-      };
-    }
-    const here = isSameListing(info.listing, { ...deployment, apiId: info.listing.apiId });
-    return { ...provider, check: "other", ...(here ? { names: info.listing.apiId } : {}) };
+    const said = report.get(origin);
+    if (said === undefined) return { ...provider, check: "unanswered" };
+    if (isSameListing(said.listing, { ...deployment, apiId: api.apiId }))
+      return { ...provider, check: "confirmed", said };
+    const here = isSameListing(said.listing, { ...deployment, apiId: said.listing.apiId });
+    return { ...provider, check: "other", ...(here ? { names: said.listing.apiId } : {}) };
   });
 }
 
@@ -136,11 +130,9 @@ export function splitByCheck(providers: readonly Provider[]): { confirmed: Provi
 }
 
 /** Every word typed has to be somewhere in the listing. */
-export function matchesSearch(provider: Provider, search: string): boolean {
-  const { site, name, owner, apiId, routes } = provider;
-  const text = [site, name, owner, `#${apiId}`, ...routes.map(({ method, path }) => `${method} ${path}`)]
-    .join("\n")
-    .toLowerCase();
+export function matchesSearch({ site, name, owner, apiId, said }: Provider, search: string): boolean {
+  const routes = said?.routes.map(({ method, path }) => `${method} ${path}`) ?? [];
+  const text = [site, name, owner, `#${apiId}`, said?.description, ...routes].join("\n").toLowerCase();
   return search
     .toLowerCase()
     .split(/\s+/)
@@ -163,4 +155,40 @@ export function optionLabel({ apiId, site, name }: Pick<Provider, "apiId" | "sit
 /** The link a provider can put on their own site. */
 export function providerLink(apiId: bigint, base: string): string {
   return `${base}/#/providers?api=${apiId}`;
+}
+
+/** The cheapest call, and whether any other costs more or might. */
+export function cheapest({ pricePerCall, said }: Pick<Provider, "pricePerCall" | "said">): {
+  price: bigint;
+  varies: boolean;
+} {
+  const units = said?.routes.map((route) => route.units) ?? [];
+  const least = units.length === 0 ? 1 : Math.min(...units);
+  return { price: pricePerCall * BigInt(least), varies: units.length === 0 || units.some((each) => each > least) };
+}
+
+/** Past this an answer says little about now. The report itself can be eleven minutes old when it arrives. */
+const FRESH_MS = 15 * 60_000;
+
+/**
+ * Whether a provider is answering, in the words that are true of it.
+ *
+ * What was timed is its gate's free page, asked for by this app's server, and it was timed at one moment. So the
+ * moment is always said, and `live` lapses when it is too long ago.
+ */
+export function describeAnswer(
+  { asked, takingCalls }: Pick<SiteAnswer, "asked" | "takingCalls">,
+  now: number,
+): { live: boolean; text: string } | undefined {
+  if (asked === undefined) return undefined;
+  const when = timeAgo(asked.at, now);
+  if (takingCalls === false) return { live: false, text: `Not taking calls when asked ${when}` };
+  const took = asked.ms < 1_000 ? `${asked.ms} ms` : `${(asked.ms / 1_000).toFixed(1)} s`;
+  return { live: now - asked.at < FRESH_MS, text: `Answered in ${took}, ${when}` };
+}
+
+/** An example's request the way it is sent: the first line, the headers, a gap and the body. */
+export function requestText({ method, path, headers = {}, body }: Omit<CallExample, "description" | "units">): string {
+  const head = [`${method} ${path}`, ...Object.entries(headers).map(([name, value]) => `${name}: ${value}`)];
+  return [head.join("\n"), ...(body === undefined ? [] : [body])].join("\n\n");
 }

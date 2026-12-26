@@ -5,10 +5,12 @@ import {
   NETWORK,
   NEVER_GRANTED,
   PUBLIC_FACTS,
-  TABLE_CAVEAT,
+  TABLE_CAVEATS,
   READER_COLUMNS,
   readableBy,
 } from "../src/lib/visibility.ts";
+
+const TABLE_CAVEAT = TABLE_CAVEATS.join(" ");
 
 /**
  * The page says who can read each encrypted value, and the contract decides that. These tests hold
@@ -64,6 +66,11 @@ describe("who can read each encrypted value", () => {
     expect(TABLE_CAVEAT).toMatch(/cannot be taken back/i);
   });
 
+  it("says who else can decrypt, without a number the protocol's own team has not confirmed", () => {
+    expect(TABLE_CAVEAT).toMatch(/A threshold of Zama's KMS nodes can decrypt/);
+    expect(TABLE_CAVEAT).not.toMatch(/\d/);
+  });
+
   it("still names everyone no function can ever add", () => {
     expect(TABLE_CAVEAT).toMatch(/no function, role or upgrade/i);
     for (const party of NEVER_GRANTED) expect(TABLE_CAVEAT.toLowerCase()).toContain(party.toLowerCase());
@@ -107,7 +114,7 @@ describe("the rest of the page", () => {
     const everything = [
       ...ENCRYPTED_VALUES.map((row) => `${row.what} ${row.readers.join(" ")} ${row.note ?? ""}`),
       ...PUBLIC_FACTS,
-      ...NETWORK.map((part) => `${part.title} ${part.body} ${(part.items ?? []).join(" ")}`),
+      ...NETWORK.map((part) => `${part.title} ${part.body ?? ""} ${(part.items ?? []).join(" ")}`),
       ...LIMITATIONS.map((limit) => `${limit.title} ${limit.detail}`),
       TABLE_CAVEAT,
     ].join(" ");

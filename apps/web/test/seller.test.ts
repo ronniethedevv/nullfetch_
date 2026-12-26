@@ -1,11 +1,14 @@
 import { MAX_UINT64 } from "../src/lib/format.ts";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { parseEnv } from "node:util";
 import { describe, expect, it } from "vitest";
 import { loadGateConfig } from "../../../packages/gate/src/config.ts";
 import {
   byteLength,
   checkListing,
+  DESCRIPTION_FILE,
   GATE_COMMANDS,
   gateEnv,
   isHttpsOrigin,
@@ -89,12 +92,12 @@ describe("the gate settings block", () => {
     rpcUrl: "https://rpc.example",
   });
 
+  const filled = env
+    .replace("SETTLER_PRIVATE_KEY=", `SETTLER_PRIVATE_KEY=0x${"1".repeat(64)}`)
+    .replace("TRANSPORT_KEY_DERIVATION_SECRET=", `TRANSPORT_KEY_DERIVATION_SECRET=${"a".repeat(64)}`);
+
   // Read the way `npm run gate` reads it, comments and all, by the code that will read it.
   it("starts a gate once the two secrets are filled in", () => {
-    const filled = env
-      .replace("SETTLER_PRIVATE_KEY=", `SETTLER_PRIVATE_KEY=0x${"1".repeat(64)}`)
-      .replace("TRANSPORT_KEY_DERIVATION_SECRET=", `TRANSPORT_KEY_DERIVATION_SECRET=${"a".repeat(64)}`);
-
     expect(loadGateConfig(parseEnv(filled))).toMatchObject({
       apiId: 3n,
       publicOrigin: "https://api.example.com",
@@ -103,6 +106,22 @@ describe("the gate settings block", () => {
       routes: ["GET /v1/*"],
       upstreamHeaders: {},
     });
+  });
+
+  it("starts with the description offered beside it, as a file", () => {
+    const folder = mkdtempSync(join(tmpdir(), "nullfetch-seller-"));
+    try {
+      const file = join(folder, "api.json");
+      writeFileSync(file, DESCRIPTION_FILE);
+      const { about } = loadGateConfig({ ...parseEnv(filled), NF_DESCRIPTION: file });
+      expect(about).toMatchObject({
+        description: "Weather for any city.",
+        limits: "60 calls a minute.",
+        examples: [{ method: "GET", path: "/v1/now?city=Lagos", units: 1n, answer: { celsius: 31 } }],
+      });
+    } finally {
+      rmSync(folder, { recursive: true });
+    }
   });
 
   it("does not start until they are", () => {

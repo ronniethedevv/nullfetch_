@@ -29,7 +29,7 @@ describe("the six steps", () => {
 
   it("explains each step rather than naming it", () => {
     for (const step of STEPS) {
-      expect(step.body.length).toBeGreaterThan(120);
+      expect(`${step.brief} ${step.more}`.length).toBeGreaterThan(120);
     }
   });
 
@@ -43,7 +43,7 @@ describe("the six steps", () => {
   });
 
   it("does not promise more than the contract does", () => {
-    const copy = STEPS.map((step) => `${step.title} ${step.brief} ${step.body} ${step.visible}`)
+    const copy = STEPS.map((step) => `${step.title} ${step.brief} ${step.more} ${step.visible}`)
       .join(" ")
       .toLowerCase();
     for (const word of ["anonymous", "untraceable", "fully private", "unstoppable", "military-grade"]) {
@@ -52,17 +52,26 @@ describe("the six steps", () => {
     expect(copy).toContain("withdraw your free balance");
   });
 
-  it("says who acts at each step, and says it shorter for the landing page", () => {
+  it("says who acts at each step, and keeps what is always shown short", () => {
     expect(STEPS.map((step) => step.by)).toEqual(["Buyer", "Buyer", "App", "Gate", "Buyer", "Buyer"]);
     for (const step of STEPS) {
-      expect(step.brief.length).toBeLessThan(step.body.length);
+      expect(step.brief.length).toBeLessThan(150);
       expect(step.brief).toMatch(/\.$/);
+      expect(step.more).toMatch(/\.$/);
     }
+  });
+
+  // What the token and the protocol can do is outside the contract, so the claim stops where the contract does.
+  it("says what can stop a withdrawal and what cannot", () => {
+    const out = STEPS.at(-1);
+    expect(out?.brief).toMatch(/upgrade path in NullFetch can stop it/);
+    expect(out?.more).toMatch(/Zama's protocol and the cUSDC token each have a pause and a list of blocked addresses/);
+    expect(out?.more).toMatch(/owner can upgrade it/);
   });
 
   it("keeps the house style: no em dashes", () => {
     for (const step of STEPS) {
-      expect(`${step.title} ${step.body} ${step.visible}`).not.toContain("\u2014");
+      expect(`${step.title} ${step.brief} ${step.more} ${step.visible}`).not.toContain("\u2014");
     }
   });
 });

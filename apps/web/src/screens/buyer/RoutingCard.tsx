@@ -28,27 +28,24 @@ export function RoutingCard() {
   const [slowLink, setSlowLink] = useState(false);
 
   return (
-    <section className="card w6 fill">
+    <section className="card">
       <div className="spread">
-        <h2>Private routing</h2>
+        <label className="switch">
+          <input
+            type="checkbox"
+            role="switch"
+            checked={on}
+            disabled={!routingStore.routable}
+            onChange={() => (on ? routingStore.disable() : routingStore.enable(slowLink))}
+          />
+          <span>Send this app's chain reads through the Nym mixnet</span>
+        </label>
         <StatusPill state={routing.state} />
       </div>
 
-      <label className="switch">
-        <input
-          type="checkbox"
-          role="switch"
-          checked={on}
-          disabled={!routingStore.routable}
-          onChange={() => (on ? routingStore.disable() : routingStore.enable(slowLink))}
-        />
-        <span>Send this app's chain reads through the Nym mixnet</span>
-      </label>
-
       <p>
-        The RPC provider sees a Nym exit gateway instead of your address. It is slower, and the first connection takes
-        several seconds. Transactions you approve in your wallet use the wallet's own connection, and so do Zama's
-        relayer calls, so neither is routed. <a href="#/privacy">Who can see what</a> lists both.
+        It is slower, and the first connection takes several seconds. Transactions you approve in your wallet and calls
+        to Zama's relayer are not routed. <a href="#/privacy/network">What the network sees</a>
       </p>
 
       {routingStore.routable ? (
@@ -67,8 +64,8 @@ export function RoutingCard() {
 
       {routing.state === "connecting" ? (
         <p className="dim small">
-          Downloading Nym's client and building a route. Reads wait for the tunnel rather than going direct, so the
-          screen may sit still for a few seconds.
+          Downloading Nym's client and building a route. Reads wait for the tunnel, so the app may sit still for a few
+          seconds.
         </p>
       ) : null}
 
@@ -86,9 +83,8 @@ export function RoutingCard() {
         <div className="notice err">
           <p>{routing.reason}</p>
           <p>
-            Every new read fails while this switch is on and the tunnel is down. Nothing falls back to a direct
-            connection, so figures already on screen stay as they are, anything new will not load, and an action that
-            needs a read will fail.
+            Nothing falls back to a direct connection. While this switch is on and the tunnel is down, figures already
+            on screen stay as they are, and nothing new loads.
           </p>
           {routingStore.routable ? (
             <button type="button" onClick={() => routingStore.retry()}>
@@ -103,8 +99,7 @@ export function RoutingCard() {
           <p>
             {routing.refused.length} direct {routing.refused.length === 1 ? "request" : "requests"} to{" "}
             {routingStore.host} {routing.refused.length === 1 ? "was" : "were"} refused. Nothing was sent. Something on
-            this page tried to reach the chain around the tunnel, which is worth knowing: this notice is here so that it
-            cannot happen quietly.
+            this page tried to reach the chain around the tunnel.
           </p>
         </div>
       ) : null}

@@ -1,18 +1,18 @@
 import type { CSSProperties } from "react";
+import { AttackTally } from "../components/AttackTally.tsx";
 import { CallTrack } from "../components/CallTrack.tsx";
 import { Header } from "../components/Header.tsx";
 import { Arrow } from "../components/Icons.tsx";
 import { ReaderMatrix } from "../components/ReaderMatrix.tsx";
-import { StepRows } from "../components/StepRows.tsx";
 import { readDeployment } from "../lib/deployment.ts";
-import { ATTACKS, ATTACK_RUN } from "../lib/evidence.ts";
-import { explorerAddress, explorerTx, shortAddress } from "../lib/format.ts";
+import { explorerAddress, shortAddress } from "../lib/format.ts";
 import { ReaderPanel } from "./ReaderPanel.tsx";
 import { Wordmark } from "./Wordmark.tsx";
 import "./landing.css";
 
 /**
- * The first page: what NullFetch is, how it works, and what it does not do.
+ * The first page: what NullFetch is, how it works, and what it does not do, each in a few words with a
+ * link to the page that has the rest.
  *
  * It ships no wallet code. Most people who open it are reading, and the wallet, the query cache and
  * the FHE SDK are several times the size of everything on it, so they load with the app instead. A
@@ -26,7 +26,6 @@ import "./landing.css";
 const CHAIN_ID = 97;
 
 export const SECTIONS = [
-  { id: "steps", label: "Six steps" },
   { id: "call", label: "One call" },
   { id: "readers", label: "Who can see what" },
   { id: "sides", label: "Three ways in" },
@@ -38,8 +37,8 @@ export const SECTIONS = [
 type SectionId = (typeof SECTIONS)[number]["id"];
 
 const LINKS = [
-  { href: "#steps", label: "How it works" },
-  { href: "#readers", label: "Who can see what" },
+  { href: "#/how", label: "How it works" },
+  { href: "#/privacy", label: "Who can see what" },
   { href: "#/providers", label: "Providers" },
   { href: "#/seller", label: "For sellers" },
   { href: "/agent.html", label: "Agent console" },
@@ -53,29 +52,6 @@ const BEAMS = [
   { x: 55, w: 16, a: 0.12, d: 3 },
   { x: 67, w: 18, a: 0.1, d: 7 },
   { x: 81, w: 14, a: 0.08, d: 5 },
-];
-
-const LIMITS = [
-  {
-    title: "Hide the way in and out",
-    body: "Converting to cUSDC and back is public. Leaving a balance wrapped is what keeps it private.",
-  },
-  {
-    title: "Settle disputes",
-    body: "Inside your cap, the seller's count is what settles. It can never take more than the cap.",
-  },
-  {
-    title: "Hide timing",
-    body: "Batches name which apps had usage, so someone counting them can narrow a guess.",
-  },
-  {
-    title: "Stop an app instantly",
-    body: "The gate stops a few seconds after the revoke lands, or within about a minute if it loses sight of the chain.",
-  },
-  {
-    title: "Hide the ledger",
-    body: "The mixnet hides where a call came from. Who opened a session stays public.",
-  },
 ];
 
 const START = [
@@ -175,14 +151,14 @@ export function Landing(): React.ReactElement {
           </nav>
         </section>
 
-        <section className="sec wrap" id="steps" aria-labelledby="steps-title">
-          <SectionHead id="steps" title="Six steps, and what each one makes public" />
-          <StepRows />
-        </section>
-
         <section className="sec wrap" id="call" aria-labelledby="call-title">
           <SectionHead id="call" title="Follow one call from signature to settlement" />
           <CallTrack />
+          <p className="on">
+            <a className="go" href="#/how">
+              All six steps, and what each makes public <Arrow />
+            </a>
+          </p>
         </section>
 
         <section className="sec wrap" id="readers" aria-labelledby="readers-title">
@@ -192,9 +168,9 @@ export function Landing(): React.ReactElement {
           </SectionHead>
           <ReaderMatrix />
           <p className="under">
-            This is what the contract grants. The seller picks the settler key, which runs their gate. Anyone who can
-            read a value can pass it on, and a threshold of Zama&apos;s KMS nodes can decrypt, which is how the protocol
-            works. <a href="#/privacy">The full account</a> lists every limit.
+            The seller picks the settler key, which runs their gate. Anyone who can read a value can pass it on, and a
+            threshold of Zama&apos;s KMS nodes can decrypt, which is how the protocol works.{" "}
+            <a href="#/privacy">The full account</a>
           </p>
         </section>
 
@@ -223,7 +199,7 @@ export function Landing(): React.ReactElement {
               <p>
                 Fund one balance, then cap each app, agent or teammate separately. Revoke one without touching the rest.
               </p>
-              <a className="go" href="#/buyer">
+              <a className="go" href="#/buyer/approve">
                 Approve an app <Arrow />
               </a>
             </article>
@@ -250,8 +226,8 @@ app.use(`}
                 The gate checks, counts and settles. It works on a bare Node server or on Express, and stores no
                 customer keys.
               </p>
-              <a className="go" href="#/seller">
-                Register an API <Arrow />
+              <a className="go" href="#/seller/add">
+                Add an API <Arrow />
               </a>
             </article>
 
@@ -283,62 +259,20 @@ const response = await `}
         </section>
 
         <section className="sec wrap" id="attacks" aria-labelledby="attacks-title">
-          <SectionHead id="attacks" title="What happened when we attacked the live vault">
-            Each attempt was aimed at one numbered rule from the threat model, against the contract deployed on BSC
-            Testnet, on {ATTACK_RUN.date}. The error beside each one links to the refused transaction.
-          </SectionHead>
-          <div className="proof">
-            <div className="glass tally">
-              <p>
-                <strong className="num">{ATTACK_RUN.brokeARule}</strong>
-                attacks that broke a rule
-              </p>
-              <div>
-                <p>
-                  <strong className="num">{ATTACK_RUN.tried}</strong>
-                  attacks tried
-                </p>
-                <p>
-                  <strong className="num">{ATTACK_RUN.mined}</strong>
-                  mined as real transactions
-                </p>
-              </div>
-            </div>
-            <ul className="glass tries">
-              {ATTACKS.map((attack) => (
-                <li key={attack.tx}>
-                  <span>{attack.tried}</span>
-                  {deployment === undefined ? (
-                    <code>{attack.error}</code>
-                  ) : (
-                    <a
-                      href={explorerTx(deployment.explorer, attack.tx)}
-                      target="_blank"
-                      rel="noreferrer noopener"
-                      aria-label={`${attack.error}, view the refused transaction`}
-                    >
-                      <code>{attack.error}</code>
-                    </a>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </div>
+          <SectionHead id="attacks" title="What happened when we attacked the live vault" />
+          <AttackTally>
+            <a className="go" href="#/privacy/attacks">
+              See what we tried <Arrow />
+            </a>
+          </AttackTally>
         </section>
 
         <section className="sec wrap" id="limits" aria-labelledby="limits-title">
           <SectionHead id="limits" title="What it does not do">
-            The gaps we know about. Each one follows from a choice made in the design.
+            It does not hide what you convert in and out of cUSDC, who opened a session, or when an app had usage.
+            Inside your cap, the seller&apos;s count is what settles. A revoked app can go on for a few seconds, or for
+            about a minute if the gate loses sight of the chain. <a href="#/privacy/limits">Every limit we know of</a>
           </SectionHead>
-          <ol className="cards five">
-            {LIMITS.map((limit, index) => (
-              <li key={limit.title} className="glass">
-                <b className="idx" aria-hidden="true">{`0${index + 1}`}</b>
-                <h3>{limit.title}</h3>
-                <p>{limit.body}</p>
-              </li>
-            ))}
-          </ol>
         </section>
 
         <section className="sec wrap" id="start" aria-labelledby="start-title">
@@ -351,7 +285,7 @@ const response = await `}
               </>
             }
           />
-          <ol className="cards four">
+          <ol className="cards">
             {START.map((step, index) => (
               <li key={step.title} className="glass">
                 <b className="idx" aria-hidden="true">{`0${index + 1}`}</b>

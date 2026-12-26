@@ -7,10 +7,10 @@ import { routeFromHash } from "../src/lib/route.ts";
 const AGENT = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 
 describe("a link from an agent", () => {
-  it("names the agent and opens the buyer screen", () => {
+  it("names the agent and opens the form that approves it", () => {
     const hash = `#/buyer?app=${AGENT}`;
     expect(agentFromHash(hash)).toBe(AGENT);
-    expect(routeFromHash(hash)).toBe("buyer");
+    expect(routeFromHash(hash)).toBe("buyer/approve");
     expect(agentFromHash(`#/buyer?app=${AGENT.toLowerCase()}`)).toBe(AGENT);
   });
 

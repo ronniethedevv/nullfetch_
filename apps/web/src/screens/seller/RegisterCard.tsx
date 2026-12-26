@@ -47,46 +47,51 @@ export function RegisterCard({
     touched ? problemFor(problems, field) : undefined;
 
   return (
-    <section className="card follow">
-      <h2>Register an API</h2>
+    <section className="card">
+      <div className="form-halves">
+        <div>
+          <label>
+            Name
+            <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Weather data" />
+          </label>
+          {show("name") !== undefined && <p className="notice err small">{show("name")}</p>}
 
-      <label>
-        Name
-        <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Weather data" />
-      </label>
-      {show("name") !== undefined && <p className="notice err small">{show("name")}</p>}
+          <label>
+            Endpoint
+            <input
+              value={endpoint}
+              onChange={(event) => setEndpoint(event.target.value)}
+              placeholder="https://nf.example.com"
+            />
+          </label>
+          <p className="dim small">
+            Where your gate will run, on an address of its own if your API already has customers. It cannot be changed
+            later.
+          </p>
+          {show("endpoint") !== undefined && <p className="notice err small">{show("endpoint")}</p>}
+        </div>
 
-      <label>
-        Endpoint
-        <input
-          value={endpoint}
-          onChange={(event) => setEndpoint(event.target.value)}
-          placeholder="https://nf.example.com"
-        />
-      </label>
-      <p className="dim small">
-        Where buyers will send requests, which is where your gate will run. Give the gate an address of its own if your
-        API already has customers. It cannot be changed once registered.
-      </p>
-      {show("endpoint") !== undefined && <p className="notice err small">{show("endpoint")}</p>}
+        <div>
+          <AmountField label="Price per call in cUSDC" value={priceInput} onChange={setPriceInput} />
+          <p className="dim small">
+            For your cheapest route. The gate can charge a multiple for others. The price is public, and it is the only
+            money value here that is.
+          </p>
+          {show("price") !== undefined && amountProblem(priceInput, TOKEN_DECIMALS) === undefined && (
+            <p className="notice err small">{show("price")}</p>
+          )}
 
-      <AmountField label="Price per call in cUSDC" value={priceInput} onChange={setPriceInput} />
-      <p className="dim small">
-        What your cheapest route costs. The gate can charge a whole multiple of it for the others.
-      </p>
-      {show("price") !== undefined && amountProblem(priceInput, TOKEN_DECIMALS) === undefined && (
-        <p className="notice err small">{show("price")}</p>
-      )}
-
-      <label>
-        Settler address
-        <input value={settler} onChange={(event) => setSettler(event.target.value)} placeholder="0x…" />
-      </label>
-      <p className="dim small">
-        The key your server uses to settle usage. It signs settlements and pays their gas, and it never holds your
-        revenue, so a key of its own is safer. This wallet&apos;s address is filled in to start with.
-      </p>
-      {show("settler") !== undefined && <p className="notice err small">{show("settler")}</p>}
+          <label>
+            Settler address
+            <input value={settler} onChange={(event) => setSettler(event.target.value)} placeholder="0x…" />
+          </label>
+          <p className="dim small">
+            The key your gate settles with. It pays gas and never holds your revenue, so a key of its own is safer than
+            this wallet&apos;s, which is filled in to start with.
+          </p>
+          {show("settler") !== undefined && <p className="notice err small">{show("settler")}</p>}
+        </div>
+      </div>
 
       <button
         type="button"
@@ -106,12 +111,12 @@ export function RegisterCard({
         Register
       </button>
 
-      <p className="notice">
-        The price per call is public, and it is the only money value in NullFetch that is. Your revenue, every
-        buyer&apos;s balance and every amount spent stay encrypted.
-      </p>
-
       <TxState explorer={deployment.explorer} {...registration.state} done="API registered" />
+      {registration.state.mined ? (
+        <p>
+          Buyers see it once your gate is running there. <a href="#/seller/gate">Run the gate</a>
+        </p>
+      ) : null}
     </section>
   );
 }

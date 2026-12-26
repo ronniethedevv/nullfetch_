@@ -32,7 +32,7 @@ const USDC_ABI = [
 ] as const;
 
 /**
- * Topping up, in the three steps it actually takes.
+ * Adding money, in the three steps it actually takes.
  *
  * They are separate because each one is a transaction and each one means something different to a
  * buyer's privacy. Minting and converting are public ERC-20 movements. The deposit is the step
@@ -88,7 +88,7 @@ export function TopUpCard({
 
   return (
     <section className="card">
-      <h2>Top up</h2>
+      <h2>Add money</h2>
 
       <ol className="steps">
         <li className="inset">
@@ -96,7 +96,7 @@ export function TopUpCard({
             01
           </b>
           <h3>Get test USDC</h3>
-          <p className="dim small">The demo token mints on request. There is no faucet queue.</p>
+          <p className="dim small">The demo token is free.</p>
           <button
             type="button"
             className="ghost"
@@ -148,7 +148,7 @@ export function TopUpCard({
           </b>
           <h3>Deposit into NullFetch</h3>
           <p className="dim small">
-            Your wallet may ask for a signature first, which reads your own cUSDC balance and spends nothing.
+            Your wallet may ask for a signature first, which reads your balance and spends nothing.
           </p>
           <AmountField label="Amount" value={depositInput} onChange={setDepositInput} />
           <button

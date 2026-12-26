@@ -7,46 +7,75 @@ import { explorerAddress, shortAddress } from "../lib/format.ts";
  *
  * The web address comes first and largest, because it is the only part of a listing that cannot be copied.
  * The name is whatever the seller typed, so it is quoted and never stands alone.
- *
- * `brief` leaves out what a confirmed listing has to say, for a list where every one says the same.
  */
-export function ProviderIdentity({
-  provider,
-  explorer,
-  brief = false,
-  heading: Heading = "h3",
-}: {
-  provider: Provider;
-  explorer: string;
-  brief?: boolean;
-  heading?: "h2" | "h3";
-}): React.ReactElement {
-  const { tone, label, text } = describeCheck(provider);
+export function ProviderIdentity({ provider, explorer }: { provider: Provider; explorer: string }): React.ReactElement {
   return (
     <div className="provider">
       <div className="row-head">
-        <Heading className="site">{provider.site}</Heading>
-        <span className={provider.check === "checking" ? "pill" : `pill ${tone}`}>{label}</span>
+        <h3 className="site">{provider.site}</h3>
+        <CheckPill provider={provider} />
       </div>
-      <p className="small">
-        Listed as &quot;{provider.name}&quot;, #{provider.apiId.toString(10)}, by{" "}
-        <a
-          className="addr"
-          href={explorerAddress(explorer, provider.owner)}
-          title={provider.owner}
-          target="_blank"
-          rel="noreferrer noopener"
-        >
-          {shortAddress(provider.owner)}
-        </a>
-      </p>
-      {tone === "ok" || provider.check === "checking" ? (
-        brief ? null : (
-          <p className="dim small">{text}</p>
-        )
-      ) : (
-        <p className={`notice ${tone} small`}>{text}</p>
-      )}
+      <ListedAs provider={provider} explorer={explorer} />
+      <CheckText provider={provider} />
     </div>
+  );
+}
+
+export function CheckPill({ provider }: { provider: Provider }): React.ReactElement {
+  const { tone, label } = describeCheck(provider);
+  return <span className={provider.check === "checking" ? "pill" : `pill ${tone}`}>{label}</span>;
+}
+
+export function ListedAs({
+  provider: { name, apiId, owner },
+  explorer,
+}: {
+  provider: Provider;
+  explorer: string;
+}): React.ReactElement {
+  return (
+    <p className="small">
+      Listed as &quot;{name}&quot;, #{apiId.toString(10)}, by{" "}
+      <a
+        className="addr"
+        href={explorerAddress(explorer, owner)}
+        title={owner}
+        target="_blank"
+        rel="noreferrer noopener"
+      >
+        {shortAddress(owner)}
+      </a>
+    </p>
+  );
+}
+
+/** What the check found, and as a warning unless it is good news or not back yet. */
+export function CheckText({ provider }: { provider: Provider }): React.ReactElement {
+  const { tone, text } = describeCheck(provider);
+  const quiet = tone === "ok" || provider.check === "checking";
+  return <p className={quiet ? "dim small" : `notice ${tone} small`}>{text}</p>;
+}
+
+/** A listing the site has disowned leads to the one it named, and nowhere else. */
+export function ProviderNextStep({
+  provider: { check, apiId, names, site },
+}: {
+  provider: Provider;
+}): React.ReactElement | null {
+  if (check === "confirmed") {
+    return (
+      <a className="btn primary" href={`#/buyer?api=${apiId}`}>
+        Approve an app
+      </a>
+    );
+  }
+  const { href, text } =
+    check === "other"
+      ? { href: `#/providers?api=${names}`, text: `See the listing ${site} names` }
+      : { href: `#/buyer?api=${apiId}`, text: "Approve it anyway" };
+  return check === "checking" || (check === "other" && names === undefined) ? null : (
+    <p className="small">
+      <a href={href}>{text}</a>
+    </p>
   );
 }

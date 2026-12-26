@@ -1,4 +1,4 @@
-import { ROUTE_TITLES } from "./route.ts";
+import { ROUTE_TITLES, sectionOf } from "./route.ts";
 import type { Route } from "./route.ts";
 
 export interface NavLink {
@@ -21,8 +21,40 @@ export function appLinks(current: Route | "console", base = ""): NavLink[] {
     { route: "privacy", label: ROUTE_TITLES.privacy },
     { route: "how", label: ROUTE_TITLES.how },
   ];
+  const section = current === "console" ? undefined : sectionOf(current);
   return [
-    ...pages.map(({ route, label }) => ({ href: `${base}#/${route}`, label, current: current === route })),
+    ...pages.map(({ route, label }) => ({ href: `${base}#/${route}`, label, current: section === route })),
     { href: "/agent.html", label: "Agent console", current: current === "console" },
   ];
+}
+
+/** Short, because four of them share a line on a phone. The page's own title says the rest. */
+const PAGES: Readonly<Record<string, readonly (readonly [route: Route, label: string])[]>> = {
+  buyer: [
+    ["buyer", "Apps"],
+    ["buyer/approve", "Approve"],
+    ["buyer/money", "Money"],
+    ["buyer/routing", "Routing"],
+  ],
+  seller: [
+    ["seller", "Your APIs"],
+    ["seller/add", "Add one"],
+    ["seller/gate", "Gate"],
+    ["seller/refund", "Refunds"],
+  ],
+  privacy: [
+    ["privacy", "Amounts"],
+    ["privacy/network", "Network"],
+    ["privacy/limits", "Limits"],
+    ["privacy/attacks", "Attacks"],
+  ],
+};
+
+/** The pages of the section a route is in, when there is more than one to choose from. */
+export function sectionLinks(current: Route): NavLink[] {
+  return (PAGES[sectionOf(current)] ?? []).map(([route, label]) => ({
+    href: `#/${route}`,
+    label,
+    current: route === current,
+  }));
 }

@@ -57,6 +57,13 @@
 #call .head {
   margin-bottom: 20px;
 }
+/* Where a section goes on, on a page of its own. */
+.on {
+  margin-top: 28px;
+}
+#limits .head {
+  margin: 0;
+}
 
 /* ---- hero ---------------------------------------------------------------- */
 
@@ -625,84 +632,14 @@ pre.shot b {
 
 /* ---- attacks ------------------------------------------------------------- */
 
-.proof {
-  display: grid;
-  gap: 14px;
-}
-.tally {
-  display: grid;
-  align-content: space-between;
-  gap: 28px;
-  padding: 24px;
-}
-.tally strong {
-  display: block;
-  font-size: 30px;
-  font-weight: 700;
-  line-height: 1.2;
-}
-.tally > p strong {
-  margin-bottom: 14px;
-  font-size: clamp(92px, 15vw, 210px);
-  line-height: 0.9;
-  letter-spacing: -0.05em;
-}
-.tally > div {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
-  padding-top: 18px;
-  border-top: 1px solid var(--hair);
-}
-.tries {
-  padding: 4px 16px;
-}
-.tries li {
-  display: grid;
-  gap: 0 16px;
-  padding: 12px 0;
-  border-top: 1px solid var(--hair);
-  color: var(--text);
-  font-size: 15px;
-}
-.tries li:first-child {
-  border: 0;
-}
-.tries a {
-  display: inline-flex;
-  align-items: center;
-  justify-self: start;
-  min-height: 44px;
-  color: var(--text-3);
-}
-.tries a:hover {
-  color: var(--text);
-}
-.tries code {
-  font-size: 13px;
-}
-@media (min-width: 560px) {
-  .tries li {
-    grid-template-columns: 1fr auto;
-    align-items: center;
-    padding: 6px 0;
-  }
-}
 @media (min-width: 900px) {
-  .proof {
+  #attacks .tally {
     grid-template-columns: 5fr 7fr;
-    gap: 20px;
-  }
-  .tally {
-    padding: 32px;
-  }
-  .tries {
-    display: grid;
-    padding: 8px 28px;
+    align-items: end;
   }
 }
 
-/* ---- limits and start ---------------------------------------------------- */
+/* ---- start --------------------------------------------------------------- */
 
 .cards {
   display: grid;
@@ -729,11 +666,8 @@ pre.shot b {
 }
 @media (min-width: 900px) {
   .cards {
-    grid-template-columns: repeat(3, 1fr);
-    gap: 14px;
-  }
-  .cards.four {
     grid-template-columns: repeat(4, 1fr);
+    gap: 14px;
   }
   .cards li {
     display: flex;
@@ -748,11 +682,6 @@ pre.shot b {
   }
   .cards h3 {
     font-size: 20px;
-  }
-}
-@media (min-width: 1200px) {
-  .cards.five {
-    grid-template-columns: repeat(5, 1fr);
   }
 }
 .filled {

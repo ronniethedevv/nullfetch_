@@ -1,7 +1,7 @@
 import { STEPS } from "../lib/steps.ts";
 
-/** The six steps, each with what it makes public beside it. `full` uses the whole account of each. */
-export function StepRows({ full = false }: { full?: boolean }): React.ReactElement {
+/** The six steps, each with what it makes public beside it, and the rest of the account behind a press. */
+export function StepRows(): React.ReactElement {
   return (
     <ol className="rows">
       {STEPS.map((step, index) => (
@@ -9,7 +9,13 @@ export function StepRows({ full = false }: { full?: boolean }): React.ReactEleme
           <b className="idx">{`0${index + 1}`}</b>
           <span className="pill">{step.by}</span>
           <h3>{step.title}</h3>
-          <p>{full ? step.body : step.brief}</p>
+          <div className="step">
+            <p>{step.brief}</p>
+            <details className="more">
+              <summary>More</summary>
+              <p>{step.more}</p>
+            </details>
+          </div>
           <p className="public">
             <span>Public at this step</span>
             {step.visible}

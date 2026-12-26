@@ -16,8 +16,9 @@ export function GateCard({ apis, rpcUrl }: { apis: ApiWithId[]; rpcUrl: string }
   if (chosen === undefined) {
     return (
       <section className="card">
-        <h2>Add the gate</h2>
-        <p className="dim">Register an API first, and the settings for it appear here.</p>
+        <p>
+          The settings for your gate appear here once you have a listing. <a href="#/seller/add">Add an API</a>
+        </p>
       </section>
     );
   }
@@ -33,13 +34,6 @@ export function GateCard({ apis, rpcUrl }: { apis: ApiWithId[]; rpcUrl: string }
 
   return (
     <section className="card">
-      <h2>Add the gate</h2>
-      <p className="dim">
-        The gate is a reverse proxy that runs next to your API, whatever that is written in. It verifies the signature
-        on every request, meters the call and forwards it to the same path on your API. Your code does not change, and
-        customers who already use your API keep the address and the keys they have.
-      </p>
-
       {apis.length > 1 && (
         <label>
           For which listing
@@ -56,30 +50,25 @@ export function GateCard({ apis, rpcUrl }: { apis: ApiWithId[]; rpcUrl: string }
       {derived.warning !== undefined && <p className="notice warn small">{derived.warning}</p>}
       <div className="halves">
         <div>
-          <h3>Settings</h3>
+          <h2>Settings</h2>
           <pre className="snippet">{env}</pre>
           <CopyButton text={env} label="Copy the settings" />
         </div>
         <div>
-          <h3>Run it</h3>
+          <h2>Run it</h2>
           <pre className="snippet">{GATE_COMMANDS}</pre>
           <CopyButton text={GATE_COMMANDS} label="Copy the commands" />
+          <p className="small">
+            Customers who already use your API keep the address and the keys they have. Only what <code>NF_ROUTES</code>{" "}
+            lists is for sale, and a call that fails is not charged.
+          </p>
         </div>
       </div>
 
-      <p className="notice">
-        Only what <code>NF_ROUTES</code> lists is for sale. Anything else is refused before it reaches your API. A call
-        costs the listing&apos;s price, or a multiple of it: <code>POST /v1/search x5</code> costs five times as much.
-        Buyers can see the list at <code>/nf/info</code>, and do not pay for a call that fails.
-      </p>
       <p className="notice warn">
         Every buyer reaches your API with your one key. If it stores anything for its callers, add{" "}
         <code>NF_IDENTIFY_BUYER=true</code> and have it keep them apart by <code>x-nf-buyer</code>. Otherwise one buyer
         can read what another left there.
-      </p>
-      <p className="notice">
-        Set <code>NF_PUBLIC_ORIGIN</code> to the origin buyers reach, byte for byte. It is part of what they sign, so a
-        mismatch rejects every request with a 401.
       </p>
     </section>
   );

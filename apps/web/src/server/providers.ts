@@ -27,6 +27,9 @@ const MOST_LISTINGS = 2_000n;
 /** How many sites are asked, the longest listed first. */
 const MOST_SITES = 500;
 
+/** The host sends at most 4.5 MB. Shared out evenly, so that no seller can crowd out the others. */
+const MOST_BYTES = 3_000_000;
+
 export interface ProvidersOptions {
   /** The address of every listing on the vault. */
   endpoints: () => Promise<string[]>;
@@ -40,12 +43,19 @@ export function createProvidersHandler(options: ProvidersOptions): () => Promise
 
   async function report(): Promise<SiteReportJson> {
     const origins = new Set((await endpoints()).map(publicOrigin).filter((origin) => origin !== undefined));
-    const sites = [...origins].slice(0, MOST_SITES).map(async (origin) => {
-      const info = await ask(origin);
-      const listing = info === undefined ? null : { ...info.listing, apiId: info.listing.apiId.toString(10) };
-      return { origin, listing, routes: info?.routes ?? [], docs: info?.docs ?? null };
-    });
-    return { sites: await Promise.all(sites) };
+    const sites = await Promise.all(
+      [...origins].slice(0, MOST_SITES).map(async (origin): Promise<SiteEntry> => {
+        const at = now();
+        const { listing, ...said } = (await ask(origin)) ?? {};
+        return {
+          origin,
+          listing: listing === undefined ? null : { ...listing, apiId: listing.apiId.toString(10) },
+          ...said,
+          asked: { at, ms: Math.max(1, now() - at) },
+        };
+      }),
+    );
+    return { sites: sites.map((site) => fit(site, Math.floor(MOST_BYTES / sites.length))) };
   }
 
   return async () => {
@@ -69,6 +79,19 @@ export function createProvidersHandler(options: ProvidersOptions): () => Promise
       );
     }
   };
+}
+
+type SiteEntry = SiteReportJson["sites"][number];
+
+/** Leaves out the last of the examples, and then of the routes, when a site says more than its share. */
+function fit({ routes = [], examples = [], ...rest }: SiteEntry, bytes: number): SiteEntry {
+  const size = (value: unknown): number => Buffer.byteLength(JSON.stringify(value)) + 1;
+  let left = bytes - size({ ...rest, routes: [], examples: [] });
+  const keep = <Item>(items: Item[]): Item[] => {
+    const end = items.findIndex((item) => (left -= size(item)) < 0);
+    return end === -1 ? items : items.slice(0, end);
+  };
+  return { ...rest, routes: keep(routes), examples: keep(examples) };
 }
 
 export function readEndpoints(vault: Address, rpcUrl: string): () => Promise<string[]> {

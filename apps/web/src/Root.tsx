@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { Header } from "./components/Header.tsx";
 import { Landing } from "./landing/Landing.tsx";
 import { appLinks } from "./lib/nav.ts";
-import { ROUTE_TITLES, routeFromHash } from "./lib/route.ts";
+import { pageTitle, routeFromHash } from "./lib/route.ts";
 import type { Route } from "./lib/route.ts";
 
 const loadApp = () => import("./AppShell.tsx");
@@ -24,33 +24,36 @@ function preload(event: { target: EventTarget }): void {
  * not drop the wallet connection or ask for a permit's values again.
  */
 export function Root(): React.ReactElement {
-  const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash));
+  const [hash, setHash] = useState(() => window.location.hash);
+  const route = routeFromHash(hash);
   const [opened, setOpened] = useState(route !== "home");
-  const shown = useRef(route);
+  // One provider's page is not another's, though the route is the same. The landing page is one page,
+  // whichever section of it the hash names.
+  const page = route === "home" ? "home" : hash;
+  const shown = useRef(page);
 
   useEffect(() => {
     const onHashChange = (): void => {
-      const next = routeFromHash(window.location.hash);
-      setRoute(next);
-      if (next !== "home") setOpened(true);
+      setHash(window.location.hash);
+      if (routeFromHash(window.location.hash) !== "home") setOpened(true);
     };
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
 
   useEffect(() => {
-    document.title = route === "home" ? "NullFetch" : `${ROUTE_TITLES[route]} - NullFetch`;
-  }, [route]);
+    document.title = pageTitle(hash);
+  }, [hash]);
 
-  // A route is a page, so it opens at the top, and a link to a section of the landing page opens at
-  // that section. The browser does neither by itself: `#/buyer` names no element, and `#steps` is
-  // looked for before React has drawn it.
+  // A page opens at the top, and a link to a section of the landing page opens at that section. The
+  // browser does neither by itself: `#/buyer` names no element, and `#call` is looked for before React
+  // has drawn it.
   useLayoutEffect(() => {
-    const section = route === "home" ? document.getElementById(window.location.hash.slice(1)) : null;
+    const section = page === "home" ? document.getElementById(window.location.hash.slice(1)) : null;
     if (section !== null) section.scrollIntoView({ behavior: "instant" });
-    else if (shown.current !== route) window.scrollTo({ top: 0, behavior: "instant" });
-    shown.current = route;
-  }, [route]);
+    else if (shown.current !== page) window.scrollTo({ top: 0, behavior: "instant" });
+    shown.current = page;
+  }, [page]);
 
   return (
     <>

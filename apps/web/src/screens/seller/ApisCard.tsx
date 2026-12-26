@@ -58,8 +58,13 @@ export function ApisCard({
   }
 
   return (
-    <section className="card w7">
-      <h2>Your APIs</h2>
+    <section className="card">
+      <div className="spread">
+        <h2>Your APIs</h2>
+        <a className={apis.length === 0 ? "btn primary" : "btn"} href="#/seller/add">
+          Add an API
+        </a>
+      </div>
 
       {apis.length === 0 ? (
         <p className="dim">
@@ -67,7 +72,7 @@ export function ApisCard({
             ? "Your listings could not be read just now, so this list is unknown rather than empty."
             : reading
               ? "Reading your listings."
-              : "No listings yet. Register one and it appears here."}
+              : "No listings yet. Add one and it appears here."}
         </p>
       ) : (
         <ul className="app-rows">
@@ -80,80 +85,84 @@ export function ApisCard({
             ).length;
 
             return (
-              <li key={api.apiId.toString(10)} className="app-row">
-                <div className="row-head">
-                  <h3>{api.name}</h3>
-                  <span className={api.active ? "pill ok" : "pill warn"}>{api.active ? "Active" : "Paused"}</span>
+              <li key={api.apiId.toString(10)} className="app-row beside">
+                <div>
+                  <div className="row-head">
+                    <h3>{api.name}</h3>
+                    <span className={api.active ? "pill ok" : "pill warn"}>{api.active ? "Active" : "Paused"}</span>
+                  </div>
+                  <p className="dim small">
+                    #{api.apiId.toString(10)}.{" "}
+                    {isLinkableEndpoint(api.endpoint) ? (
+                      <a href={api.endpoint} target="_blank" rel="noreferrer noopener">
+                        {api.endpoint}
+                      </a>
+                    ) : (
+                      <span>{api.endpoint}</span>
+                    )}
+                  </p>
+                  <SiteStatus api={api} />
                 </div>
-                <p className="dim small">
-                  #{api.apiId.toString(10)}.{" "}
-                  {isLinkableEndpoint(api.endpoint) ? (
-                    <a href={api.endpoint} target="_blank" rel="noreferrer noopener">
-                      {api.endpoint}
-                    </a>
-                  ) : (
-                    <span>{api.endpoint}</span>
-                  )}
-                </p>
 
-                <dl className="figures">
-                  <div>
-                    <dt>Price per call</dt>
-                    <dd>
-                      {formatAmount(api.pricePerCall, TOKEN_DECIMALS)} <span className="unit">cUSDC</span>
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Open sessions</dt>
-                    <dd>{grace === undefined ? <HiddenValue label="still loading" /> : live}</dd>
-                  </div>
-                  <div>
-                    <dt>Settler</dt>
-                    <dd className="small mono">{shortAddress(api.settler)}</dd>
-                  </div>
-                </dl>
+                <div>
+                  <dl className="figures">
+                    <div>
+                      <dt>Price per call</dt>
+                      <dd>
+                        {formatAmount(api.pricePerCall, TOKEN_DECIMALS)} <span className="unit">cUSDC</span>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Open sessions</dt>
+                      <dd>{grace === undefined ? <HiddenValue label="still loading" /> : live}</dd>
+                    </div>
+                    <div>
+                      <dt>Settler</dt>
+                      <dd className="small mono">{shortAddress(api.settler)}</dd>
+                    </div>
+                  </dl>
 
-                <SiteStatus api={api} />
-                <div className="buttons">
-                  {api.check === "confirmed" ? (
-                    <CopyButton text={providerLink(api.apiId, window.location.origin)} label="Copy your link" />
-                  ) : null}
-                  <button
-                    type="button"
-                    className="ghost"
-                    disabled={change.state.pending}
-                    onClick={() =>
-                      update(api, api.pricePerCall, !api.active, api.active ? "Paused" : "Taking new apps again")
-                    }
-                  >
-                    {api.active ? "Pause new sessions" : "Accept new sessions"}
-                  </button>
-                  {editing?.apiId === api.apiId ? null : (
+                  <div className="buttons">
+                    {api.check === "confirmed" ? (
+                      <CopyButton text={providerLink(api.apiId, window.location.origin)} label="Copy your link" />
+                    ) : null}
                     <button
                       type="button"
                       className="ghost"
                       disabled={change.state.pending}
                       onClick={() =>
-                        setEditing({ apiId: api.apiId, price: formatAmount(api.pricePerCall, TOKEN_DECIMALS) })
+                        update(api, api.pricePerCall, !api.active, api.active ? "Paused" : "Taking new apps again")
                       }
                     >
-                      Change the price
+                      {api.active ? "Pause" : "Take new apps again"}
                     </button>
-                  )}
+                    {editing?.apiId === api.apiId ? null : (
+                      <button
+                        type="button"
+                        className="ghost"
+                        disabled={change.state.pending}
+                        onClick={() =>
+                          setEditing({ apiId: api.apiId, price: formatAmount(api.pricePerCall, TOKEN_DECIMALS) })
+                        }
+                      >
+                        Change the price
+                      </button>
+                    )}
+                  </div>
+                  {editing?.apiId === api.apiId ? (
+                    <PriceForm
+                      price={editing.price}
+                      current={api.pricePerCall}
+                      busy={change.state.pending}
+                      onType={(price) => setEditing({ apiId: api.apiId, price })}
+                      onSave={(price) => update(api, price, api.active, "Price changed")}
+                      onCancel={() => setEditing(undefined)}
+                    />
+                  ) : null}
+                  {changing?.apiId === api.apiId ? (
+                    <TxState explorer={deployment.explorer} {...change.state} done={changing.done} />
+                  ) : null}
                 </div>
-                {editing?.apiId === api.apiId ? (
-                  <PriceForm
-                    price={editing.price}
-                    current={api.pricePerCall}
-                    busy={change.state.pending}
-                    onType={(price) => setEditing({ apiId: api.apiId, price })}
-                    onSave={(price) => update(api, price, api.active, "Price changed")}
-                    onCancel={() => setEditing(undefined)}
-                  />
-                ) : null}
-                {changing?.apiId === api.apiId ? (
-                  <TxState explorer={deployment.explorer} {...change.state} done={changing.done} />
-                ) : null}
               </li>
             );
           })}
@@ -161,7 +170,7 @@ export function ApisCard({
       )}
       {apis.some((api) => api.active) ? (
         <p className="dim small">
-          Pausing stops new sessions. Sessions already open keep working until they expire, and you keep settling them.
+          Pausing turns new apps away. The ones already approved keep working until they expire.
         </p>
       ) : null}
     </section>
@@ -175,8 +184,21 @@ export function ApisCard({
  * for that listing does by itself.
  */
 function SiteStatus({ api }: { api: Provider }): React.ReactElement {
+  if (api.check === "confirmed") {
+    return (
+      <p className="small">
+        Buyers find it <a href={`#/providers?api=${api.apiId}`}>under Providers</a>. Put your link on your own site, so
+        that they start from the right one.
+        {api.said?.description === undefined ? (
+          <>
+            {" "}
+            It does not say what it does yet. <a href="#/seller/gate">Add that</a>
+          </>
+        ) : null}
+      </p>
+    );
+  }
   const text = {
-    confirmed: `${api.site} says this listing is its own, so buyers find it under Providers. Put your link on your site, so that they start from the right one.`,
     checking: "Asking your site whether this listing is its own.",
     unknown: "Your site has not been asked about this listing yet. Reload the page in a minute.",
     private: "Buyers are warned about this listing, because its address only works on your own machine or network.",
@@ -185,8 +207,7 @@ function SiteStatus({ api }: { api: Provider }): React.ReactElement {
       api.names === undefined ? "on another contract" : `#${api.names}`
     }. If this is the one you want, start the gate there with NF_API_ID=${api.apiId}.`,
   }[api.check];
-  const quiet = api.check === "confirmed" || api.check === "checking";
-  return <p className={quiet ? "small" : "notice warn small"}>{text}</p>;
+  return <p className={api.check === "checking" ? "small" : "notice warn small"}>{text}</p>;
 }
 
 function PriceForm({

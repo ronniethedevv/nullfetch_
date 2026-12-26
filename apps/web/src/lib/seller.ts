@@ -110,8 +110,11 @@ export function problemFor(problems: ListingProblem[], field: ListingProblem["fi
 export function gateEnv(options: { apiId: bigint; origin: string; upstream: string; rpcUrl: string }): string {
   return [
     `NF_API_ID=${options.apiId.toString(10)}`,
-    `NF_PUBLIC_ORIGIN=${options.origin}`,
     `BNB_SMART_CHAIN_TESTNET_RPC_URL=${options.rpcUrl}`,
+    "",
+    "# Exactly the address buyers call. They sign it, so with any",
+    "# other one here every request is refused with a 401.",
+    `NF_PUBLIC_ORIGIN=${options.origin}`,
     "",
     "# Where your API listens, and what buyers may call on it.",
     `NF_UPSTREAM_URL=${options.upstream}`,
@@ -124,6 +127,20 @@ export function gateEnv(options: { apiId: bigint; origin: string; upstream: stri
     'NF_UPSTREAM_HEADERS={}   # if your API needs a key: {"x-api-key":"..."}',
   ].join("\n");
 }
+
+/** What the API does, for `NF_DESCRIPTION`. Its example is on the route list above, or the gate would not start. */
+export const DESCRIPTION_FILE = `{
+  "description": "Weather for any city.",
+  "limits": "60 calls a minute.",
+  "examples": [
+    {
+      "description": "The weather in a city now.",
+      "request": "GET /v1/now?city=Lagos",
+      "answer": { "celsius": 31 }
+    }
+  ]
+}
+`;
 
 /** From nothing to a running gate. It is not on npm, so it runs from the repository. */
 export const GATE_COMMANDS = [

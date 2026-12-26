@@ -1,19 +1,14 @@
 import { useState } from "react";
 import { useApis } from "../hooks/useVaultReads.ts";
-import { useLinkedApi } from "../hooks/useLinkedApi.ts";
 import { useProviders } from "../hooks/useProviders.ts";
-import { ProviderIdentity } from "../components/ProviderIdentity.tsx";
+import { Answering } from "../components/Answering.tsx";
+import { useDeployment } from "../components/Deployment.tsx";
+import { ProviderIdentity, ProviderNextStep } from "../components/ProviderIdentity.tsx";
 import { ReadNotice } from "../components/ReadNotice.tsx";
-import { CopyButton } from "../components/Value.tsx";
-import { CHAIN } from "../config/rpc.ts";
-import { readDeployment } from "../lib/deployment.ts";
 import { formatAmount } from "../lib/format.ts";
-import { matchesSearch, providerLink, splitByCheck } from "../lib/providers.ts";
+import { cheapest, matchesSearch, splitByCheck } from "../lib/providers.ts";
 import type { Provider } from "../lib/providers.ts";
 import { TOKEN_DECIMALS } from "../lib/token.ts";
-
-/** Past this the card is a price list, and the site has the whole of it. */
-const ROUTES_SHOWN = 6;
 
 /**
  * Everyone selling through NullFetch, for someone deciding who to pay. No wallet needed.
@@ -21,41 +16,18 @@ const ROUTES_SHOWN = 6;
  * Anyone can register a listing, so what a buyer sees without asking is only what the sites themselves
  * have confirmed. The rest is one press away and says what is wrong with each. Nobody can buy a better
  * place: confirmed listings are in the order of their addresses.
+ *
+ * A card says what a provider does, what it costs and whether it answers. Everything else is on the
+ * provider's own page.
  */
 export function ProvidersScreen(): React.ReactElement {
-  const state = readDeployment(CHAIN.id);
-  const deployment = state.status === "ready" ? state.deployment : undefined;
+  const deployment = useDeployment();
   const { apis, isLoading, error } = useApis(deployment?.vault);
   const providers = useProviders(deployment, apis);
-  const linked = useLinkedApi();
   const [search, setSearch] = useState("");
   const [showRest, setShowRest] = useState(false);
 
   if (deployment === undefined) return <></>;
-  const { explorer } = deployment;
-
-  if (linked !== undefined) {
-    const provider = providers.find(({ apiId }) => apiId === linked);
-    return (
-      <>
-        <ReadNotice failed={error !== null} />
-        {provider !== undefined ? (
-          <ProviderCard provider={provider} explorer={explorer} />
-        ) : (
-          <p className="dim" role="status">
-            {isLoading
-              ? "Reading the listing."
-              : error !== null
-                ? "This listing could not be read. Reload the page in a minute."
-                : `There is no listing #${linked}.`}
-          </p>
-        )}
-        <p>
-          <a href="#/providers">See every provider</a>
-        </p>
-      </>
-    );
-  }
 
   const { confirmed, rest } = splitByCheck(providers.filter(({ active }) => active));
   const found = confirmed.filter((provider) => matchesSearch(provider, search));
@@ -66,7 +38,7 @@ export function ProvidersScreen(): React.ReactElement {
     <>
       <ReadNotice failed={error !== null} />
       <label className="search">
-        Search by address, name or route
+        Search by address, name, route or what it does
         <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
       </label>
 
@@ -85,112 +57,77 @@ export function ProvidersScreen(): React.ReactElement {
                 : "No provider is confirmed yet."}
         </p>
       ) : (
-        found.map((provider) => (
-          <ProviderCard key={provider.apiId.toString(10)} provider={provider} explorer={explorer} />
-        ))
+        found.map((provider) => <ProviderCard key={provider.apiId.toString(10)} provider={provider} />)
       )}
-
-      {!checking && rest.length > 0 ? (
-        <section className="card">
-          <h2>Not confirmed</h2>
-          <p>
-            {rest.length === 1 ? "One more listing" : `${rest.length} more listings`}. No site says any of these is its
-            own. Some are tests or offline, and any of them could be a copy of a real provider.
-          </p>
-          <button type="button" className="ghost" aria-expanded={showRest} onClick={() => setShowRest(!showRest)}>
-            {showRest ? "Hide them" : "Show them"}
-          </button>
-          {showRest ? (
-            <ul className="app-rows">
-              {rest
-                .filter((provider) => matchesSearch(provider, search))
-                .map((provider) => (
-                  <li key={provider.apiId.toString(10)} className="app-row">
-                    <ProviderIdentity provider={provider} explorer={explorer} />
-                    <NextStep provider={provider} />
-                  </li>
-                ))}
-            </ul>
-          ) : null}
-        </section>
-      ) : null}
 
       <section className="card split">
         <div>
-          <h2>What confirmed means</h2>
+          <h2>Confirmed by the site itself</h2>
           <p>
-            Anyone can register a listing, under any name and any address. So NullFetch asks the site at each address
-            which listing is its own, and only the owner of that site can change the answer. A lookalike address can
-            still confirm its own listing, so read the address letter by letter. It does not say a provider is honest or
-            any good, and nobody at NullFetch has picked them.
+            Anyone can register a listing under any name and address, so NullFetch asks the site at each address which
+            listing is its own. A lookalike address can confirm its own too, so read it letter by letter. None of this
+            says that a provider is honest or any good.
           </p>
+          {!checking && rest.length > 0 ? (
+            <button type="button" className="ghost" aria-expanded={showRest} onClick={() => setShowRest(!showRest)}>
+              {showRest
+                ? "Hide the ones not confirmed"
+                : `Show ${rest.length === 1 ? "one" : rest.length} not confirmed`}
+            </button>
+          ) : null}
         </div>
-        <a className="btn" href="#/seller">
+        <a className="btn" href="#/seller/add">
           List your API
         </a>
       </section>
+
+      {showRest && !checking ? (
+        <section className="card">
+          <h2>Not confirmed</h2>
+          <p>
+            No site says any of these is its own. Some are tests or offline. Any could be a copy of a real provider.
+          </p>
+          <ul className="app-rows">
+            {rest
+              .filter((provider) => matchesSearch(provider, search))
+              .map((provider) => (
+                <li key={provider.apiId.toString(10)} className="app-row">
+                  <ProviderIdentity provider={provider} explorer={deployment.explorer} />
+                  <ProviderNextStep provider={provider} />
+                </li>
+              ))}
+          </ul>
+        </section>
+      ) : null}
     </>
   );
 }
 
-function ProviderCard({ provider, explorer }: { provider: Provider; explorer: string }): React.ReactElement {
-  const { routes, pricePerCall, docs, active, apiId, check } = provider;
-  const price = (units: number): string => `${formatAmount(pricePerCall * BigInt(units), TOKEN_DECIMALS)} cUSDC`;
+function ProviderCard({ provider }: { provider: Provider }): React.ReactElement {
+  const { site, name, apiId, said } = provider;
+  const { price, varies } = cheapest(provider);
+  const page = `#/providers?api=${apiId}`;
   return (
     <section className="card">
-      <ProviderIdentity provider={provider} explorer={explorer} heading="h2" brief />
-      {routes.length === 0 ? (
-        <p className="small">{price(1)} a call, or a multiple of it for some routes.</p>
-      ) : (
-        <ul className="prices">
-          {routes.slice(0, ROUTES_SHOWN).map(({ method, path, units }) => (
-            <li key={`${method} ${path}`}>
-              <code>
-                {method === "any" ? "" : `${method} `}
-                {path}
-              </code>
-              <span>{price(units)}</span>
-            </li>
-          ))}
-          {routes.length > ROUTES_SHOWN ? (
-            <li className="dim">
-              and {routes.length - ROUTES_SHOWN} more, at {provider.site}/nf/info
-            </li>
-          ) : null}
-        </ul>
-      )}
-      {active ? null : <p className="notice err small">This provider is taking no new apps at the moment.</p>}
-      <div className="buttons">
-        {active ? <NextStep provider={provider} /> : null}
-        {check === "confirmed" ? (
-          <CopyButton text={providerLink(apiId, window.location.origin)} label="Copy a link to this" />
-        ) : null}
-        {docs === undefined ? null : (
-          <a className="btn" href={docs} target="_blank" rel="noreferrer noopener">
-            Documentation
-          </a>
-        )}
+      <div className="row-head">
+        <h2 className="site">
+          <a href={page}>{site}</a>
+        </h2>
+        <span className="pill ok">Confirmed by this site</span>
+      </div>
+      <p className="saying">&quot;{said?.description ?? name}&quot;</p>
+      <div className="spread">
+        <p className="terms">
+          <span>
+            {varies ? "From " : ""}
+            {formatAmount(price, TOKEN_DECIMALS)} cUSDC a call
+          </span>
+          <Answering said={said} />
+        </p>
+        <a className="btn" href={page}>
+          See what it sells
+        </a>
       </div>
     </section>
-  );
-}
-
-/** A listing the site has disowned leads to the one it named, and nowhere else. */
-function NextStep({ provider: { check, apiId, names, site } }: { provider: Provider }): React.ReactElement | null {
-  if (check === "confirmed") {
-    return (
-      <a className="btn primary" href={`#/buyer?api=${apiId}`}>
-        Approve an app
-      </a>
-    );
-  }
-  const { href, text } =
-    check === "other"
-      ? { href: `#/providers?api=${names}`, text: `See the listing ${site} names` }
-      : { href: `#/buyer?api=${apiId}`, text: "Approve it anyway" };
-  return check === "checking" || (check === "other" && names === undefined) ? null : (
-    <p className="small">
-      <a href={href}>{text}</a>
-    </p>
   );
 }

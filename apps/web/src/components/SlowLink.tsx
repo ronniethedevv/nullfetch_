@@ -25,10 +25,9 @@ export function SlowLink({
         <span>My connection is slow</span>
       </label>
       <p className="dim small">
-        Nym's client sends filler all the time, so that someone watching your connection cannot tell when you really
-        send something. That needs about 1.5 megabits a second of upload, and with less, calls get stuck. Turning this
-        on stops most of the filler. The other side still does not see your address, but someone watching your
-        connection can tell more easily when you send.
+        For uploads below about 1.5 megabits a second, where calls get stuck. Nym then stops most of the filler that
+        hides when you send, so someone watching your connection can tell more easily. The other side still does not see
+        your address.
       </p>
     </>
   );

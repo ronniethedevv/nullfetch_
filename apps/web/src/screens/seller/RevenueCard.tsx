@@ -12,7 +12,7 @@ import type { Deployment } from "../../lib/deployment.ts";
  * What the seller has earned, which is the one number only they can read.
  *
  * It is a single encrypted total across every API this seller owns, because the contract keeps it
- * per address rather than per API. The card says so: a per-listing figure would be an invention, and
+ * per address rather than per API. The heading says so: a per-listing figure would be an invention, and
  * inventing a number on a money screen is the one thing not to do here.
  */
 export function RevenueCard({
@@ -36,7 +36,7 @@ export function RevenueCard({
           <EncryptedAmount amount={reveal.read(handle)} decimals={TOKEN_DECIMALS} /> <span className="unit">cUSDC</span>
         </p>
         <p className="dim small">
-          Only you can read this. The contract keeps one total per seller, not one per listing.
+          Only you can read it{reveal.unlocked ? "." : ". One signature shows it for 24 hours, and spends nothing."}
         </p>
       </div>
 
@@ -47,29 +47,22 @@ export function RevenueCard({
         still empty their balance. Hiding this button behind Show would have made a signature from
         a third-party service a precondition for getting paid.
       */}
-      <div className="split-side">
-        <div className="buttons">
-          {!reveal.unlocked && (
-            <button type="button" onClick={reveal.unlock} disabled={reveal.busy || handle === undefined}>
-              {reveal.busy ? "Check your wallet" : "Show"}
-            </button>
-          )}
-          <button
-            type="button"
-            className="ghost"
-            disabled={withdrawal.state.pending}
-            onClick={() =>
-              withdrawal.send({ address: deployment.vault, abi: VAULT_ABI, functionName: "withdrawRevenue" })
-            }
-          >
-            Withdraw revenue
-          </button>
-        </div>
+      <div className="buttons">
         {!reveal.unlocked && (
-          <p className="dim small">
-            One signature unlocks your numbers for 24 hours. It approves nothing and spends nothing.
-          </p>
+          <button type="button" onClick={reveal.unlock} disabled={reveal.busy || handle === undefined}>
+            {reveal.busy ? "Check your wallet" : "Show"}
+          </button>
         )}
+        <button
+          type="button"
+          className="ghost"
+          disabled={withdrawal.state.pending}
+          onClick={() =>
+            withdrawal.send({ address: deployment.vault, abi: VAULT_ABI, functionName: "withdrawRevenue" })
+          }
+        >
+          Withdraw revenue
+        </button>
       </div>
 
       <RevealNotice reveal={reveal} />

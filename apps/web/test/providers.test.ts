@@ -6,11 +6,14 @@ import type { SiteInfo } from "@nullfetch/client";
 import { apiFromHash } from "../src/lib/approve-link.ts";
 import {
   canApprove,
+  cheapest,
   checkProviders,
+  describeAnswer,
   describeCheck,
   matchesSearch,
   optionLabel,
   providerLink,
+  requestText,
   splitByCheck,
 } from "../src/lib/providers.ts";
 import type { SiteCheck } from "../src/lib/providers.ts";
@@ -59,8 +62,21 @@ describe("telling a provider from a copy", () => {
     const report = readSiteReport({ sites: [site("10")] });
     const [real, copy] = checkProviders([listing(10n), listing(11n, { owner: IMPOSTOR })], DEPLOYMENT, report);
 
-    expect(real).toMatchObject({ check: "confirmed", site: "api.example.com", routes: [{ path: "/v1/*", units: 2 }] });
-    expect(copy).toMatchObject({ check: "other", names: 10n, routes: [] });
+    expect(real).toMatchObject({
+      check: "confirmed",
+      site: "api.example.com",
+      said: { routes: [{ path: "/v1/*", units: 2 }] },
+    });
+    expect(copy).toMatchObject({ check: "other", names: 10n });
+  });
+
+  // They are about another listing, so on the copy's page they would read as if the site had vouched for it.
+  it("keeps what the site says to the listing it confirms", () => {
+    const report = readSiteReport({ sites: [site("10", { description: "Weather for any city." })] });
+    expect(checkOf(10n, report).said?.description).toBe("Weather for any city.");
+    for (const other of [checkOf(11n, report), checkOf(10n, "checking"), checkOf(10n, undefined)]) {
+      expect(other.said).toBeUndefined();
+    }
   });
 
   it("gains nothing for a copy that was registered first", () => {
@@ -152,9 +168,10 @@ describe("how a listing is shown", () => {
     ]);
   });
 
-  it("finds a listing by address, name, route, owner or number", () => {
-    const provider = checkOf(10n, readSiteReport({ sites: [site("10")] }), { name: "Weather data" });
-    for (const search of ["", "EXAMPLE.com", "weather", "data api.", "/v1/", "get /v1", "0xbfab", "#10"]) {
+  it("finds a listing by address, name, what it does, route, owner or number", () => {
+    const said = site("10", { description: "Rain and wind for any city." });
+    const provider = checkOf(10n, readSiteReport({ sites: [said] }), { name: "Weather data" });
+    for (const search of ["", "EXAMPLE.com", "weather", "data api.", "wind CITY", "/v1/", "get /v1", "0xbfab", "#10"]) {
       expect(matchesSearch(provider, search), search).toBe(true);
     }
     expect(matchesSearch(provider, "weather maps")).toBe(false);
@@ -164,6 +181,49 @@ describe("how a listing is shown", () => {
     const checks: SiteCheck[] = ["confirmed", "other", "unanswered", "private", "checking", "unknown"];
     const good = checks.filter((check) => describeCheck({ check, site: "api.example.com" }).tone === "ok");
     expect(good).toEqual(["confirmed"]);
+  });
+});
+
+describe("what a provider's page says", () => {
+  const NOW = 1_800_000_000_000;
+  const costing = (...units: number[]) => {
+    const routes = units.map((each) => ({ method: "GET", path: `/${each}`, units: each }));
+    return cheapest(checkOf(10n, readSiteReport({ sites: [site("10", { routes })] })));
+  };
+
+  it("names the cheapest price, and says when a call can cost more", () => {
+    expect(costing(1)).toEqual({ price: 1000n, varies: false });
+    expect(costing(3, 3)).toEqual({ price: 3000n, varies: false });
+    expect(costing(5, 1)).toEqual({ price: 1000n, varies: true });
+    // Nothing is known about its routes, so nothing is promised about them.
+    expect(cheapest(checkOf(10n, undefined))).toEqual({ price: 1000n, varies: true });
+    expect(costing()).toEqual({ price: 1000n, varies: true });
+  });
+
+  it("says how fast an answer was and always how long ago", () => {
+    const answer = (ms: number, ago: number) => describeAnswer({ asked: { at: NOW - ago, ms } }, NOW);
+    expect(answer(240, 0)).toEqual({ live: true, text: "Answered in 240 ms, just now" });
+    expect(answer(999, 60_000)).toEqual({ live: true, text: "Answered in 999 ms, 1 minute ago" });
+    expect(answer(1_000, 660_000)).toEqual({ live: true, text: "Answered in 1.0 s, 11 minutes ago" });
+    expect(answer(240, 900_000)).toEqual({ live: false, text: "Answered in 240 ms, 15 minutes ago" });
+  });
+
+  it("does not call a provider live that turns calls away, or that nobody timed", () => {
+    const asked = { at: NOW, ms: 240 };
+    expect(describeAnswer({ asked, takingCalls: false }, NOW)).toEqual({
+      live: false,
+      text: "Not taking calls when asked just now",
+    });
+    expect(describeAnswer({ asked, takingCalls: true }, NOW)?.live).toBe(true);
+    expect(describeAnswer({ takingCalls: true }, NOW)).toBeUndefined();
+  });
+
+  it("shows an example the way it goes over the wire", () => {
+    expect(requestText({ method: "GET", path: "/v1/now?city=Lagos" })).toBe("GET /v1/now?city=Lagos");
+    const headers = { "content-type": "application/json", accept: "application/json" };
+    expect(requestText({ method: "POST", path: "/v1/search", headers, body: '{\n  "name": "San"\n}' })).toBe(
+      'POST /v1/search\ncontent-type: application/json\naccept: application/json\n\n{\n  "name": "San"\n}',
+    );
   });
 });
 
@@ -226,7 +286,12 @@ describe("a link to a listing", () => {
 });
 
 describe("the server's part of it", () => {
-  const info = (apiId: bigint): SiteInfo => ({ listing: { ...DEPLOYMENT, apiId }, routes: [] });
+  const info = (apiId: bigint, over: Partial<SiteInfo> = {}): SiteInfo => ({
+    listing: { ...DEPLOYMENT, apiId },
+    routes: [],
+    examples: [],
+    ...over,
+  });
 
   it("asks each public site once, whatever the number of listings that name it", async () => {
     const asked: string[] = [];
@@ -248,9 +313,62 @@ describe("the server's part of it", () => {
 
     expect(asked).toEqual([ORIGIN, "https://quiet.example.com"]);
     const report = readSiteReport(await answer.json());
-    expect(report.get(ORIGIN)).toEqual(info(10n));
+    expect(report.get(ORIGIN)).toMatchObject(info(10n));
     expect(report.has("https://quiet.example.com")).toBe(true);
     expect(report.get("https://quiet.example.com")).toBeUndefined();
+  });
+
+  it("passes on what each site said about itself, with when it was asked and how long it took", async () => {
+    const said: Partial<SiteInfo> = {
+      description: "Weather for any city.",
+      limits: "60 calls a minute.",
+      docs: "https://docs.example.com/",
+      routes: [{ method: "GET", path: "/v1/*", units: 2 }],
+      examples: [{ description: "Now.", method: "GET", path: "/v1/now", units: 2, answer: "31" }],
+      maxBodyBytes: 1024,
+      takingCalls: false,
+      takesX402: true,
+    };
+    let now = Date.UTC(2026, 11, 26);
+    const answer = await createProvidersHandler({
+      endpoints: async () => [ORIGIN],
+      ask: async () => {
+        now += 240;
+        return info(10n, said);
+      },
+      now: () => now,
+    })();
+
+    const report = readSiteReport(await answer.json());
+    expect(report.get(ORIGIN)).toEqual({ ...info(10n, said), asked: { at: Date.UTC(2026, 11, 26), ms: 240 } });
+  });
+
+  // The host sends no more than 4.5 MB, and one seller must not be able to use it up for the rest.
+  it("still fits when every site says the most it can, and gives up examples before routes", async () => {
+    const most = info(10n, {
+      routes: Array.from({ length: 50 }, (_, index) => ({ method: "GET", path: `/v1/${index}`, units: 1 })),
+      examples: Array.from({ length: 50 }, (_, index) => ({
+        description: "é".repeat(500),
+        method: "GET",
+        path: `/v1/${index}`,
+        units: 1,
+        answer: "x".repeat(4_000),
+      })),
+    });
+    const sites = Array.from({ length: 500 }, (_, index) => `https://s${index}.example.com`);
+    const answer = await createProvidersHandler({ endpoints: async () => sites, ask: async () => most })();
+
+    const text = await answer.text();
+    expect(Buffer.byteLength(text)).toBeLessThan(3_100_000);
+    const report = readSiteReport(JSON.parse(text));
+    expect(report.size).toBe(500);
+    for (const said of report.values()) {
+      expect(said?.routes).toHaveLength(50);
+      expect(said?.examples.length).toBeLessThan(3);
+    }
+
+    const alone = await createProvidersHandler({ endpoints: async () => [ORIGIN], ask: async () => most })();
+    expect(readSiteReport(await alone.json()).get(ORIGIN)).toMatchObject(most);
   });
 
   it("shares one round of questions between everyone who asks within a minute", async () => {

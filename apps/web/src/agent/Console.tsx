@@ -300,15 +300,21 @@ export function Console(): React.ReactElement {
         <header className="title">
           <h1>Agent console</h1>
           <p>
-            An agent calls a paid API with a session key and no wallet. This page does the same thing in front of you:
-            it signs one request, sends it through the Nym mixnet, and then asks the seller what address it saw.
+            An agent pays for API calls with a session key and no wallet. Do the same here: sign one request, send it
+            through the Nym mixnet, and see what address reached the seller.
           </p>
-          <p className="dim small">
-            The session string stays in this tab's memory and is gone when you close it. Nym's client keeps a throwaway
-            key in this browser for the connection. Every connection makes a new one, and old ones are cleared. The
-            page's own security policy names no host for the seller, so a request to it is refused rather than sent, and
-            the only way this page reaches the seller is through the mixnet.
-          </p>
+          <details className="more">
+            <summary>What this page keeps, and why nothing goes around the mixnet</summary>
+            <p>
+              The session string stays in this tab's memory and is gone when you close it. Nym's client keeps a
+              throwaway key in this browser for the connection. Every connection makes a new one, and old ones are
+              cleared.
+            </p>
+            <p>
+              The page's own security policy names no host for the seller, so a direct request to it is refused rather
+              than sent.
+            </p>
+          </details>
         </header>
 
         <TunnelCard
@@ -336,24 +342,20 @@ export function Console(): React.ReactElement {
               onChange={(event) => setSellerOrigin(event.target.value)}
             />
           </label>
-          <p className="dim small">
-            The origin only, with no path. A routed call has to be https on port 443: that is what Nym's exit policy
-            accepts, and plain http would be readable at the exit gateway.
-          </p>
-          {demoSeller !== undefined && sellerOrigin === demoSeller.origin && (
+          {demoSeller !== undefined && sellerOrigin === demoSeller.origin ? (
             <p className="dim small">
-              This is the demo seller, listing #{demoSeller.apiId}. To pay it, open an app for that listing on{" "}
-              <a href="/#/buyer">the buyer page</a> and paste its session string below.
+              This is the demo seller, listing #{demoSeller.apiId}. To pay it,{" "}
+              <a href={`/#/buyer?api=${demoSeller.apiId}`}>approve an app</a> and paste its session string below.
+            </p>
+          ) : (
+            // Said here rather than only in the README, because this is the field a reader fills in before
+            // finding out. A seller on your own machine cannot stand in: 127.0.0.1 is the gateway's own machine
+            // by the time the call gets there. The port and the scheme are what Nym's exit policy accepts.
+            <p className="dim small">
+              An https address on port 443, with no path. One on your own machine will not do, because the call leaves
+              the mixnet at a gateway elsewhere.
             </p>
           )}
-          {/* Said here rather than only in the README, because this is the field a reader fills in before
-              finding out. A seller on your own machine cannot stand in: the call leaves the mixnet at a
-              remote gateway, and 127.0.0.1 there is that gateway's own machine. */}
-          <p className="dim small">
-            Any seller here has to be reachable on the public internet. One running on your own machine will not do,
-            because the call leaves the mixnet at a gateway elsewhere, and a local address means that gateway's own
-            machine when it arrives.
-          </p>
 
           <label>
             Session string
@@ -367,8 +369,7 @@ export function Console(): React.ReactElement {
             />
           </label>
           <p className="dim small">
-            The one-time string the buyer dashboard shows when it opens an app. Anyone holding it can spend up to that
-            app's cap.
+            Shown once, when you approve an app. Anyone holding it can spend up to that app's cap.
           </p>
 
           <fieldset>
@@ -384,10 +385,12 @@ export function Console(): React.ReactElement {
               </label>
             </div>
           </fieldset>
-          <p className="dim small">
-            Direct is here for the comparison, and it does not work: this page refuses to open a direct connection to
-            the seller, and the browser refuses it as well. Try it and read what comes back.
-          </p>
+          {route === "direct" ? (
+            <p className="dim small">
+              This does not work, and is here to show that it does not: the page refuses a direct connection to the
+              seller, and so does the browser.
+            </p>
+          ) : null}
 
           <div className="row">
             <button type="button" className="primary" disabled={!canSend} onClick={() => void onSend()}>
@@ -405,9 +408,7 @@ export function Console(): React.ReactElement {
         <div className="card w5 fill">
           <h2>Where the seller thinks you are</h2>
           <p className="dim small">
-            Your own address comes from an echo service, asked directly. The seller's view comes from its own
-            /nf/whoami, asked through the same route as the calls, so the second address is what the seller says it saw
-            rather than a guess about what it can see.
+            Asks an echo service for your own address directly, and the seller for the one it sees through the mixnet.
           </p>
           <div className="row">
             <button
@@ -472,8 +473,8 @@ function TunnelCard(props: {
       {phase === "idle" ? (
         <>
           <p>
-            Connecting downloads Nym's client as WebAssembly, around 28 MB, and then builds a route through the mixnet.
-            The first connection takes several seconds.
+            Connecting downloads Nym's client, around 28 MB, and then builds a route through the mixnet. The first
+            connection takes several seconds.
           </p>
           <SlowLink checked={slowLink} disabled={false} onChange={onSlowLink} />
           <div className="row">

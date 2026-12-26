@@ -8,14 +8,11 @@ export function ConnectCard({ children, note }: { children: ReactNode; note: str
       <div>
         <h2>Connect a wallet</h2>
         <p>{children}</p>
-        <p className="dim small">{note}</p>
-      </div>
-      <div className="split-side">
-        <ConnectButton primary />
         <p className="dim small">
-          New here? <a href="#/how">How it works</a> needs no wallet.
+          {note} New here? <a href="#/how">How it works</a> needs no wallet.
         </p>
       </div>
+      <ConnectButton primary />
     </section>
   );
 }
