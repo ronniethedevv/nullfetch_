@@ -45,13 +45,18 @@ async function open(context, width, path) {
   const page = await context.newPage();
   const heard = complaints(page);
   await page.goto(origin + path, { waitUntil: "load" });
-  await page.waitForTimeout(3000);
-  const { words, over } = await page.evaluate(() => ({
-    words: (document.querySelector("main") ?? document.body).innerText.split(/\s+/).length,
-    over: document.documentElement.scrollWidth - innerWidth,
-  }));
+  // What is read from the chain can take a few seconds, and what goes wrong goes wrong in the first few.
+  const filled = () => (document.querySelector("main") ?? document.body).innerText.split(/\s+/).length > 20;
+  const [read] = await Promise.all([
+    page.waitForFunction(filled, undefined, { timeout: 20_000 }).then(
+      () => true,
+      () => false,
+    ),
+    page.waitForTimeout(3000),
+  ]);
+  const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   const problems = [
-    ...(words > 20 ? [] : [`only ${words} words`]),
+    ...(read ? [] : ["next to nothing on it after 20 seconds"]),
     ...(over > 0 ? [`scrolls ${over} px sideways`] : []),
     ...heard,
   ];
