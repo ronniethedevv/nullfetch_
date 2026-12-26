@@ -344,6 +344,13 @@
   font-size: 12px;
   font-weight: 400;
 }
+/* Two to a row on a narrow phone, where the unit would drop below the longest number. */
+@media (max-width: 400px) {
+  .kpis dd {
+    font-size: 20px;
+    line-height: 31px;
+  }
+}
 .panel-head {
   display: flex;
   flex-wrap: wrap;
@@ -632,6 +639,12 @@ pre.shot b {
 
 /* ---- attacks ------------------------------------------------------------- */
 
+/* Below both numbers, and no wider than its words. */
+#attacks .go {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin-top: 0;
+}
 @media (min-width: 900px) {
   #attacks .tally {
     grid-template-columns: 5fr 7fr;
