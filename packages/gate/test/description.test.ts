@@ -106,10 +106,14 @@ describe("what a seller says about their API", () => {
   // Someone can name the wrong file, and `.env` is beside this one.
   it("says where a file goes wrong and not what is in it", async () => {
     await expect(async () => readDescription(await file("SETTLER_PRIVATE_KEY=0x12"), ROUTES)).rejects.toThrow(
-      /about\.json is not valid JSON\.$/,
+      /about\.json is not valid JSON: Unexpected token 'S'\.$/,
     );
     await expect(async () => readDescription(await file('{\n  "limits": "x",\n}'), ROUTES)).rejects.toThrow(
-      /is not valid JSON \(line 3 column 1\)\.$/,
+      /is not valid JSON: line 3 column 1\.$/,
+    );
+    // A comma after the last example, for which there is no line to give.
+    await expect(async () => readDescription(await file('{ "examples": [{}, ] }'), ROUTES)).rejects.toThrow(
+      /is not valid JSON: Unexpected token '\]'\.$/,
     );
     expect(() => readDescription("./absent.json", ROUTES)).toThrow(/could not be read: \.\/absent\.json/);
   });

@@ -39,9 +39,10 @@ export function readDescription(setting: string, routes: RouteTable): ApiDescrip
   try {
     value = JSON.parse(raw);
   } catch (error) {
-    // Where it is, and none of what is there: a setting that names the wrong file could name a private one.
-    const place = /\(line \d+ column \d+\)/.exec((error as Error).message)?.[0];
-    throw new GateStartupError(`${where} is not valid JSON${place === undefined ? "" : ` ${place}`}.`);
+    // Where it goes wrong, or on which one character. The rest of the message quotes the file, and a setting that
+    // names the wrong file could name a private one.
+    const hint = /line \d+ column \d+|Unexpected token '.'/u.exec((error as Error).message)?.[0];
+    throw new GateStartupError(`${where} is not valid JSON${hint === undefined ? "" : `: ${hint}`}.`);
   }
   return checkDescription(value, routes, where);
 }
