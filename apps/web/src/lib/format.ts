@@ -72,21 +72,26 @@ export function explorerAddress(explorer: string, address: string): string {
 }
 
 /**
- * A time in the future, in words, for an expiry or a settlement window.
+ * A time in the future, in words, to go beside the date itself.
  *
- * Rounded down to the unit shown: "in 2 hours" while 2 hours 59 minutes remain is the reading
- * that cannot mislead a buyer into thinking they have longer than they do.
+ * Two units from an hour up. "In 1 hour" with 1 hour 58 minutes left brings back someone who is waiting for a session to
+ * close an hour early, and rounding up tells someone with an expiry that they have longer than they do.
  */
 export function timeUntil(target: Date, now: Date = new Date()): string {
   const seconds = Math.floor((target.getTime() - now.getTime()) / 1000);
   if (seconds <= 0) return "now";
   if (seconds < 60) return `in ${seconds}s`;
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `in ${minutes} minute${minutes === 1 ? "" : "s"}`;
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `in ${hours} hour${hours === 1 ? "" : "s"}`;
   const days = Math.floor(hours / 24);
-  return `in ${days} day${days === 1 ? "" : "s"}`;
+  if (hours === 0) return `in ${units(minutes, "minute")}`;
+  if (days === 0) return `in ${units(hours, "hour", minutes % 60, "minute")}`;
+  return `in ${units(days, "day", hours % 24, "hour")}`;
+}
+
+function units(count: number, unit: string, rest = 0, smaller = ""): string {
+  const words = `${count} ${unit}${count === 1 ? "" : "s"}`;
+  return rest === 0 ? words : `${words} ${units(rest, smaller)}`;
 }
 
 /** A size in the unit a person would use, as in 1 MB or 64 KB. */

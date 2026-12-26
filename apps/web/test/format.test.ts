@@ -110,14 +110,17 @@ describe("sizes", () => {
 describe("time", () => {
   const now = new Date("2026-12-20T12:00:00Z");
 
-  // Rounded down to the unit shown: "in 2 hours" with 2h59m left is the reading that cannot make
-  // a buyer think they have longer than they do.
-  it("rounds down to the unit it shows", () => {
-    expect(timeUntil(new Date("2026-12-20T14:59:00Z"), now)).toBe("in 2 hours");
+  // It stands beside a time the reader waits for, so "in 1 hour" with 1 hour 58 minutes left would bring them back early.
+  it("gives the minutes with the hours, and the hours with the days", () => {
+    expect(timeUntil(new Date("2026-12-20T13:58:20Z"), now)).toBe("in 1 hour 58 minutes");
+    expect(timeUntil(new Date("2026-12-20T14:01:00Z"), now)).toBe("in 2 hours 1 minute");
     expect(timeUntil(new Date("2026-12-20T13:00:00Z"), now)).toBe("in 1 hour");
+    expect(timeUntil(new Date("2026-12-21T11:59:59Z"), now)).toBe("in 23 hours 59 minutes");
+    expect(timeUntil(new Date("2026-12-21T12:59:00Z"), now)).toBe("in 1 day");
+    expect(timeUntil(new Date("2026-12-23T14:00:00Z"), now)).toBe("in 3 days 2 hours");
     expect(timeUntil(new Date("2026-12-20T12:01:30Z"), now)).toBe("in 1 minute");
+    expect(timeUntil(new Date("2026-12-20T12:59:59Z"), now)).toBe("in 59 minutes");
     expect(timeUntil(new Date("2026-12-20T12:00:30Z"), now)).toBe("in 30s");
-    expect(timeUntil(new Date("2026-12-23T12:00:00Z"), now)).toBe("in 3 days");
   });
 
   it("says now for a time that has passed", () => {
