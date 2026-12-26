@@ -1,6 +1,6 @@
+import { describeAnswer } from "@nullfetch/client";
 import type { SiteAnswer } from "@nullfetch/client";
 import { useNow } from "../hooks/useNow.ts";
-import { describeAnswer } from "../lib/providers.ts";
 
 /** Whether a provider answered when it was last asked, how fast, and how long ago that was. */
 export function Answering({ said }: { said: SiteAnswer | undefined }): React.ReactElement | null {

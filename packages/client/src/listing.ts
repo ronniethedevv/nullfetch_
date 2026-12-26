@@ -186,8 +186,9 @@ function sample(value: unknown): string | undefined {
   return text === "" ? undefined : upTo(MOST_SAMPLE, text.replace(/[^\P{C}\n\t]/gu, ""));
 }
 
+/** Never cut through the middle of a character: half of one makes some programs refuse the whole text. */
 function upTo(most: number, text: string): string {
-  return text.length <= most ? text : `${text.slice(0, most - 1)}…`;
+  return text.length <= most ? text : `${text.slice(0, most - 1).replace(/\p{Cs}$/u, "")}…`;
 }
 
 /**
@@ -232,10 +233,57 @@ export function readSiteReport(value: unknown): SiteReport {
   );
 }
 
+/** Past this an answer says little about now. The report itself can be eleven minutes old when it arrives. */
+const FRESH_MS = 15 * 60_000;
+
+/**
+ * Whether a site is answering, in the words that are true of it.
+ *
+ * What was timed is its gate's free page, asked for by the web app's server, and it was timed at one moment. So the
+ * moment is always said, and `live` lapses when it is too long ago.
+ */
+export function describeAnswer(
+  { asked, takingCalls }: Pick<SiteAnswer, "asked" | "takingCalls">,
+  now: number,
+): { live: boolean; text: string } | undefined {
+  if (asked === undefined) return undefined;
+  const when = timeAgo(asked.at, now);
+  if (takingCalls === false) return { live: false, text: `Not taking calls when asked ${when}` };
+  const took = asked.ms < 1_000 ? `${asked.ms} ms` : `${(asked.ms / 1_000).toFixed(1)} s`;
+  return { live: now - asked.at < FRESH_MS, text: `Answered in ${took}, ${when}` };
+}
+
+/** A clock that runs behind the other one's makes it now, never the future. */
+function timeAgo(then: number, now: number): string {
+  const minutes = Math.floor((now - then) / 60_000);
+  if (minutes < 1) return "just now";
+  const [count, unit] =
+    minutes < 60
+      ? [minutes, "minute"]
+      : minutes < 1_440
+        ? [Math.floor(minutes / 60), "hour"]
+        : [Math.floor(minutes / 1_440), "day"];
+  return `${count} ${unit}${count === 1 ? "" : "s"} ago`;
+}
+
 /** Read from a report only. A site's own page has no say in when it was asked or how fast it was. */
 function readAsked(value: unknown): Asked | undefined {
   if (!isRecord(value) || !isCount(value.at) || !isCount(value.ms)) return undefined;
   return { at: value.at, ms: value.ms };
+}
+
+/**
+ * What the cheapest call costs, and whether any other costs more.
+ *
+ * Only the site knows what its routes cost. While it has not said, any of them could cost more than the listing does.
+ */
+export function cheapest(
+  pricePerCall: bigint,
+  info: Pick<SiteInfo, "routes"> | undefined,
+): { price: bigint; varies: boolean } {
+  const units = info?.routes.map((route) => route.units) ?? [];
+  const least = units.length === 0 ? 1 : Math.min(...units);
+  return { price: pricePerCall * BigInt(least), varies: units.length === 0 || units.some((each) => each > least) };
 }
 
 export function isSameListing(left: ListingId, right: ListingId): boolean {

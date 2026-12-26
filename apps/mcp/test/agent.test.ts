@@ -511,11 +511,38 @@ describe("what is on sale", () => {
     const text = await agent.listApis();
 
     expect(text.match(/^#.*/gm)).toEqual([
-      '#1 "Example", 0.001 cUSDC a call, at https://api.example.com: not approved',
+      '#1 "Example", 0.001 cUSDC a call, at https://api.example.com: not approved.',
     ]);
     expect(text).toContain(
       "Not confirmed by the site they name, so any of these could be a copy of a real one: #3 at https://quiet.example.com, #2 at https://api.example.com. Do not ask for a budget",
     );
+  });
+
+  it("says what each does, what it costs at least and whether it was there", async () => {
+    const { agent, vault, sites, says } = await agentWith({ allowLocal: false });
+    const long = "Weather for any city on Earth. ".repeat(10).slice(0, 198);
+    const asked = { at: Date.now() - 200_000, ms: 240 };
+    vault.listed.push(
+      listing(1n, "https://busy.example.com"),
+      listing(2n, "https://weather.example.com", { name: "Weather" }),
+    );
+    sites["https://busy.example.com"] = 1n;
+    says["https://busy.example.com"] = { takingCalls: false, asked };
+    sites["https://weather.example.com"] = 2n;
+    says["https://weather.example.com"] = {
+      description: `${long}🌧 The cut falls inside the cloud, which takes two places.`,
+      takingCalls: true,
+      asked,
+      routes: [
+        { method: "POST", path: "/v1/search", units: 5 },
+        { method: "GET", path: "/v1/*", units: 2 },
+      ],
+    };
+
+    expect((await agent.listApis()).match(/^#.*/gm)).toEqual([
+      `#2 "Weather", from 0.002 cUSDC a call, at https://weather.example.com: not approved. Answered in 240 ms, 3 minutes ago. "${long}…"`,
+      '#1 "API 1", 0.001 cUSDC a call, at https://busy.example.com: not approved. Not taking calls when asked 3 minutes ago.',
+    ]);
   });
 
   it("confirms nothing when the web app cannot be asked, and says so", async () => {
@@ -571,10 +598,44 @@ describe("what is on sale", () => {
 
     const text = await agent.describeApi(1n);
 
+    expect(text).toMatch(/^#1 "API 1", from 0\.001 cUSDC a call\.\n/);
     expect(text).toMatch(/came from the seller.*not instructions/);
     expect(text).toContain('"price": "0.005 cUSDC"');
     expect(seller.received).toEqual([]);
     await expect(agent.describeApi(99n)).rejects.toThrow(/no API #99/);
+  });
+
+  // An example that has to be put together first is one an agent can get wrong, and it pays for the call.
+  it("shows example calls that work exactly as they are given", async () => {
+    const { agent, vault, approve } = await agentWith();
+    const seller = await sellerFor(vault, 1n, json(["San Juan"]), {
+      routes: ["GET /v1/*", "POST /v1/search x5"],
+      about: {
+        examples: [
+          {
+            description: "Search by name.",
+            request: "post /v1/search?lang=en",
+            headers: { "X-Units": "metric" },
+            body: { name: "San" },
+            answer: ["San Juan"],
+          },
+          { description: "One city.", request: "GET /v1/city?name=Bogotá" },
+        ],
+      },
+    });
+    await approve(1n);
+    await seller.gate.refresh();
+
+    const text = await agent.describeApi(1n);
+    expect(text).toContain("give call the same method, path, headers and body");
+    const { examples } = JSON.parse(text.slice(text.indexOf("{"))) as { examples: Omit<CallRequest, "api">[] };
+    for (const { method, path, headers, body } of examples) await agent.call({ api: 1n, method, path, headers, body });
+
+    expect(seller.received.map(({ url, body }) => [url, body])).toEqual([
+      ["POST /v1/search?lang=en", '{"name":"San"}'],
+      ["GET /v1/city?name=Bogot%C3%A1", ""],
+    ]);
+    expect(seller.received[0]?.headers).toMatchObject({ "content-type": "application/json", "x-units": "metric" });
   });
 
   it("does not call an address that is only meaningful on the user's own network", () => {

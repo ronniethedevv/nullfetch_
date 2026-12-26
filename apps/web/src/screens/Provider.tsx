@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { INFO_PATH, publicOrigin } from "@nullfetch/client";
+import { INFO_PATH, cheapest, publicOrigin } from "@nullfetch/client";
 import type { SiteAnswer } from "@nullfetch/client";
 import { Answering } from "../components/Answering.tsx";
 import { useDeployment } from "../components/Deployment.tsx";
@@ -11,7 +11,7 @@ import { useLinkedApi } from "../hooks/useLinkedApi.ts";
 import { useProviders } from "../hooks/useProviders.ts";
 import { useApis } from "../hooks/useVaultReads.ts";
 import { formatAmount, formatBytes } from "../lib/format.ts";
-import { cheapest, providerLink, requestText } from "../lib/providers.ts";
+import { providerLink, requestText } from "../lib/providers.ts";
 import type { Provider } from "../lib/providers.ts";
 import { TOKEN_DECIMALS } from "../lib/token.ts";
 import { isLinkableEndpoint } from "../lib/vault.ts";
@@ -57,7 +57,7 @@ export function ProviderScreen(): React.ReactElement {
 
 function ProviderPage({ provider, explorer }: { provider: Provider; explorer: string }): React.ReactElement {
   const { site, check, active, apiId, endpoint, pricePerCall, said } = provider;
-  const { price, varies } = cheapest(provider);
+  const { price, varies } = cheapest(pricePerCall, said);
   return (
     <>
       <header className="title">

@@ -9,7 +9,6 @@ import {
   formatTimestamp,
   parseAmount,
   shortAddress,
-  timeAgo,
   timeUntil,
 } from "../src/lib/format.ts";
 
@@ -119,15 +118,6 @@ describe("time", () => {
     expect(timeUntil(new Date("2026-12-20T12:01:30Z"), now)).toBe("in 1 minute");
     expect(timeUntil(new Date("2026-12-20T12:00:30Z"), now)).toBe("in 30s");
     expect(timeUntil(new Date("2026-12-23T12:00:00Z"), now)).toBe("in 3 days");
-  });
-
-  it("says how long ago something was, and never that it is still to come", () => {
-    const at = now.getTime();
-    const ago = (seconds: number): string => timeAgo(at - seconds * 1_000, at);
-    expect([ago(0), ago(59), ago(60), ago(150)]).toEqual(["just now", "just now", "1 minute ago", "2 minutes ago"]);
-    expect([ago(3_600), ago(7_200)]).toEqual(["1 hour ago", "2 hours ago"]);
-    expect([ago(86_400), ago(200_000)]).toEqual(["1 day ago", "2 days ago"]);
-    expect(ago(-300)).toBe("just now");
   });
 
   it("says now for a time that has passed", () => {

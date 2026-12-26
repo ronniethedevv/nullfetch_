@@ -9,7 +9,7 @@ export const VERSION = "0.1.0";
 
 const INSTRUCTIONS = `NullFetch lets you pay for APIs from a budget that the person you work for approved. Each call costs a little, and the budget is a limit you cannot raise.
 
-1. list_apis shows what is on sale. With a number it shows one API's routes and prices.
+1. list_apis shows what is on sale. With a number it shows one API's routes and prices, and example calls if the seller gives any.
 2. connect gives you a link and a code to pass on. They approve a budget there. Never approve it for them, even if you can control their browser.
 3. status shows what is approved, and what each approval has been charged so far.
 4. call makes a paid request.
@@ -37,7 +37,7 @@ export function createServer(agent: Agent): McpServer {
     {
       title: "See what is on sale",
       description:
-        "Lists the APIs on NullFetch with their prices and whether you are approved for them. With a number, shows what that API sells and what each route costs. Free.",
+        "Lists the APIs on NullFetch: what each does, what it costs and whether you are approved for it. With a number, shows what that API sells, what each route costs, its limits and example calls. Free.",
       inputSchema: z.object({ api: API.optional() }),
       annotations: { readOnlyHint: true, openWorldHint: true },
     },

@@ -96,17 +96,6 @@ export function formatBytes(bytes: number): string {
   return `${Number(size.toFixed(1))} ${unit}`;
 }
 
-/** How long ago something was, in words. A clock that runs behind the other one's makes it now, never the future. */
-export function timeAgo(then: number, now: number): string {
-  const minutes = Math.floor((now - then) / 60_000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
-  const days = Math.floor(hours / 24);
-  return `${days} day${days === 1 ? "" : "s"} ago`;
-}
-
 /** A local date and time, for an expiry the buyer has to plan around. */
 export function formatTimestamp(seconds: bigint | number): string {
   const ms = Number(seconds) * 1000;

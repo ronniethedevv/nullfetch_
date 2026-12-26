@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { cheapest } from "@nullfetch/client";
 import { useApis } from "../hooks/useVaultReads.ts";
 import { useProviders } from "../hooks/useProviders.ts";
 import { Answering } from "../components/Answering.tsx";
@@ -6,7 +7,7 @@ import { useDeployment } from "../components/Deployment.tsx";
 import { ProviderIdentity, ProviderNextStep } from "../components/ProviderIdentity.tsx";
 import { ReadNotice } from "../components/ReadNotice.tsx";
 import { formatAmount } from "../lib/format.ts";
-import { cheapest, matchesSearch, splitByCheck } from "../lib/providers.ts";
+import { matchesSearch, splitByCheck } from "../lib/providers.ts";
 import type { Provider } from "../lib/providers.ts";
 import { TOKEN_DECIMALS } from "../lib/token.ts";
 
@@ -105,7 +106,7 @@ export function ProvidersScreen(): React.ReactElement {
 
 function ProviderCard({ provider }: { provider: Provider }): React.ReactElement {
   const { site, name, apiId, said } = provider;
-  const { price, varies } = cheapest(provider);
+  const { price, varies } = cheapest(provider.pricePerCall, said);
   const page = `#/providers?api=${apiId}`;
   return (
     <section className="card">

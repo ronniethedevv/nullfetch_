@@ -1,7 +1,6 @@
 import { isSameListing, publicOrigin } from "@nullfetch/client";
 import type { CallExample, SiteAnswer, SiteReport } from "@nullfetch/client";
 import type { Address } from "viem";
-import { timeAgo } from "./format.ts";
 import { inOfferOrder } from "./vault.ts";
 import type { Api } from "./vault.ts";
 
@@ -155,36 +154,6 @@ export function optionLabel({ apiId, site, name }: Pick<Provider, "apiId" | "sit
 /** The link a provider can put on their own site. */
 export function providerLink(apiId: bigint, base: string): string {
   return `${base}/#/providers?api=${apiId}`;
-}
-
-/** The cheapest call, and whether any other costs more or might. */
-export function cheapest({ pricePerCall, said }: Pick<Provider, "pricePerCall" | "said">): {
-  price: bigint;
-  varies: boolean;
-} {
-  const units = said?.routes.map((route) => route.units) ?? [];
-  const least = units.length === 0 ? 1 : Math.min(...units);
-  return { price: pricePerCall * BigInt(least), varies: units.length === 0 || units.some((each) => each > least) };
-}
-
-/** Past this an answer says little about now. The report itself can be eleven minutes old when it arrives. */
-const FRESH_MS = 15 * 60_000;
-
-/**
- * Whether a provider is answering, in the words that are true of it.
- *
- * What was timed is its gate's free page, asked for by this app's server, and it was timed at one moment. So the
- * moment is always said, and `live` lapses when it is too long ago.
- */
-export function describeAnswer(
-  { asked, takingCalls }: Pick<SiteAnswer, "asked" | "takingCalls">,
-  now: number,
-): { live: boolean; text: string } | undefined {
-  if (asked === undefined) return undefined;
-  const when = timeAgo(asked.at, now);
-  if (takingCalls === false) return { live: false, text: `Not taking calls when asked ${when}` };
-  const took = asked.ms < 1_000 ? `${asked.ms} ms` : `${(asked.ms / 1_000).toFixed(1)} s`;
-  return { live: now - asked.at < FRESH_MS, text: `Answered in ${took}, ${when}` };
 }
 
 /** An example's request the way it is sent: the first line, the headers, a gap and the body. */

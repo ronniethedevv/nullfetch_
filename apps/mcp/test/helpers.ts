@@ -4,9 +4,11 @@ import type { IncomingHttpHeaders, IncomingMessage, Server, ServerResponse } fro
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { checkDescription } from "@nullfetch/gate/src/description.ts";
 import { createGate } from "@nullfetch/gate/src/gate.ts";
 import type { GateOptions } from "@nullfetch/gate/src/gate.ts";
 import { createReceiptBook } from "@nullfetch/gate/src/receipts.ts";
+import { parseRoutes } from "@nullfetch/gate/src/routes.ts";
 import { createSellerHandler } from "@nullfetch/gate/src/server.ts";
 import { createGuard, inFolder, openDayBook } from "@nullfetch/helper/src/limits.ts";
 import type { Limits } from "@nullfetch/helper/src/limits.ts";
@@ -87,6 +89,8 @@ export async function agentWith({ limits = {}, ...options }: Partial<AgentOption
   const totals = openTotals(join(home, "calls"));
   /** What the web app reports: the listing each site says is its own, or null for one that did not answer. */
   const sites: Record<string, bigint | null> = {};
+  /** What else it reports about one. */
+  const says: Record<string, Record<string, unknown>> = {};
   const online = (async (url: string, init?: RequestInit) => {
     if (!url.startsWith(APP)) return fetch(url, init);
     if (url !== `${APP}/api/providers`) throw new Error(`the web app was asked for ${url}`);
@@ -94,8 +98,8 @@ export async function agentWith({ limits = {}, ...options }: Partial<AgentOption
       sites: Object.entries(sites).map(([origin, apiId]) => ({
         origin,
         listing: apiId === null ? null : { chainId: 97, vault: VAULT, apiId: String(apiId) },
-        routes: [],
-        docs: null,
+        routes: [{ method: "any", path: "/*", units: 1 }],
+        ...says[origin],
       })),
     });
   }) as typeof fetch;
@@ -129,7 +133,7 @@ export async function agentWith({ limits = {}, ...options }: Partial<AgentOption
     vault.opened.push(session);
     return session;
   }
-  return { agent, vault, keys, totals, home, approve, sites };
+  return { agent, vault, keys, totals, home, approve, sites, says };
 }
 
 /** A real gate in front of an API, listed on the vault and serving the sessions opened there. */
@@ -137,7 +141,7 @@ export async function sellerFor(
   vault: ReturnType<typeof fakeVault>,
   apiId: bigint,
   api: Handler,
-  options: Partial<GateOptions> = {},
+  { about, ...options }: Partial<GateOptions> & { about?: unknown } = {},
   setAside = 100_000n,
 ) {
   const behind = await listen();
@@ -186,6 +190,7 @@ export async function sellerFor(
       address: { trustedHops: 0 },
       price: async () => 1_000n,
       receipts,
+      ...(about === undefined ? {} : { about: checkDescription(about, parseRoutes(options.routes)) }),
     }),
   );
   return { url: front.url, gate, received, owed: (id: bigint) => gate.ledger.usageOf(id).unsettled };

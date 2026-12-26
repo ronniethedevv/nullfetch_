@@ -6,9 +6,7 @@ import type { SiteInfo } from "@nullfetch/client";
 import { apiFromHash } from "../src/lib/approve-link.ts";
 import {
   canApprove,
-  cheapest,
   checkProviders,
-  describeAnswer,
   describeCheck,
   matchesSearch,
   optionLabel,
@@ -185,39 +183,6 @@ describe("how a listing is shown", () => {
 });
 
 describe("what a provider's page says", () => {
-  const NOW = 1_800_000_000_000;
-  const costing = (...units: number[]) => {
-    const routes = units.map((each) => ({ method: "GET", path: `/${each}`, units: each }));
-    return cheapest(checkOf(10n, readSiteReport({ sites: [site("10", { routes })] })));
-  };
-
-  it("names the cheapest price, and says when a call can cost more", () => {
-    expect(costing(1)).toEqual({ price: 1000n, varies: false });
-    expect(costing(3, 3)).toEqual({ price: 3000n, varies: false });
-    expect(costing(5, 1)).toEqual({ price: 1000n, varies: true });
-    // Nothing is known about its routes, so nothing is promised about them.
-    expect(cheapest(checkOf(10n, undefined))).toEqual({ price: 1000n, varies: true });
-    expect(costing()).toEqual({ price: 1000n, varies: true });
-  });
-
-  it("says how fast an answer was and always how long ago", () => {
-    const answer = (ms: number, ago: number) => describeAnswer({ asked: { at: NOW - ago, ms } }, NOW);
-    expect(answer(240, 0)).toEqual({ live: true, text: "Answered in 240 ms, just now" });
-    expect(answer(999, 60_000)).toEqual({ live: true, text: "Answered in 999 ms, 1 minute ago" });
-    expect(answer(1_000, 660_000)).toEqual({ live: true, text: "Answered in 1.0 s, 11 minutes ago" });
-    expect(answer(240, 900_000)).toEqual({ live: false, text: "Answered in 240 ms, 15 minutes ago" });
-  });
-
-  it("does not call a provider live that turns calls away, or that nobody timed", () => {
-    const asked = { at: NOW, ms: 240 };
-    expect(describeAnswer({ asked, takingCalls: false }, NOW)).toEqual({
-      live: false,
-      text: "Not taking calls when asked just now",
-    });
-    expect(describeAnswer({ asked, takingCalls: true }, NOW)?.live).toBe(true);
-    expect(describeAnswer({ takingCalls: true }, NOW)).toBeUndefined();
-  });
-
   it("shows an example the way it goes over the wire", () => {
     expect(requestText({ method: "GET", path: "/v1/now?city=Lagos" })).toBe("GET /v1/now?city=Lagos");
     const headers = { "content-type": "application/json", accept: "application/json" };
