@@ -84,6 +84,10 @@ export function plainError(error: Error): string {
   ) {
     return "Your wallet is on the wrong network. Switch it to BSC Testnet and try again. Nothing was sent.";
   }
+  // The wallet was asked for its account again before this is said. See `lib/ask-again.ts`.
+  if (/has not been authorized by the user/i.test(message)) {
+    return "Your wallet has not given this page its account. Disconnect, connect again and allow it. Nothing was sent.";
+  }
   if (/insufficient erc-20 balance/i.test(message)) {
     return "You do not hold that much test USDC. Mint more first, or enter less. Nothing was sent.";
   }

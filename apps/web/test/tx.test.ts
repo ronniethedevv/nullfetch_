@@ -15,6 +15,11 @@ describe("turning an error into words", () => {
     expect(plainError(new Error("chain mismatch: expected 97"))).toMatch(/BSC Testnet/);
   });
 
+  it("says how to give the page an account it was not given", () => {
+    const refused = "The requested method and/or account has not been authorized by the user.";
+    expect(plainError(new Error(refused))).toMatch(/Disconnect, connect again.*Nothing was sent/);
+  });
+
   it("points at the faucet when there is no gas", () => {
     expect(plainError(new Error("insufficient funds for gas"))).toMatch(/faucet/);
   });

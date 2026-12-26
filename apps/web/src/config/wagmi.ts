@@ -1,10 +1,23 @@
-import { createConfig, http } from "wagmi";
+import { createConfig, createConnector, http } from "wagmi";
 import { injected } from "wagmi/connectors";
 import { ROUTED_TIMEOUT_MS } from "../../../../packages/nym/src/tunnel.ts";
+import { askAgain } from "../lib/ask-again.ts";
 import { routingStore } from "./routing.ts";
 import { CHAIN, RPC_URL } from "./rpc.ts";
 
 export { CHAIN, RPC_URL } from "./rpc.ts";
+
+/** The wallet in the page. Everything it is asked, by this app or by the Zama SDK, goes through `getProvider`. */
+const walletInPage = createConnector((config) => {
+  const connector = injected()(config);
+  return {
+    ...connector,
+    async getProvider() {
+      const wallet = await connector.getProvider();
+      return wallet === undefined ? undefined : askAgain(wallet);
+    },
+  };
+});
 
 /**
  * One transport, two routes.
@@ -22,7 +35,10 @@ export { CHAIN, RPC_URL } from "./rpc.ts";
  */
 export const wagmiConfig = createConfig({
   chains: [CHAIN],
-  connectors: [injected()],
+  connectors: [walletInPage],
+  // The app offers the one wallet above. Left on, this finds the same wallet a second time under its own name, and
+  // after a reload the page would hold two connections to it.
+  multiInjectedProviderDiscovery: false,
   transports: {
     [CHAIN.id]: http(RPC_URL, {
       fetchFn: routingStore.fetch,
