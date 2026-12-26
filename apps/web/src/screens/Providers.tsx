@@ -1,15 +1,12 @@
 import { useState } from "react";
-import { cheapest } from "@nullfetch/client";
 import { useApis } from "../hooks/useVaultReads.ts";
 import { useProviders } from "../hooks/useProviders.ts";
 import { Answering } from "../components/Answering.tsx";
 import { useDeployment } from "../components/Deployment.tsx";
 import { ProviderIdentity, ProviderNextStep } from "../components/ProviderIdentity.tsx";
 import { ReadNotice } from "../components/ReadNotice.tsx";
-import { formatAmount } from "../lib/format.ts";
-import { matchesSearch, splitByCheck } from "../lib/providers.ts";
+import { matchesSearch, priceText, splitByCheck } from "../lib/providers.ts";
 import type { Provider } from "../lib/providers.ts";
-import { TOKEN_DECIMALS } from "../lib/token.ts";
 
 /**
  * Everyone selling through NullFetch, for someone deciding who to pay. No wallet needed.
@@ -106,7 +103,6 @@ export function ProvidersScreen(): React.ReactElement {
 
 function ProviderCard({ provider }: { provider: Provider }): React.ReactElement {
   const { site, name, apiId, said } = provider;
-  const { price, varies } = cheapest(provider.pricePerCall, said);
   const page = `#/providers?api=${apiId}`;
   return (
     <section className="card">
@@ -119,10 +115,7 @@ function ProviderCard({ provider }: { provider: Provider }): React.ReactElement 
       <p className="saying">&quot;{said?.description ?? name}&quot;</p>
       <div className="spread">
         <p className="terms">
-          <span>
-            {varies ? "From " : ""}
-            {formatAmount(price, TOKEN_DECIMALS)} cUSDC a call
-          </span>
+          <span>{priceText(provider)}</span>
           <Answering said={said} />
         </p>
         <a className="btn" href={page}>

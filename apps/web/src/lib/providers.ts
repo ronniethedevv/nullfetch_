@@ -1,6 +1,8 @@
-import { isSameListing, publicOrigin } from "@nullfetch/client";
+import { cheapest, isSameListing, publicOrigin } from "@nullfetch/client";
 import type { CallExample, SiteAnswer, SiteReport } from "@nullfetch/client";
 import type { Address } from "viem";
+import { formatAmount } from "./format.ts";
+import { TOKEN_DECIMALS } from "./token.ts";
 import { inOfferOrder } from "./vault.ts";
 import type { Api } from "./vault.ts";
 
@@ -69,6 +71,12 @@ export function canApprove({ active, apiId, check }: Provider, known: bigint | u
 /** Whether the buyer has to say they know whose listing it is, because no site has. */
 export function needsWord(check: SiteCheck): boolean {
   return check === "unanswered" || check === "private" || check === "unknown";
+}
+
+/** What a call costs, in the same words wherever a buyer compares providers or approves an app for one. */
+export function priceText({ pricePerCall, said }: Pick<Provider, "pricePerCall" | "said">): string {
+  const { price, varies } = cheapest(pricePerCall, said);
+  return `${varies ? "From " : ""}${formatAmount(price, TOKEN_DECIMALS)} cUSDC a call`;
 }
 
 /** Without the characters that are not seen but change how the rest is read, such as one that reverses it. */

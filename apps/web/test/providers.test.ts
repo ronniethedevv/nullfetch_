@@ -10,6 +10,7 @@ import {
   describeCheck,
   matchesSearch,
   optionLabel,
+  priceText,
   providerLink,
   requestText,
   splitByCheck,
@@ -173,6 +174,17 @@ describe("how a listing is shown", () => {
       expect(matchesSearch(provider, search), search).toBe(true);
     }
     expect(matchesSearch(provider, "weather maps")).toBe(false);
+  });
+
+  it("gives the price of the cheapest call, and says when others cost more or nobody knows", () => {
+    const priced = (...units: number[]) => {
+      const routes = units.map((each, index) => ({ method: "GET", path: `/v${index}`, units: each }));
+      return priceText(checkOf(1n, readSiteReport({ sites: [site("1", { routes })] })));
+    };
+    expect(priced(1)).toBe("0.001 cUSDC a call");
+    expect(priced(3)).toBe("0.003 cUSDC a call");
+    expect(priced(5, 3)).toBe("From 0.003 cUSDC a call");
+    expect(priceText(checkOf(1n, undefined))).toBe("From 0.001 cUSDC a call");
   });
 
   it("has words for every answer, and only one of them is good news", () => {

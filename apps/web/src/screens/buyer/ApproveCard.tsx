@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useConfig } from "wagmi";
 import { useEncrypt } from "@zama-fhe/react-sdk";
+import { cheapest } from "@nullfetch/client";
 import { decodeEventLog, isAddress, zeroAddress } from "viem";
 import type { Address, Hex } from "viem";
 import { AmountField } from "../../components/AmountField.tsx";
@@ -15,7 +16,7 @@ import { approvalStore } from "../../lib/approval.ts";
 import { Refused, send } from "../../lib/send.ts";
 import type { SendStep } from "../../lib/send.ts";
 import { VAULT_ABI, expiryFromDays } from "../../lib/vault.ts";
-import { canApprove, needsWord, optionLabel, splitByCheck } from "../../lib/providers.ts";
+import { canApprove, needsWord, optionLabel, priceText, splitByCheck } from "../../lib/providers.ts";
 import type { Provider } from "../../lib/providers.ts";
 import { HELPER_COMMANDS, clientSnippet, generateSessionKey, sessionString } from "../../lib/session-key.ts";
 import { writeLabel } from "../../lib/labels.ts";
@@ -105,10 +106,10 @@ export function ApproveCard({
   const appAddress = asking ?? pasted;
 
   // What would leave an app that can never make a call.
-  const price = chosen?.pricePerCall;
+  const price = chosen === undefined ? undefined : cheapest(chosen.pricePerCall, chosen.said).price;
   const tooLittle = (amount: bigint | undefined): string | undefined =>
     price !== undefined && amount !== undefined && amount > 0n && amount < price
-      ? `One call costs ${formatAmount(price, TOKEN_DECIMALS)} cUSDC, so this would not pay for any.`
+      ? `A call costs at least ${formatAmount(price, TOKEN_DECIMALS)} cUSDC, so this would not pay for any.`
       : undefined;
   const capProblem = amountProblem(capInput, TOKEN_DECIMALS) ?? tooLittle(cap);
   const limited = dailyInput.trim().length > 0;
@@ -324,8 +325,8 @@ export function ApproveCard({
                 </button>
               )}
               <p className="small">
-                {formatAmount(chosen.pricePerCall, TOKEN_DECIMALS)} cUSDC a call, or a multiple of it for some routes.
-                The seller can change the routes, but this app can never cost more than your cap.
+                {priceText(chosen)}. The seller can change what a route costs, but this app can never cost more than
+                your cap.
               </p>
               {chosen.active ? null : (
                 <p className="notice err small">
