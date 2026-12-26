@@ -30,8 +30,32 @@ testnet one at `0x7bDfa66E82659de3e47C6bc69E97B82f7142441E`:
 Identical. The HCU budget in [docs/gas-and-fhe-costs.md](gas-and-fhe-costs.md) and the batch size it
 sets both hold on mainnet. That read also confirms the FHEVM protocol contracts answer on chain 56.
 
-Gas should be close, since the work is the same, but gas price will not be. The testnet figures were
-mined at 0.1 gwei. The gas doc gives the same loop at 1 and 3 gwei for that reason.
+Gas should be close, since the work is the same. What it comes to in money is the next section.
+
+## What it would cost
+
+On 26 December 2026 gas on BSC mainnet was 0.05 gwei, and Chainlink's feed there had BNB at 461 dollars. At those
+prices the gas measured on testnet comes to this:
+
+| Step                           | Paid by    | Gas       | Cost      | In calls at $0.001 |
+| ------------------------------ | ---------- | --------- | --------- | ------------------ |
+| A deposit                      | the buyer  | 1,034,227 | 2.4 cents | 24                 |
+| Approving an app               | the buyer  | 942,894   | 2.2 cents | 22                 |
+| A withdrawal                   | the buyer  | 491,791   | 1.1 cents | 11                 |
+| Settling one session           | the seller | 541,444   | 1.2 cents | 12                 |
+| The same, first time that day  | the seller | 659,149   | 1.5 cents | 15                 |
+| Settling twelve together, each | the seller | 260,924   | 0.6 cents | 6                  |
+| The same, first time that day  | the seller | 398,944   | 0.9 cents | 9                  |
+
+So an app that makes a handful of calls and is never used again costs more in gas than it spends. One that makes
+thousands of calls does not notice.
+
+**Settle about once an hour.** The gate settles every two minutes unless it is told otherwise, which suits a demo. On
+mainnet a quiet seller would pay more for that than the calls bring in, and `NF_SETTLE_INTERVAL_MS=3600000` can cost as
+little as a thirtieth of it. The buyers' money is already set aside, so waiting risks nothing as long as the state file
+is kept, and the gate settles sooner by itself when a session was revoked or has little time left to be settled in.
+Much longer than an hour is worse for buyers with a daily limit: what is settled after midnight UTC counts towards the
+new day.
 
 ## What does not carry over
 
@@ -145,7 +169,7 @@ is revenue the seller cannot recover. Nothing on chain will tell anyone this hap
 
 | Watch                          | Because                                                                 |
 | ------------------------------ | ----------------------------------------------------------------------- |
-| Sessions nearing `end + GRACE` | After it, settlement reverts and that revenue is gone for good.         |
+| Sessions nearing `end + GRACE` | After it, the vault skips the session and that revenue is gone.         |
 | Settler balance                | A settler out of gas is a settler that silently stops.                  |
 | Failed `settle` transactions   | A revert here means an unrecoverable loss if it is not retried in time. |
 | `takingCalls` in the health    | `false` means the gate cannot see the chain and is refusing every call. |

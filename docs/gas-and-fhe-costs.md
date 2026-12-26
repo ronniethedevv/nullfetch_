@@ -74,15 +74,18 @@ The confidential token these runs call had been used before, so its own slots we
 genuinely first-ever run, cold vault and cold token both, is more expensive than either column.
 
 **On what a call costs.** These transactions were mined at 0.1 gwei, which is BSC testnet being
-quiet, and put the whole loop at about 0.0004 tBNB. Mainnet is not a reliable guide from this: at 1
-gwei the same loop is about 0.0041 BNB and at 3 gwei about 0.0122 BNB. What the figures do settle is
-the shape of the cost. The three confidential operations, `deposit`, `openSession` and `settle`, are
+quiet, and put the whole loop at about 0.0004 tBNB. What the same gas would cost on mainnet is in
+[mainnet.md](mainnet.md#what-it-would-cost). What the figures do settle is the shape of the cost. The three confidential operations, `deposit`, `openSession` and `settle`, are
 each roughly 0.5 to 1.1 million gas, which is ten to twenty times an ordinary ERC-20 transfer, and
 `revokeSession` is 33,658 because it writes one timestamp and touches nothing encrypted.
 
 **Settlement is per batch, not per call.** The figures above settle one session, because each run
 had one. A seller metering a thousand calls across twelve sessions pays one `settle` for all of
-them, so the per-call share of settlement falls with usage. A call paid for with x402 has no such share: each
+them, so the per-call share of settlement falls with usage. A
+[full batch of twelve](https://testnet.bscscan.com/tx/0xb46efd7f3410aa1d9eab9725783fbbe2b1af3e9917bdaca56d88f2d3c7815e1d)
+cost 3,131,091 gas, which is 260,924 for each session, or half of what one costs alone. Asked for the same batch with
+the clock put forward to the next day, when each session takes two more operations, the vault accepts it for
+4,787,328. A call paid for with x402 has no such share: each
 is [a transaction of its own](https://testnet.bscscan.com/tx/0xe4efb8d57f4b5fc99761a6f8838e19c32cc302d010ccc1b5d56a2a4a5490e731),
 86,504 gas, paid by the seller. Nothing in a paid request touches the
 chain at all: the gate verifies a signature and meters locally.

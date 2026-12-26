@@ -93,6 +93,9 @@ More from the same vault:
   for three calls. That agent had the same daily limit, and had used it up. Seven minutes after midnight UTC it could make
   three more calls and not a fourth, and the seller [settled them](https://testnet.bscscan.com/tx/0xa35ffbf3ff7750ef49f87bc517fd944d7dbecd2634996c420cebd0905e8ab80d).
   The limit had filled up by itself.
+- **A crash, and a full batch.** Twelve apps made 94 paid calls to a gate, and then it was killed. Started again, it
+  [settled all twelve in one transaction](https://testnet.bscscan.com/tx/0xb46efd7f3410aa1d9eab9725783fbbe2b1af3e9917bdaca56d88f2d3c7815e1d),
+  for exactly the totals it had signed in their receipts.
 - **Attacks the vault refused**, 24 of them, each with its transaction, in [docs/live-attacks.md](docs/live-attacks.md).
 
 From the vault before it, which worked the same way for all of these:
@@ -191,7 +194,7 @@ The seven that skip are the fork tests. They print the reason and run only when
 `BNB_SMART_CHAIN_TESTNET_RPC_URL` is set; with it set the line reads 179 passed and 0 skipped, but
 that run reaches chain 97 and is no longer the no-network path. Elapsed times will not match.
 
-1,017 TypeScript tests and 179 contract tests. What they do not cover: on the path above, nothing
+1,045 TypeScript tests and 179 contract tests. What they do not cover: on the path above, nothing
 touches a live network, a wallet, or the Zama relayer. The chain side is covered by the
 [receipts above](#one-session-start-to-finish) and the attacks below.
 
@@ -671,12 +674,14 @@ is involved three times in a usage cycle, when a buyer deposits, when they appro
 settles, and settlement is one transaction for a whole batch of sessions rather than one per call.
 
 Measured on BSC testnet against the deployed vault: a deposit is about 1.03 million gas, approving
-an app about 943,000, settling about 541,000, or 659,000 the first time on a new day, and a refund about
-458,000. A whole run from registering a listing to both parties withdrawing is 4.06 million. At the 0.1 gwei
-those transactions were mined at, that is about 0.0004 tBNB, which says more about a quiet testnet than about
-mainnet. A call paid for with x402 is a transaction of its own, about 87,000 gas, so a settlement costs about
-what six of those do.
-[docs/gas-and-fhe-costs.md](docs/gas-and-fhe-costs.md) has every figure, the HCU budget that sets
+an app about 943,000, settling one session about 541,000, or 659,000 the first time on a new day, and a refund
+about 458,000. Twelve sessions settled together cost about 261,000 each. A whole run from registering a listing to
+both parties withdrawing is 4.06 million. A call paid for with x402 is a transaction of its own, about 87,000 gas,
+so a settlement costs about what six of those do.
+
+At the prices on BSC mainnet on 26 December 2026, approving an app would be about two cents and settling one session
+about one. [docs/mainnet.md](docs/mainnet.md#what-it-would-cost) has the rest, and how often a seller should settle
+there. [docs/gas-and-fhe-costs.md](docs/gas-and-fhe-costs.md) has every figure, the HCU budget that sets
 the batch size at 12, and why the second run is cheaper than the first.
 
 ## Run it yourself
@@ -699,7 +704,7 @@ npm run test:contracts
 npm run dev:web
 ```
 
-1,017 TypeScript tests and 179 contract tests. Both run with no network: the seven fork tests that want
+1,045 TypeScript tests and 179 contract tests. Both run with no network: the seven fork tests that want
 a testnet RPC skip themselves unless `BNB_SMART_CHAIN_TESTNET_RPC_URL` is set. Two scanners run in CI
 alongside them, one failing the build on any plaintext amount in a public parameter, return value,
 event field or struct member except the price, and one walking the Solidity syntax tree for

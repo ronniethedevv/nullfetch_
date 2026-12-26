@@ -127,7 +127,8 @@ that one endpoint does.
 **Settling is the heavy part.** Encrypting a batch takes close to twenty seconds of processor time, however
 many sessions are in it. It runs in a thread of its own, so buyers are answered meanwhile. On a small shared
 machine, which gets a fraction of a processor over time, raise `NF_SETTLE_INTERVAL_MS` to ten minutes. Memory
-peaks at about 370 MB, so 512 MB is enough.
+peaks at about 370 MB, so 512 MB is enough. Each settlement is also a transaction that you pay for, and
+[on mainnet](mainnet.md#what-it-would-cost) once an hour would be often enough.
 
 ### What your API sees
 
