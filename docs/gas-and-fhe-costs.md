@@ -65,7 +65,10 @@ Estimate from the second column, not the first: a real deployment's second user 
 listing on the vault, which neither run registered, cost 187,973.
 
 Both runs settled on the day the session was opened. The first settlement on a later day does two more encrypted
-operations.
+operations. For one session on the hosted seller,
+[that settlement](https://testnet.bscscan.com/tx/0xa35ffbf3ff7750ef49f87bc517fd944d7dbecd2634996c420cebd0905e8ab80d)
+cost 659,149 gas, against 541,444 for
+[the one](https://testnet.bscscan.com/tx/0xd490d2b1539418d609c8650171c6402aad636cbcaf7ce60ca5b4afe2fb9baa6e) the day before.
 
 The confidential token these runs call had been used before, so its own slots were already warm. A
 genuinely first-ever run, cold vault and cold token both, is more expensive than either column.

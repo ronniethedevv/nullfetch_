@@ -90,7 +90,9 @@ More from the same vault:
   the seller [gave the 0.001 back](https://testnet.bscscan.com/tx/0x86047b97c9117a175f13bf1331cf5885a4677d295293d98baed1b4e9462d11bd). The chain shows which session was
   refunded and not how much.
 - **The hosted seller** [settling by itself](https://testnet.bscscan.com/tx/0xd490d2b1539418d609c8650171c6402aad636cbcaf7ce60ca5b4afe2fb9baa6e), eight minutes after an agent paid it
-  for three calls.
+  for three calls. That agent had the same daily limit, and had used it up. Seven minutes after midnight UTC it could make
+  three more calls and not a fourth, and the seller [settled them](https://testnet.bscscan.com/tx/0xa35ffbf3ff7750ef49f87bc517fd944d7dbecd2634996c420cebd0905e8ab80d).
+  The limit had filled up by itself.
 - **Attacks the vault refused**, 24 of them, each with its transaction, in [docs/live-attacks.md](docs/live-attacks.md).
 
 From the vault before it, which worked the same way for all of these:
@@ -664,10 +666,11 @@ is involved three times in a usage cycle, when a buyer deposits, when they appro
 settles, and settlement is one transaction for a whole batch of sessions rather than one per call.
 
 Measured on BSC testnet against the deployed vault: a deposit is about 1.03 million gas, approving
-an app about 943,000, settling about 541,000, and a refund about 458,000. A whole run from registering a listing to both
-parties withdrawing is 4.06 million. At the 0.1 gwei those transactions were mined at, that is
-about 0.0004 tBNB, which says more about a quiet testnet than about mainnet. A call paid for with x402 is a
-transaction of its own, about 87,000 gas, so a settlement costs about what six of those do.
+an app about 943,000, settling about 541,000, or 659,000 the first time on a new day, and a refund about
+458,000. A whole run from registering a listing to both parties withdrawing is 4.06 million. At the 0.1 gwei
+those transactions were mined at, that is about 0.0004 tBNB, which says more about a quiet testnet than about
+mainnet. A call paid for with x402 is a transaction of its own, about 87,000 gas, so a settlement costs about
+what six of those do.
 [docs/gas-and-fhe-costs.md](docs/gas-and-fhe-costs.md) has every figure, the HCU budget that sets
 the batch size at 12, and why the second run is cheaper than the first.
 
