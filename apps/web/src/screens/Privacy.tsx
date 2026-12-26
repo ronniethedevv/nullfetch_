@@ -36,9 +36,9 @@ export function Privacy(): React.ReactElement {
       <header className="group">
         <h2>The network</h2>
         <p>
-          Agents and the <a href="/agent.html">agent console</a> send their calls through the Nym mixnet, and the buyer
-          app can send its chain reads the same way with the private routing switch. That is a separate layer from the
-          encryption above, and it covers a different thing.
+          The <a href="/agent.html">agent console</a> sends its calls through the Nym mixnet, and the buyer app can send
+          its chain reads the same way with the private routing switch. The agent tools connect directly. Routing is a
+          separate layer from the encryption above, and it covers a different thing.
         </p>
       </header>
       {NETWORK.map((part) => (

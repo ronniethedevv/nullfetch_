@@ -371,8 +371,9 @@ access list.
 
 Encryption hides the amounts. It does nothing about who is asking. Without something in front of it
 the seller's gate sees the caller's address on every request, and the RPC provider sees which
-address reads which wallet. The agent demo and the agent console route both through the Nym mixnet,
-so the destination sees an exit gateway instead.
+address reads which wallet. The agent demo and the agent console send their calls to the seller through
+the Nym mixnet, and the buyer app can send its chain reads the same way, so the destination sees an exit
+gateway instead. The MCP server and the helper connect directly.
 
 Routed mode fails closed. If the tunnel is not up the request is not sent, with no fallback to a
 direct connection under any timeout. A run produces a Routing Report, which compares the source

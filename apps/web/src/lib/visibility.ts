@@ -111,8 +111,9 @@ export const NETWORK: readonly NetworkPart[] = [
   },
   {
     title: "What is not routed",
-    body: "Two things, and the app does not pretend otherwise:",
+    body: "Three things, and the app does not pretend otherwise:",
     items: [
+      "Calls by the MCP server and the helper, the two tools that run on your own machine. The seller sees that machine's address.",
       "Transactions you approve in a browser wallet. The wallet uses its own connection and the page cannot route it.",
       "Calls to Zama's relayer, which encrypt your inputs and decrypt your own values. Its client offers no way to supply a different fetch, and patching the global one to force it would be a change made behind your back.",
     ],

@@ -2,8 +2,9 @@
 
 Encryption hides the amounts. It does nothing about who is asking. Without something in front of
 it, a seller's gate sees the caller's network address on every request, and the RPC provider sees
-which address reads which wallet and sends which transactions. NullFetch sends those calls through
-the Nym mixnet instead, and produces a report saying what actually happened on the wire.
+which address reads which wallet and sends which transactions. NullFetch can send calls and chain reads
+through the Nym mixnet instead, and produces a report saying what actually happened on the wire. Not
+everything here does that by default, and [the table below](#what-is-routed-and-what-is-not) says what does.
 
 This document says what that hides, what it does not, what is not routed at all, and how to check
 the claim rather than take it. `docs/confidentiality.md` covers the encrypted values.
@@ -34,9 +35,9 @@ and lowers that resistance.
 
 | Traffic                                    | Route                                              |
 | ------------------------------------------ | -------------------------------------------------- |
-| An agent's paid calls to a seller's gate   | Mixnet                                             |
-| An agent's chain reads and transactions    | Mixnet                                             |
+| The agent demo, `npm run agent`            | Mixnet                                             |
 | The agent console in the web app           | Mixnet                                             |
+| Your own program with `@nullfetch/client`  | Direct, unless you give it a routed fetch          |
 | The buyer dashboard's chain reads          | Mixnet, when the buyer turns the switch on         |
 | Calls through `npm run helper`             | Direct. The seller sees the buyer's address        |
 | Calls and chain reads by the MCP server    | Direct. The seller sees the agent's address        |

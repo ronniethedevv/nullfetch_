@@ -331,7 +331,7 @@ export function ApproveCard({
           )}
           <p className="dim small">
             {formatAmount(chosen.pricePerCall, TOKEN_DECIMALS)} cUSDC a call. The seller can charge a multiple of that
-            for some routes, and lists them at{" "}
+            for some routes. Those are listed at{" "}
             {isLinkableEndpoint(chosen.endpoint) ? (
               <a href={new URL("/nf/info", chosen.endpoint).href} target="_blank" rel="noreferrer noopener">
                 {chosen.site}/nf/info
@@ -339,7 +339,8 @@ export function ApproveCard({
             ) : (
               <code>/nf/info</code>
             )}
-            .
+            , and the seller can change them after you approve. Whatever they charge, this app can never cost more than
+            your cap.
           </p>
           {chosen.active ? null : (
             <p className="notice err small">

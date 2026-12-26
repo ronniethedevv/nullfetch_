@@ -151,10 +151,12 @@ contract.
 
 ## Network privacy
 
-Calls from an agent, and from the agent console, go through the Nym mixnet. The buyer app can send
-its chain reads the same way with a switch that is off by default.
+Calls from the agent console, and from the agent demo in this repository, go through the Nym mixnet. The
+buyer app can send its chain reads the same way with a switch that is off by default. The MCP server and the
+helper connect directly, so a seller sees the address of the machine they run on. So does a program of your
+own that uses the client, unless you give it a routed fetch.
 
-What that changes: the seller's server and the RPC provider see the address of a Nym exit gateway
+What routing changes: the seller's server and the RPC provider see the address of a Nym exit gateway
 instead of yours. The entry gateway sees your address but not where the traffic is going. The exit
 sees which host was reached but not who reached it and not what was sent, because the connection is
 encrypted end to end inside the tunnel.
@@ -163,7 +165,7 @@ What it does not change: anything on chain. A session's buyer address and which 
 public whatever route the calls take. Routing changes who sees your network address. It changes
 nothing about the ledger.
 
-Two things are not routed, and the app says so rather than hiding it. Transactions approved in a
+Two more things are not routed, and the app says so rather than hiding it. Transactions approved in a
 browser wallet use the wallet's own connection, which the page cannot route. Calls to Zama's relayer
 are not routed either: its client offers no way to supply a different fetch, and patching the global
 one to force it would be a change made behind the user's back.
@@ -210,6 +212,12 @@ turn an allowed request into a forbidden one, such as a `_method` field in the b
 gate can see. The same goes for prices. A route costs what the list says under the other spellings that
 servers commonly accept, and an API with a way of its own to reach a dear route through a cheap one is
 something only its owner can know.
+
+**Most headers are not signed.** The signature covers the seller's address, the session, the method, the path
+with its query, the content type, the body, the time and the nonce. TLS protects the other headers on the way.
+Whatever stands between the end of the TLS and the gate, such as the host's proxy, could change one, and the
+gate would not notice. That cannot change the route or the price, which go by what was signed. An API that
+acts on a header of its own, such as `Idempotency-Key` or a version number, takes it as it arrives.
 
 **The seller's own API key is still a key.** An API that wants one gets it from the gate, which has it in its
 settings. NullFetch does away with the key each buyer would hold, not with that one. Whoever breaks into the

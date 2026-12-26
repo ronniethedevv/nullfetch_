@@ -87,9 +87,10 @@ describe("the rest of the page", () => {
     expect(hidesNothing?.body).toMatch(/whatever route the calls take/);
   });
 
-  it("names both of the paths that are not routed", () => {
+  it("names every path that is not routed", () => {
     const notRouted = NETWORK.find((part) => part.title === "What is not routed");
-    expect(notRouted?.items).toHaveLength(2);
+    expect(notRouted?.items).toHaveLength(3);
+    expect(notRouted?.items?.join(" ")).toMatch(/MCP server and the helper/);
     expect(notRouted?.items?.join(" ")).toMatch(/wallet/i);
     expect(notRouted?.items?.join(" ")).toMatch(/relayer/i);
   });

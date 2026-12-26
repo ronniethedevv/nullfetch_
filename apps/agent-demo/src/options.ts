@@ -36,7 +36,7 @@ export class UsageError extends Error {
 
 export const USAGE = `nullfetch agent
 
-  --route nym|direct     nym is the default: paid calls and chain reads go through the mixnet
+  --route nym|direct     nym is the default: the calls go through the mixnet
   --gate <origin>        the seller's origin, e.g. https://demo.nullfetch.example
   --path <path>          the gated path (default /rpc)
   --calls <n>            how many calls to attempt (default 5)
