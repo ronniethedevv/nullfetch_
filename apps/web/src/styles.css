@@ -1758,8 +1758,12 @@ label.check input {
   color: var(--text);
   overflow-wrap: anywhere;
 }
-.card > .facts {
+.card > .facts,
+.notice > .facts {
   padding: 0;
+}
+.notice > .facts {
+  max-width: var(--measure);
 }
 .card > .facts > div {
   grid-template-columns: 124px 1fr;

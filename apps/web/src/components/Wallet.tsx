@@ -1,5 +1,6 @@
 import { useMutationState } from "@tanstack/react-query";
 import { useAccount, useConnect, useDisconnect, useSwitchChain } from "wagmi";
+import { DEFAULT_RPC_URL } from "../config/csp.ts";
 import { CHAIN } from "../config/wagmi.ts";
 import { shortAddress } from "../lib/format.ts";
 
@@ -61,20 +62,58 @@ export function WalletStatus(): React.ReactElement {
   );
 }
 
+/**
+ * What a wallet that has never seen this network is given to reach it by.
+ *
+ * The public endpoint, on the ordinary port. The one in viem's record of the chain is on 8545, which some networks
+ * block, and MetaMask then waits on it with nothing on the screen. `RPC_URL` is not used, because it may carry a key,
+ * and a stranger's wallet would keep it.
+ */
+export const NEW_NETWORK = { rpcUrls: [DEFAULT_RPC_URL] };
+
 /** The banner, shown above any screen that reads the chain. */
 export function NetworkNotice() {
   const { isConnected, chainId } = useAccount();
-  const { switchChain, isPending } = useSwitchChain();
+  const { switchChain, isPending, error } = useSwitchChain();
 
   if (!isConnected || chainId === CHAIN.id) return null;
 
   return (
     <div className="notice warn">
       <p>Your wallet is on the wrong network. Switch to {CHAIN.name} to use this app.</p>
-      <button onClick={() => switchChain({ chainId: CHAIN.id })} disabled={isPending}>
-        {isPending ? "Switching" : `Switch to ${CHAIN.name}`}
+      <button
+        onClick={() => switchChain({ chainId: CHAIN.id, addEthereumChainParameter: NEW_NETWORK })}
+        disabled={isPending}
+      >
+        {isPending ? "Waiting for your wallet" : "Switch network"}
       </button>
+      {error === null ? null : <NetworkByHand />}
     </div>
+  );
+}
+
+/** A wallet can refuse a network, or fail to add it, and says so only to itself. The names are MetaMask's own. */
+export function NetworkByHand(): React.ReactElement {
+  const { name, id, nativeCurrency, blockExplorers } = CHAIN;
+  const fields = [
+    ["Network name", name],
+    ["RPC URL", DEFAULT_RPC_URL],
+    ["Chain ID", id],
+    ["Currency symbol", nativeCurrency.symbol],
+    ["Block explorer", blockExplorers.default.url],
+  ] as const;
+  return (
+    <>
+      <p role="alert">Your wallet did not switch. Try again, or add the network in your wallet by hand:</p>
+      <dl className="facts">
+        {fields.map(([field, value]) => (
+          <div key={field}>
+            <dt>{field}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </>
   );
 }
 
