@@ -184,7 +184,7 @@ npm test
 npm run test:contracts
 ```
 
-`npm test` prints one `Tests` line per workspace, which on this commit read 86, 379, 97, 25, 18, 58, 74 and 280, for 1,017 in all. `npm run test:contracts` ends with:
+`npm test` prints one `Tests` line per workspace, which on this commit read 86, 403, 97, 25, 18, 58, 78 and 280, for 1,045 in all. `npm run test:contracts` ends with:
 
 ```text
 Ran 17 test suites: 172 tests passed, 0 failed, 7 skipped (179 total tests)
