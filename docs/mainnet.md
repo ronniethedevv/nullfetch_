@@ -143,14 +143,14 @@ per API.
 Settlement is the part that fails quietly, because a session that goes unsettled past `end + GRACE`
 is revenue the seller cannot recover. Nothing on chain will tell anyone this happened.
 
-| Watch                          | Because                                                                  |
-| ------------------------------ | ------------------------------------------------------------------------ |
-| Sessions nearing `end + GRACE` | After it, settlement reverts and that revenue is gone for good.          |
-| Settler balance                | A settler out of gas is a settler that silently stops.                   |
-| Failed `settle` transactions   | A revert here means an unrecoverable loss if it is not retried in time.  |
-| `takingCalls` in the health    | `false` means the gate cannot see the chain and is refusing every call.  |
-| Relayer errors in the gate     | A new session is refused until Zama's network has decrypted its budget.  |
-| The gate's state file          | It holds the usage that settlement is built from. Losing it loses money. |
+| Watch                          | Because                                                                 |
+| ------------------------------ | ----------------------------------------------------------------------- |
+| Sessions nearing `end + GRACE` | After it, settlement reverts and that revenue is gone for good.         |
+| Settler balance                | A settler out of gas is a settler that silently stops.                  |
+| Failed `settle` transactions   | A revert here means an unrecoverable loss if it is not retried in time. |
+| `takingCalls` in the health    | `false` means the gate cannot see the chain and is refusing every call. |
+| Relayer errors in the gate     | A new session is refused until Zama's network has decrypted its budget. |
+| The gate's state file          | Losing it loses every call that was not settled yet.                    |
 
 The last one is the one most likely to be got wrong on a first deployment, because container
 filesystems are ephemeral by default. [docs/deploying.md](deploying.md) covers the volume.

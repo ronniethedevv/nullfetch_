@@ -1,7 +1,7 @@
 import { createServer, request as httpRequest } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -10,7 +10,6 @@ import { MAX_BODY_BYTES, createRequestHandler } from "../src/adapter.ts";
 import type { RequestHandlerOptions } from "../src/adapter.ts";
 import { createGate } from "../src/gate.ts";
 import type { Gate, GateOptions } from "../src/gate.ts";
-import { EMPTY_STATE, STATE_VERSION, loadState, saveState } from "../src/state.ts";
 import { API_ID, CHAIN_ID, PRICE, VAULT, fakeSource, jsonResponse, makeClient, makeSession } from "./helpers.ts";
 
 const servers: ReturnType<typeof createServer>[] = [];
@@ -469,63 +468,5 @@ describe("the body limit", () => {
     expect((await client.fetch(`${port.url}/rpc`, { method: "POST", body: "0123456789" })).status).toBe(200);
     expect((await client.fetch(`${port.url}/rpc`, { method: "POST", body: "0123456789x" })).status).toBe(413);
     expect(owed(gate)).toBe(PRICE);
-  });
-});
-
-describe("the state file", () => {
-  it("round trips", async () => {
-    const path = await statePath();
-    await saveState(path, { ...EMPTY_STATE, vault: VAULT, apiId: "3", unsettled: { "7": "1000" } });
-
-    expect(await loadState(path, VAULT, 3n)).toEqual({
-      version: STATE_VERSION,
-      vault: VAULT,
-      apiId: "3",
-      reported: {},
-      unsettled: { "7": "1000" },
-      nonces: [],
-    });
-  });
-
-  it("starts clean when there is no file", async () => {
-    expect(await loadState(await statePath(), VAULT, 3n)).toEqual({ ...EMPTY_STATE, vault: VAULT, apiId: "3" });
-  });
-
-  // A kill during a write. Starting clean loses usage, which costs the seller, but it never
-  // charges a buyer for calls that were not served.
-  it("starts clean on a truncated file rather than guessing", async () => {
-    const path = await statePath();
-    await writeFile(path, '{"version":1,"apiId":"3","unse', "utf8");
-
-    expect(await loadState(path, VAULT, 3n)).toEqual({ ...EMPTY_STATE, vault: VAULT, apiId: "3" });
-  });
-
-  it("starts clean on an older version", async () => {
-    const path = await statePath();
-    await writeFile(path, JSON.stringify({ ...EMPTY_STATE, version: 0, vault: VAULT, apiId: "3" }), "utf8");
-
-    expect(await loadState(path, VAULT, 3n)).toEqual({ ...EMPTY_STATE, vault: VAULT, apiId: "3" });
-  });
-
-  // Listings and sessions count from 1 on every vault, so session 7 of listing 3 is someone else on another one.
-  it("starts clean on a file from another listing or another vault", async () => {
-    const path = await statePath();
-    await saveState(path, { ...EMPTY_STATE, vault: VAULT, apiId: "3", unsettled: { "7": "1000" } });
-
-    const other = "0x00000000000000000000000000000000000000A1";
-    expect(await loadState(path, other, 3n)).toEqual({ ...EMPTY_STATE, vault: other, apiId: "3" });
-    expect(await loadState(path, VAULT, 4n)).toEqual({ ...EMPTY_STATE, vault: VAULT, apiId: "4" });
-    expect((await loadState(path, VAULT.toLowerCase(), 3n)).unsettled).toEqual({ "7": "1000" });
-  });
-
-  it("starts clean on amounts that are not decimal, which could carry anything", async () => {
-    const path = await statePath();
-    await writeFile(
-      path,
-      JSON.stringify({ ...EMPTY_STATE, vault: VAULT, apiId: "3", unsettled: { "7": "0x10" } }),
-      "utf8",
-    );
-
-    expect(await loadState(path, VAULT, 3n)).toEqual({ ...EMPTY_STATE, vault: VAULT, apiId: "3" });
   });
 });

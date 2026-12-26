@@ -1,6 +1,7 @@
-import { mkdtemp, readFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { CHARGED_HEADER, NF_HEADERS } from "@nullfetch/client";
 import { GateRejection, GateStartupError } from "../src/errors.ts";
@@ -459,18 +460,100 @@ describe("the restart state", () => {
     }
   });
 
+  // Stopped with nothing said, as a crash or a host out of memory does it: `persist` is never called.
+  it("loses no call whose answer went out, when the process is killed", async () => {
+    const path = await statePath();
+    const sessions = fakeSource([makeSession()]);
+    const killed = await buildGate({ sessions, statePath: path });
+    const client = makeClient({ now: () => NOW });
+    for (const n of [1, 2, 3]) {
+      await killed.handle(await signed(client, `/rpc?n=${n}`));
+      // Read in one go, with no time for a write that is still under way.
+      expect(readFileSync(path, "utf8").endsWith(`\n7 ${n}000\n`)).toBe(true);
+    }
+
+    const next = await buildGate({ sessions, statePath: path });
+    expect(next.ledger.usageOf(7n)).toEqual({ reported: 0n, unsettled: 3n * PRICE });
+  });
+
+  it("remembers that a charge was given back, too", async () => {
+    const path = await statePath();
+    const sessions = fakeSource([makeSession()]);
+    const half = () =>
+      new Response(
+        new ReadableStream({
+          start: (body) => body.enqueue(new TextEncoder().encode("half")),
+          pull: (body) => body.error(new Error("connection lost")),
+        }),
+      );
+    const killed = await buildGate({ sessions, statePath: path, fetch: async () => half() });
+    const { response } = await killed.handle(await signed(makeClient({ now: () => NOW }), "/rpc"));
+    expect(await readFile(path, "utf8")).toMatch(/\n7 1000\n$/);
+    await expect(response.text()).rejects.toThrow();
+    await vi.waitFor(async () => expect(await readFile(path, "utf8")).toMatch(/\n7 1000\n7 0\n$/));
+
+    const next = await buildGate({ sessions, statePath: path });
+    expect(next.ledger.usageOf(7n).unsettled).toBe(0n);
+  });
+
+  // The vault takes totals. Counted from nothing, the next 5 calls would add up to what it has already been paid.
+  it("goes on from what the chain has charged when its file is gone", async () => {
+    const sessions = fakeSource([makeSession({ spent: 5n * PRICE })]);
+    const gate = await buildGate({ sessions });
+    await gate.handle(await signed(makeClient({ now: () => NOW }), "/rpc"));
+
+    expect(gate.ledger.usageOf(7n)).toEqual({ reported: 5n * PRICE, unsettled: PRICE });
+  });
+
+  it("does the same for a session whose amounts are read later than it is found", async () => {
+    const session = makeSession({ spent: undefined });
+    const gate = await buildGate({ sessions: fakeSource([session]) });
+    session.spent = 5n * PRICE;
+    await gate.handle(await signed(makeClient({ now: () => NOW }), "/rpc"));
+
+    expect(gate.ledger.usageOf(7n)).toEqual({ reported: 5n * PRICE, unsettled: PRICE });
+  });
+
+  it("does not hold a call against the budget twice when it was settled just before the restart", async () => {
+    const path = await statePath();
+    const first = await buildGate({ statePath: path });
+    const client = makeClient({ now: () => NOW });
+    for (const n of [1, 2, 3, 4]) await first.handle(await signed(client, `/rpc?n=${n}`));
+
+    const settled = fakeSource([makeSession({ setAside: 10n * PRICE, spent: 4n * PRICE })]);
+    const next = await buildGate({ sessions: settled, statePath: path });
+    expect(next.snapshot()[0]?.callsLeft).toBe("6");
+  });
+
+  it("does not keep an answer from its buyer because the seller's disk is full", async () => {
+    const path = await statePath();
+    const gate = await buildGate({ statePath: path });
+    await rm(dirname(path), { recursive: true });
+
+    const { response, charged } = await gate.handle(await signed(makeClient({ now: () => NOW }), "/rpc"));
+    expect(charged).toBe(true);
+    expect(await response.json()).toEqual({ ok: true });
+    expect(gate.ledger.usageOf(7n).unsettled).toBe(PRICE);
+  });
+
+  it("does not start when it could write nothing down", async () => {
+    const folder = dirname(await statePath());
+    await expect(buildGate({ statePath: folder })).rejects.toThrow(/EISDIR|ENOTEMPTY|EEXIST/);
+  });
+
   it("starts clean on a file from another API, which would credit another seller's usage", async () => {
     const path = await statePath();
     const first = await buildGate({ statePath: path, apiId: API_ID });
     await first.handle(await signed(makeClient({ now: () => NOW }), "/rpc"));
     await first.persist();
 
-    const other = await buildGate({
-      statePath: path,
-      apiId: 4n,
-      sessions: fakeSource([makeSession({ apiId: 4n })]),
-    });
+    const another = { statePath: path, apiId: 4n, sessions: fakeSource([makeSession({ apiId: 4n })]) };
+    const other = await buildGate(another);
     expect(other.ledger.usageOf(7n).unsettled).toBe(0n);
+
+    // And what is charged there is that one's, not added to the other's.
+    for (const n of [1, 2]) await other.handle(await signed(makeClient({ now: () => NOW }), `/rpc?n=${n}`));
+    expect((await buildGate(another)).ledger.usageOf(7n).unsettled).toBe(2n * PRICE);
   });
 });
 
@@ -746,7 +829,7 @@ describe("the snapshot", () => {
         pricePerCall: PRICE.toString(10),
         remaining: (4n * PRICE).toString(10),
         callsLeft: "4",
-        reported: "0",
+        reported: PRICE.toString(10),
         unsettled: "0",
       },
     ]);

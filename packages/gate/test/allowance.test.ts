@@ -290,6 +290,51 @@ describe("settlement bookkeeping", () => {
   });
 });
 
+describe("a count that starts from the chain", () => {
+  /** What the seller is paid for calls served from here on, whatever this process knew at the start. */
+  function paidFor(calls: number, session: SessionRecord): bigint {
+    const ledger = new AllowanceLedger();
+    const before = session.spent!;
+    for (let call = 0; call < calls; call += 1) ledger.owe(ledger.reserve(session, TODAY)!);
+    settle(session, TODAY, ledger.cumulative(session.sessionId));
+    return session.spent! - before;
+  }
+
+  it("pays for every call after the count was lost, and for none twice", () => {
+    expect(paidFor(3, makeSession({ spent: 0n }))).toBe(3_000n);
+    expect(paidFor(3, makeSession({ spent: 5_000n }))).toBe(3_000n);
+    expect(paidFor(1, makeSession({ spent: 9_000n }))).toBe(1_000n);
+  });
+
+  it("takes what the chain has for what was settled before, until the first call", () => {
+    const ledger = new AllowanceLedger();
+    const session = makeSession({ spent: 2_000n });
+    ledger.setUsage(session.sessionId, { reported: 1_000n, unsettled: 3_000n });
+    ledger.startFrom(session);
+    expect(ledger.usageOf(session.sessionId)).toEqual({ reported: 2_000n, unsettled: 2_000n });
+    session.spent = 4_000n;
+    ledger.startFrom(session);
+    expect(ledger.usageOf(session.sessionId)).toEqual({ reported: 4_000n, unsettled: 0n });
+  });
+
+  // The process before this one can have sent a settlement that lands now. It paid for older calls than these.
+  it("does not take a call it has served since for one that was settled before", () => {
+    const ledger = new AllowanceLedger();
+    const session = makeSession({ spent: 0n });
+    ledger.owe(ledger.reserve(session, TODAY)!);
+    session.spent = 1_000n;
+    ledger.startFrom(session);
+
+    expect(ledger.usageOf(session.sessionId)).toEqual({ reported: 0n, unsettled: 1_000n });
+  });
+
+  it("is left alone while what the chain has cannot be read", () => {
+    const ledger = new AllowanceLedger();
+    ledger.startFrom(makeSession({ spent: undefined }));
+    expect(ledger.sessionIds()).toEqual([]);
+  });
+});
+
 describe("session timing mirrors the contract", () => {
   it("ends at expiry when there is no revoke", () => {
     expect(sessionEnd(makeSession({ expiresAt: 1_000n }))).toBe(1_000n);

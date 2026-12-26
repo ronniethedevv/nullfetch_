@@ -291,18 +291,22 @@ charged. The gate goes on asking, and other sessions are not held up.
 
 ### The state file needs a volume
 
-The gate keeps one state file: the nonces it has seen and the usage it has metered but not yet
-settled. On a host with an ephemeral filesystem that file goes away on every redeploy, and the
-usage in it is usage the seller is not paid for. The file belongs to one listing on one vault, and a gate given
-another starts a new one, so let it settle before you move it.
+The gate keeps one state file: the nonces it has seen, and the usage it has metered but not yet settled.
+Every charged call goes into it before the answer goes out, so a gate that crashes or is killed goes on with
+all of them when it starts again. If the whole machine goes down, the last half minute or so can be missing.
 
-The process writes it on `SIGTERM` before exiting, so an ordinary redeploy loses nothing as long as
-the file survives. Mount a volume at whatever `NF_STATE_PATH` points at. The image defaults it to
-`/data`, and `fly.toml` mounts a volume there.
+On a host with an ephemeral filesystem the file goes away on every redeploy, and what was not settled yet
+goes unpaid. Mount a volume at whatever `NF_STATE_PATH` points at. The image defaults it to `/data`, and
+`fly.toml` mounts a volume there. A gate that cannot write there does not start. One whose disk fills up
+later goes on answering, and prints a line every few seconds until it can save again.
 
-Losing the file is not a safety problem. Replays are caught either way, because the gate refuses
-any request dated before the process started for as long as one could still be fresh. It is a
-revenue problem, and a quiet one.
+The file belongs to one listing on one vault, and a gate given another starts a new one, so let it settle
+before you move it.
+
+Losing the file is not a safety problem. Replays are caught either way, because the gate refuses any request
+dated before the process started for as long as one could still be fresh. The count goes on from what the
+vault has already charged, so what you lose is the calls since the last settlement. Nothing will tell you
+that you lost them.
 
 ### Do not rate limit by address
 

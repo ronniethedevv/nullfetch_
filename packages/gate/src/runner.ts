@@ -170,11 +170,11 @@ export async function startGate(
     },
   });
 
-  // One loop, which refreshes and writes the restart state together: a state file written from a
-  // second timer could record usage against a session the cache had not loaded yet.
+  // One loop, which refreshes and writes the state file together: one written from a second timer could
+  // record usage against a session the cache had not loaded yet.
   const stopPolling = startPolling(gate, {
     persist: true,
-    onError: (error) => report("session refresh", error),
+    onError: (error, doing) => report(doing, error),
     onTakingCalls: (taking) =>
       void process.stderr.write(
         taking
@@ -210,8 +210,7 @@ export async function startGate(
       settlement.stop();
       stopPolling();
       await closeServer(server, SHUTDOWN_GRACE_MS);
-      // The last write happens after the socket is closed, so what lands on disk includes every
-      // call that was served. Losing it would mean serving some calls twice over a restart.
+      // After the socket is closed, so that the nonce of every call that was served is in it.
       await gate.persist();
     },
   };

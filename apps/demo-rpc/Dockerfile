@@ -33,9 +33,8 @@ RUN npm ci --omit=dev --ignore-scripts
 
 FROM node:22-slim AS runtime
 
-# tini reaps zombies and, more to the point here, forwards SIGTERM to node as PID 1. The seller
-# persists its gate state on SIGTERM, and that write is the difference between a redeploy that
-# keeps its metered usage and one that serves some calls twice.
+# tini reaps zombies and, more to the point here, forwards SIGTERM to node as PID 1. On that the
+# seller lets the calls under way finish before it stops. Killed outright, it would cut them off.
 RUN apt-get update \
   && apt-get install -y --no-install-recommends tini \
   && rm -rf /var/lib/apt/lists/*

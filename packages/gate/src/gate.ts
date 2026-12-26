@@ -9,7 +9,7 @@ import { NonceSet } from "./nonces.ts";
 import type { ReceiptBook } from "./receipts.ts";
 import { parseRoutes } from "./routes.ts";
 import type { Route } from "./routes.ts";
-import { STATE_VERSION, loadState, saveState } from "./state.ts";
+import { STATE_VERSION, loadState, openStateFile } from "./state.ts";
 import type { PersistedState } from "./state.ts";
 import { dayOf, isReadable } from "./sessions.ts";
 import type { SessionRecord } from "./sessions.ts";
@@ -31,6 +31,9 @@ export const MAX_CHAIN_AGE_SECONDS = 60;
 
 /** How long a call waits for one more try at reading the chain before it is refused. */
 const CATCH_UP_MS = 5_000;
+
+/** How long an answer waits for its charge to be written down. */
+const WRITE_DOWN_MS = 1_000;
 
 /** Where sessions come from. The chain reader implements this; tests pass a fake. */
 export interface SessionSource {
@@ -69,7 +72,7 @@ export interface GateOptions {
   sessions: SessionSource;
   /** Told of every answer once all of it has been passed on, so that it can sign a receipt for it. */
   receipts?: ReceiptBook;
-  /** Path to the restart state file. */
+  /** Path to the state file, which has to be writable. A gate started again goes on from there. */
   statePath: string;
   /** Defaults to the global fetch. The seller's own traffic is direct; only agents route. */
   fetch?: typeof globalThis.fetch;
@@ -139,7 +142,7 @@ export interface Gate {
   assertChainInView(): Promise<void>;
   /** Reloads sessions from the source. The poll loop calls this; tests call it directly. */
   refresh(): Promise<void>;
-  /** Writes the restart state. */
+  /** Writes the whole state file again. Charges go into it as they are made, so this is for the nonces and the rest. */
   persist(): Promise<void>;
   chain(): ChainView;
   session(sessionId: bigint): SessionRecord | undefined;
@@ -178,9 +181,14 @@ export async function createGate(options: GateOptions): Promise<Gate> {
   const nonces = new NonceSet(now());
   const cache = new Map<string, SessionRecord>();
 
+  const file = openStateFile(options.statePath);
+  const persist = () => file.save(() => buildState(options.vault, options.apiId, ledger, nonces, now()));
+
   const restored = await loadState(options.statePath, options.vault, options.apiId);
   restoreLedger(ledger, restored);
   nonces.restore(restored.nonces, now());
+  // Before the first charge is added to it. The file may be another listing's, or end in the middle of a line.
+  await persist();
 
   async function refresh(): Promise<void> {
     const sessions = await options.sessions.snapshot();
@@ -193,6 +201,7 @@ export async function createGate(options: GateOptions): Promise<Gate> {
       const key = session.sessionId.toString(10);
       seen.add(key);
       cache.set(key, session);
+      ledger.startFrom(session);
     }
     for (const key of cache.keys()) {
       if (!seen.has(key)) cache.delete(key);
@@ -262,9 +271,7 @@ export async function createGate(options: GateOptions): Promise<Gate> {
         };
       });
     },
-    async persist() {
-      await saveState(options.statePath, buildState(options.vault, options.apiId, ledger, nonces, now()));
-    },
+    persist,
     async handle(request) {
       // Before anything about the session. One opened since the last read is not known here, and to say so would
       // send its buyer looking for a mistake of their own.
@@ -313,6 +320,11 @@ export async function createGate(options: GateOptions): Promise<Gate> {
     const { answer, charged } = answered;
     if (charged) ledger.owe(reservation);
     else ledger.release(reservation);
+    const { sessionId } = session;
+    const writeDown = () => file.charged(sessionId, ledger.cumulative(sessionId));
+    // Before the answer goes out, so that a gate that is killed has lost no call it was to be paid for. But not for
+    // long: a disk that is full or stuck is the seller's trouble, and saving the whole state will fail and say so.
+    if (charged) await stillPending(writeDown(), WRITE_DOWN_MS);
 
     const { receipts } = options;
     const hash = receipts === undefined ? undefined : createHash("sha256");
@@ -323,9 +335,12 @@ export async function createGate(options: GateOptions): Promise<Gate> {
         const units = charged ? call.units : 0n;
         receipts?.note(message, { status: answer.status, bodySha256: `0x${hash.digest("hex")}`, units });
       },
-      onBroken: () => ledger.release(reservation),
+      onBroken() {
+        ledger.release(reservation);
+        if (charged) void writeDown().catch(() => {});
+      },
     });
-    return { response, sessionId: session.sessionId, charged };
+    return { response, sessionId, charged };
   }
 
   /**

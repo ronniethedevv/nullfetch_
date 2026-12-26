@@ -276,7 +276,9 @@ session of theirs for the agent.
 **The seen-nonce set lives in one process.** Two gate processes behind one hostname do not share it,
 so running more than one instance needs a shared store before it is safe. A restart is handled: for
 65 seconds after starting, a gate refuses requests with timestamps from before it started, because it
-cannot know whether the process it replaced already served them.
+cannot know whether the process it replaced already served them. One thing is left. A clock that runs a few
+seconds ahead of the gate's can stamp a request later than the restart itself. If the gate crashed just after
+serving such a request, whoever saw it could send it once more, and it would be charged twice.
 
 **An API owner chooses the settler, and can change it.** The settler can read the set-aside and
 spending of sessions on that API. The owner sets that address when they list and can point it at

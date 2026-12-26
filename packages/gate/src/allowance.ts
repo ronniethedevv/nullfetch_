@@ -37,6 +37,8 @@ export class AllowanceLedger {
   readonly #waiting = new Map<string, bigint>();
   /** Where each reservation has got to. One given back is in neither, so giving it back twice is safe. */
   readonly #state = new WeakMap<Reservation, "waiting" | "owed">();
+  /** Sessions a call has been taken for since this process started. */
+  readonly #begun = new Set<string>();
 
   public usageOf(sessionId: bigint): Usage {
     return this.#usage.get(sessionId.toString(10)) ?? { reported: 0n, unsettled: 0n };
@@ -126,12 +128,27 @@ export class AllowanceLedger {
   public reserve(session: SessionRecord, day: number, units = 1n): Reservation | null {
     const price = session.pricePerCall * units;
     if (price <= 0n) return null;
+    this.startFrom(session);
     if (this.remaining(session, day) < price) return null;
 
     const reservation = { sessionId: session.sessionId, amount: price };
+    this.#begun.add(session.sessionId.toString(10));
     this.#hold(session.sessionId, price);
     this.#state.set(reservation, "waiting");
     return reservation;
+  }
+
+  /**
+   * Starts a session's count from what the chain has charged, as long as no call has been taken for it here.
+   *
+   * What the chain has then and this does not is what the process before this one settled: it was stopped before it
+   * could write that down, or its file is gone. Left alone, the calls served from here on would add up to totals the
+   * chain has already taken, and the seller would be paid for none of them until they passed those. After the first
+   * call this does nothing, because it could not tell a call served since from one that was settled before.
+   */
+  public startFrom(session: SessionRecord): void {
+    if (session.spent === undefined || this.#begun.has(session.sessionId.toString(10))) return;
+    this.reconcile(session.sessionId, session.spent);
   }
 
   /** The answer came and is one the buyer pays for. From here a settlement may carry it. */

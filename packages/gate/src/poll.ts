@@ -5,9 +5,9 @@ export const DEFAULT_POLL_INTERVAL_MS = 3_000;
 
 export interface PollOptions {
   intervalMs?: number;
-  /** Called when a poll throws. The loop keeps running: an RPC blip is not a reason to stop. */
-  onError?: (error: unknown) => void;
-  /** Also write the restart state after each poll. */
+  /** Called when a poll throws, with what it was doing. The loop keeps running: an RPC blip is not a reason to stop. */
+  onError?: (error: unknown, doing: "session refresh" | "saving the state file") => void;
+  /** Also write the whole state file after each poll. */
   persist?: boolean;
   /** Called when the gate stops taking calls because it cannot see the chain, and when it takes them again. */
   onTakingCalls?: (taking: boolean) => void;
@@ -31,19 +31,18 @@ export function startPolling(gate: Gate, options: PollOptions = {}): () => void 
     try {
       await gate.refresh();
     } catch (error) {
-      options.onError?.(error);
+      options.onError?.(error, "session refresh");
     }
     // An endpoint that is stuck on an old block answers every poll, so nothing above says so.
     const { takingCalls } = gate.chain();
     if (takingCalls !== wasTaking) options.onTakingCalls?.(takingCalls);
     wasTaking = takingCalls;
     // Its own try, because the two fail for different reasons and only one of them is the chain's.
-    // Sharing one meant an RPC outage stopped the state file being written for the whole outage,
-    // so a restart during one lost every call served since the last good poll.
+    // Sharing one meant an RPC outage stopped the state file being written for the whole outage.
     try {
       if (options.persist === true) await gate.persist();
     } catch (error) {
-      options.onError?.(error);
+      options.onError?.(error, "saving the state file");
     }
     if (stopped) return;
     timer = setTimeout(() => void tick(), intervalMs);

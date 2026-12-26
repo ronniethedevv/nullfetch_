@@ -70,8 +70,8 @@ export {
   shouldSettleNow,
 } from "./settlement.ts";
 export type { BatchSender, SettlementBatch, SettlementLoop, SettlementOptions } from "./settlement.ts";
-export { EMPTY_STATE, STATE_VERSION, loadState, saveState } from "./state.ts";
-export type { PersistedState } from "./state.ts";
+export { EMPTY_STATE, STATE_VERSION, loadState, openStateFile, saveState } from "./state.ts";
+export type { PersistedState, StateFile } from "./state.ts";
 export type { Caller, ForwardMode } from "./upstream.ts";
 export { VAULT_ABI } from "./vault-abi.ts";
 export { MAX_REQUEST_AGE_SECONDS, verifyRequest } from "./verify.ts";

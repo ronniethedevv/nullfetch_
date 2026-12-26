@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { NonceEntry } from "./nonces.ts";
 
@@ -25,13 +25,11 @@ export const EMPTY_STATE: Omit<PersistedState, "vault" | "apiId"> = {
 };
 
 /**
- * The gate's restart state.
+ * What the last gate at this path left behind.
  *
- * Holds no key, no buyer's address and no request body: the vault, the listing, session ids, amounts and nonce
- * hashes only. A gate
- * restart is an expected event, and without this file the usage served since the last settlement
- * is lost, which is money the seller never charges for, and the nonce set is lost, which lets a
- * request captured in the last 60 seconds be served again.
+ * It holds no key, no buyer's address and no request body: the vault, the listing, session ids, amounts and nonces
+ * only. A gate restart is an expected event, and without this file the usage served since the last settlement is lost,
+ * which is money the seller never charges for.
  */
 export async function loadState(path: string, vault: string, apiId: bigint): Promise<PersistedState> {
   const empty = { ...EMPTY_STATE, vault, apiId: apiId.toString(10) };
@@ -42,9 +40,14 @@ export async function loadState(path: string, vault: string, apiId: bigint): Pro
     return empty;
   }
 
+  // The state, and under it a line for each call charged since it was saved. No other line in it is a lone brace.
+  const end = raw.indexOf("\n}\n");
+  const state = end === -1 ? raw : raw.slice(0, end + 2);
+  const charges = end === -1 ? "" : raw.slice(end + 3);
+
   let parsed: unknown;
   try {
-    parsed = JSON.parse(raw);
+    parsed = JSON.parse(state);
   } catch {
     // A truncated file from a kill during a write. Starting clean loses unsettled usage, which
     // costs the seller money, but it never charges a buyer for calls that were not served.
@@ -57,7 +60,49 @@ export async function loadState(path: string, vault: string, apiId: bigint): Pro
   // for calls that someone else made.
   if (parsed.apiId !== empty.apiId || parsed.vault.toLowerCase() !== vault.toLowerCase()) return empty;
 
-  return parsed;
+  return withCharges(parsed, charges);
+}
+
+/** A state brought up to the last line for each session. A line that was cut short has no end, and is left out. */
+function withCharges(state: PersistedState, lines: string): PersistedState {
+  const unsettled = { ...state.unsettled };
+  for (const [, sessionId = "", total = ""] of lines.matchAll(/^(\d+) (\d+)\n/gm)) {
+    const reported = BigInt(state.reported[sessionId] ?? "0");
+    unsettled[sessionId] = (BigInt(total) > reported ? BigInt(total) - reported : 0n).toString(10);
+  }
+  return { ...state, unsettled };
+}
+
+/** What a gate writes its state file with. */
+export interface StateFile {
+  /** Writes all of it again, with the state as it is when the turn comes. */
+  save(state: () => PersistedState): Promise<void>;
+  /** Adds a line with what a session has been charged in all. */
+  charged(sessionId: bigint, total: bigint): Promise<void>;
+}
+
+/**
+ * The one writer of a state file, which does one thing at a time.
+ *
+ * Saving all of it takes longer the more there is, so it happens every few seconds, and a call that is charged in
+ * between adds a line. The line has the session's total and not the call's price. So one that the state above it
+ * already includes does no harm, and nobody is charged twice because a gate was stopped at a bad moment.
+ *
+ * In turn, because two saves at once would share a temporary file, and a line added during one would go into the file
+ * that it is about to replace.
+ */
+export function openStateFile(path: string): StateFile {
+  let last: Promise<void> = Promise.resolve();
+  function inTurn(write: () => Promise<void>): Promise<void> {
+    const turn = last.then(write);
+    // One that fails is for whoever asked for it. The next goes ahead.
+    last = turn.catch(() => {});
+    return turn;
+  }
+  return {
+    save: (state) => inTurn(() => saveState(path, state())),
+    charged: (sessionId, total) => inTurn(() => appendFile(path, `${sessionId} ${total}\n`, "utf8")),
+  };
 }
 
 /** Writes through a temporary file and renames, so a kill mid-write cannot truncate the real one. */
