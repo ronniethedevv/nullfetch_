@@ -10,8 +10,9 @@ import type { ApiWithId } from "../../hooks/useVaultReads.ts";
  * they know: where their API listens, what they are selling, and the secrets.
  */
 export function GateCard({ apis, rpcUrl }: { apis: ApiWithId[]; rpcUrl: string }): React.ReactElement {
-  const [apiId, setApiId] = useState<string>(() => apis[0]?.apiId.toString(10) ?? "");
-  const chosen = apis.find((api) => api.apiId.toString(10) === apiId) ?? apis[0];
+  // The newest to start with, because that is the one whose gate is still to be set up. A newer one starts this again.
+  const [apiId, setApiId] = useState<string>(() => apis.at(-1)?.apiId.toString(10) ?? "");
+  const chosen = apis.find((api) => api.apiId.toString(10) === apiId);
 
   if (chosen === undefined) {
     return (

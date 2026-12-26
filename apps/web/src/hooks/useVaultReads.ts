@@ -5,6 +5,14 @@ import { VAULT_ABI } from "../lib/vault.ts";
 import type { Api, Session } from "../lib/vault.ts";
 
 /**
+ * How often what someone else can change is read again, while the page is in front.
+ *
+ * A seller settles, a buyer approves an app, a refund arrives. Nobody should have to reload the page to find out what
+ * an app has spent.
+ */
+const AGAIN_MS = 30_000;
+
+/**
  * Reads of the vault.
  *
  * Sessions and APIs are enumerated through `sessionCount` and `apiCount` and then read with one
@@ -50,7 +58,7 @@ export function useConfidentialBalanceHandle(
     abi: VAULT_ABI,
     functionName: "confidentialBalanceOf",
     args: account === undefined ? undefined : [account],
-    query: { enabled: vault !== undefined && account !== undefined },
+    query: { enabled: vault !== undefined && account !== undefined, refetchInterval: AGAIN_MS },
   });
   return typeof data === "string" ? (data as Hex) : undefined;
 }
@@ -60,7 +68,7 @@ export function useApis(vault: Address | undefined): VaultReads & { apis: ApiWit
     address: vault,
     abi: VAULT_ABI,
     functionName: "apiCount",
-    query: { enabled: vault !== undefined },
+    query: { enabled: vault !== undefined, refetchInterval: AGAIN_MS },
   });
 
   const ids = idsUpTo(count.data, "oldest");
@@ -72,7 +80,11 @@ export function useApis(vault: Address | undefined): VaultReads & { apis: ApiWit
       args: [apiId] as const,
     })),
     batchSize: BATCH_BYTES,
-    query: { enabled: vault !== undefined && ids.length > 0, placeholderData: keepPreviousData },
+    query: {
+      enabled: vault !== undefined && ids.length > 0,
+      placeholderData: keepPreviousData,
+      refetchInterval: AGAIN_MS,
+    },
   });
 
   const apis: ApiWithId[] = [];
@@ -101,7 +113,7 @@ export function useAllSessions(vault: Address | undefined): VaultReads & { sessi
     address: vault,
     abi: VAULT_ABI,
     functionName: "sessionCount",
-    query: { enabled: vault !== undefined },
+    query: { enabled: vault !== undefined, refetchInterval: AGAIN_MS },
   });
 
   const ids = idsUpTo(count.data, "newest");
@@ -113,7 +125,11 @@ export function useAllSessions(vault: Address | undefined): VaultReads & { sessi
       args: [sessionId] as const,
     })),
     batchSize: BATCH_BYTES,
-    query: { enabled: vault !== undefined && ids.length > 0, placeholderData: keepPreviousData },
+    query: {
+      enabled: vault !== undefined && ids.length > 0,
+      placeholderData: keepPreviousData,
+      refetchInterval: AGAIN_MS,
+    },
   });
 
   const sessions: SessionWithId[] = [];
@@ -150,7 +166,7 @@ export function useConfidentialRevenueHandle(
     abi: VAULT_ABI,
     functionName: "confidentialRevenueOf",
     args: account === undefined ? undefined : [account],
-    query: { enabled: vault !== undefined && account !== undefined },
+    query: { enabled: vault !== undefined && account !== undefined, refetchInterval: AGAIN_MS },
   });
   return typeof data === "string" ? (data as Hex) : undefined;
 }

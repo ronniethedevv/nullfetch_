@@ -67,7 +67,8 @@ export function sessionStatus(session: Session, nowSeconds: bigint, grace: bigin
   if (session.closed) return { kind: "closed" };
 
   const end = sessionEnd(session);
-  if (nowSeconds < end) return { kind: "live", expiresAt: session.expiresAt };
+  // Revoked once the chain says so, even when the clock here is behind the block it says so in.
+  if (session.revokedAt === 0n && nowSeconds < end) return { kind: "live", expiresAt: session.expiresAt };
 
   const settlesAt = end + grace;
   if (nowSeconds < settlesAt) {

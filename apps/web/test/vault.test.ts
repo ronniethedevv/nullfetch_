@@ -108,6 +108,10 @@ describe("a session's status", () => {
     expect(status).toEqual({ kind: "settling", reason: "revoked", settlesAt: NOW - 10n + GRACE });
   });
 
+  it("is not live after a revoke that is newer than the clock here", () => {
+    expect(sessionStatus(session({ revokedAt: NOW + 9n }), NOW, GRACE).kind).toBe("settling");
+  });
+
   it("is closed once it has been closed, whatever the clock says", () => {
     expect(sessionStatus(session({ closed: true }), NOW, GRACE)).toEqual({ kind: "closed" });
     expect(sessionStatus(session({ closed: true, expiresAt: NOW + 10_000n }), NOW, GRACE)).toEqual({ kind: "closed" });

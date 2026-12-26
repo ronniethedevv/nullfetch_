@@ -91,7 +91,8 @@ export function ApproveCard({
   const underWay = approval !== undefined && approval.step !== "open" && approval.step !== "failed";
 
   const chosen = providers.find((api) => api.apiId.toString(10) === apiId);
-  const { confirmed, rest } = splitByCheck(providers);
+  // Nobody can approve a paused one, so it is here only when a link brought the buyer to it.
+  const { confirmed, rest } = splitByCheck(providers.filter((api) => api.active || api === chosen));
   const offered = showRest ? rest : rest.filter((api) => api === chosen);
   const asking = agent === "damaged" ? undefined : agent;
   const capInput = capTyped ?? (asking === undefined ? "1" : "");

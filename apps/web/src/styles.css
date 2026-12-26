@@ -852,8 +852,12 @@ button.wide {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-.form-halves > div > * + * {
+.form-halves > div > * + *,
+.inset > .notice {
   margin-top: 14px;
+}
+.inset + .form-halves {
+  margin-top: 26px;
 }
 .title {
   margin-bottom: 14px;

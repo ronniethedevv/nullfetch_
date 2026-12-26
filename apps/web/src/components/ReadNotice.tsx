@@ -17,7 +17,7 @@ export function ReadNotice({ failed }: { failed: boolean }) {
       <p>
         {routing.state === "off"
           ? "The chain could not be read just now. Anything below is whatever was read before, and may be out of date."
-          : "Chain reads are failing while private routing is on. Nothing fell back to a direct connection, so anything below is whatever was read before the switch went on."}
+          : "Chain reads are failing while private routing is on. Nothing fell back to a direct connection, so anything below is whatever was read before."}
       </p>
     </div>
   );

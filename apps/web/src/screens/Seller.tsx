@@ -91,7 +91,7 @@ export function SellerScreen({ route }: { route: Route }): React.ReactElement {
         />
       </Page>
       <Page shown={route === "seller/gate"}>
-        <GateCard apis={mine} rpcUrl={RPC_URL} />
+        <GateCard key={mine.at(-1)?.apiId.toString(10)} apis={mine} rpcUrl={RPC_URL} />
         <DescribeCard />
       </Page>
       <Page shown={route === "seller/refund"}>
