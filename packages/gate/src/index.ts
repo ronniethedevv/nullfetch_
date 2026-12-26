@@ -12,6 +12,8 @@ export { readClientAddress, truncateAddress } from "./client-address.ts";
 export type { ClientAddressOptions } from "./client-address.ts";
 export { loadGateConfig, loadSellerConfig, urlSetting } from "./config.ts";
 export type { Env, GateConfig, SellerConfig, UpstreamConfig } from "./config.ts";
+export { checkDescription } from "./description.ts";
+export type { ApiDescription, DescribedCall } from "./description.ts";
 export { MIN_TRANSPORT_SECRET_BYTES, createZamaDecryptor } from "./decrypt.ts";
 export type { ZamaDecryptorOptions } from "./decrypt.ts";
 export { loadDeployment } from "./deployment.ts";

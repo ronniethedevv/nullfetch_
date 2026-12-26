@@ -46,6 +46,8 @@ export interface X402Options {
   price: () => Promise<bigint>;
   /** The least a call costs here, whatever its price. Every payment is a transaction, and the seller pays the gas. */
   minimum?: bigint;
+  /** What the API does, in the seller's words, for a caller that knows only its address. */
+  description?: string;
   processor: PaymentProcessor;
   /** A payment was sent and has not been seen to land. */
   onUnconfirmed?: (transaction: string) => void;
@@ -90,7 +92,10 @@ export function createX402Door(options: X402Options): X402Door {
     const required: PaymentRequired = {
       x402Version: 2,
       error,
-      resource: { url: `${gate.terms.origin}${call.path}` },
+      resource: {
+        url: `${gate.terms.origin}${call.path}`,
+        ...(options.description === undefined ? {} : { description: options.description }),
+      },
       accepts: [requirements],
     };
     return new Headers({

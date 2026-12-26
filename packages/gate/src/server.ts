@@ -1,10 +1,20 @@
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
-import { INFO_PATH, NF_HEADERS, RECEIPT_PATH } from "@nullfetch/client";
+import { INFO_BYTES, INFO_PATH, NF_HEADERS, RECEIPT_PATH } from "@nullfetch/client";
 import type { Address, Hex } from "viem";
-import { createRequestHandler, readRawBody, sendError, sendJson, sendResponse, toIncomingRequest } from "./adapter.ts";
+import {
+  MAX_BODY_BYTES,
+  createRequestHandler,
+  readRawBody,
+  sendError,
+  sendJson,
+  sendResponse,
+  toIncomingRequest,
+} from "./adapter.ts";
 import type { RequestHandlerOptions } from "./adapter.ts";
 import { readClientAddress, truncateAddress } from "./client-address.ts";
 import type { ClientAddressOptions } from "./client-address.ts";
+import type { ApiDescription } from "./description.ts";
+import { GateStartupError } from "./errors.ts";
 import type { Gate } from "./gate.ts";
 import type { ReceiptBook } from "./receipts.ts";
 import { PAYMENT_HEADER } from "./x402.ts";
@@ -28,7 +38,11 @@ export interface SellerIdentity {
   address: ClientAddressOptions;
   /** The listing's price now, in token base units. */
   price: () => Promise<bigint>;
+  /** What the API does and how it is called, in the seller's words. */
+  about?: ApiDescription;
   docsUrl?: string;
+  /** The largest request it takes. */
+  maxBodyBytes?: number;
   /** Where a buyer approves an app. */
   appUrl?: string;
   /** Takes ordinary x402 payments as well, when the seller wants them. */
@@ -130,15 +144,7 @@ function howToPay(seller: SellerIdentity, takesX402: boolean) {
   };
 }
 
-/**
- * What is for sale and for how much, for someone deciding whether to buy.
- *
- * The listing on chain has a name, an address and one price. The routes and their multiples are only
- * here, and they are the seller's word: a session pays the price it was opened at times the multiple
- * in force when it calls. What binds the seller is the cap, which nothing on this page can change.
- *
- * Laid out over several lines because people open it in a browser.
- */
+/** What is for sale and for how much, for someone deciding whether to buy. */
 export async function serveInfo(
   seller: SellerIdentity,
   request: IncomingMessage,
@@ -148,7 +154,6 @@ export async function serveInfo(
     sendJson(response, 405, { error: "method_not_allowed" });
     return;
   }
-  const { origin, routes, chargesErrors, identifiesBuyer } = seller.gate.terms;
   let price: bigint;
   try {
     price = await seller.price();
@@ -156,25 +161,58 @@ export async function serveInfo(
     sendJson(response, 503, { error: "price_unavailable" });
     return;
   }
+  response.statusCode = 200;
+  response.setHeader("content-type", "application/json");
+  response.setHeader("x-content-type-options", "nosniff");
+  response.end(infoPage(seller, price));
+}
+
+/**
+ * The listing on chain has a name, an address and one price. The routes and their multiples are only
+ * here, and they are the seller's word: a session pays the price it was opened at times the multiple
+ * in force when it calls. What binds the seller is the cap, which nothing on this page can change.
+ *
+ * Laid out over several lines because people open it in a browser.
+ */
+export function infoPage(seller: SellerIdentity, price: bigint): string {
+  const { gate, about, x402, receipts } = seller;
+  const { origin, routes, chargesErrors, identifiesBuyer } = gate.terms;
+  const costing = (units: bigint) => ({ price: `${decimal(price * units)} cUSDC`, units: Number(units) });
   const info = {
     origin,
+    description: about?.description ?? null,
+    limits: about?.limits ?? null,
     docs: seller.docsUrl ?? null,
     listing: { chainId: seller.chainId, vault: seller.vault, apiId: seller.apiId.toString(10) },
     routes: routes.map(({ method, path, units }) => ({
       method: method === "*" ? "any" : method,
       path,
-      price: `${decimal(price * units)} cUSDC`,
-      units: Number(units),
+      ...costing(units),
+    })),
+    examples: (about?.examples ?? []).map(({ description, method, path, units, ...sent }) => ({
+      description,
+      method,
+      path,
+      ...costing(units),
+      ...sent,
     })),
     notCharged: chargesErrors ? "401 and 5xx" : "4xx and 5xx",
+    maxBodyBytes: seller.maxBodyBytes ?? MAX_BODY_BYTES,
+    takingCalls: gate.chain().takingCalls,
     apiLearnsWhoIsCalling: identifiesBuyer,
-    takesX402: seller.x402 !== undefined,
-    signsReceipts: seller.receipts !== undefined,
+    takesX402: x402 !== undefined,
+    signsReceipts: receipts !== undefined,
   };
-  response.statusCode = 200;
-  response.setHeader("content-type", "application/json");
-  response.setHeader("x-content-type-options", "nosniff");
-  response.end(`${JSON.stringify(info, null, 2)}\n`);
+  return `${JSON.stringify(info, null, 2)}\n`;
+}
+
+/** Stops a seller whose page is too long to be read: buyers would see the listing as not confirmed, and not why. */
+export function checkInfoPage(seller: SellerIdentity, price: bigint): void {
+  const bytes = Buffer.byteLength(infoPage(seller, price));
+  if (bytes <= INFO_BYTES) return;
+  throw new GateStartupError(
+    `The page at ${INFO_PATH} would be ${bytes} bytes, and buyers' programs read ${INFO_BYTES} at most, so they could not tell that this listing is yours. Shorten the examples, or cover more with each route.`,
+  );
 }
 
 /** Hands an app the signed receipt for a request it made, for a few minutes after the answer. */

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config.ts";
+import { checkRpcBody } from "../src/jsonrpc.ts";
 
 const ENV = {
   NF_API_ID: "3",
@@ -20,6 +21,17 @@ describe("configuration", () => {
     expect(config.upstreamUrl).toBe("https://upstream.example.com/v2/key");
     expect(config.forward).toBe("fixed");
     expect(config.apiId).toBe(3n);
+  });
+
+  it("shows buyers calls it really serves", () => {
+    const { about } = loadConfig(ENV);
+
+    expect(about?.examples.length).toBeGreaterThan(0);
+    for (const { body, headers, path } of about?.examples ?? []) {
+      expect(path).toBe("/rpc");
+      expect(headers).toEqual({ "content-type": "application/json" });
+      expect(checkRpcBody(new TextEncoder().encode(JSON.stringify(body)))).toMatchObject({ ok: true });
+    }
   });
 
   it("refuses to start without one", () => {

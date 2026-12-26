@@ -224,6 +224,19 @@ describe("an agent that pays with x402", () => {
     expect(await (await fetch(`${url}/nf/info`)).json()).toMatchObject({ takesX402: true });
   });
 
+  // With an accent in it, because a header by itself carries plain ASCII only.
+  it("reads what the API does beside its address, and pays as before", async () => {
+    const description = "Weather for any city, São Paulo included.";
+    const { url } = await seller({ door: { description } });
+
+    const { headers } = await fetch(`${url}/v1/weather`);
+    expect(decodePaymentRequiredHeader(headers.get("payment-required") ?? "").resource).toEqual({
+      url: `${url}/v1/weather`,
+      description,
+    });
+    expect((await payer().fetch(`${url}/v1/weather`)).status).toBe(200);
+  });
+
   it("is not offered what is not for sale, or anything by a seller that takes only sessions", async () => {
     const open = await seller();
     const closed = await seller({ door: false });

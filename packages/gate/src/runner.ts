@@ -15,7 +15,7 @@ import { MAX_CHAIN_AGE_SECONDS, createGate } from "./gate.ts";
 import { listingOriginError, listingOriginProblem } from "./listing-origin.ts";
 import { startPolling } from "./poll.ts";
 import { createReceiptBook } from "./receipts.ts";
-import { closeServer, createSellerHandler } from "./server.ts";
+import { checkInfoPage, closeServer, createSellerHandler } from "./server.ts";
 import type { RequestHandler, SellerIdentity } from "./server.ts";
 import { createSettlementLoop } from "./settlement.ts";
 import { VAULT_ABI } from "./vault-abi.ts";
@@ -136,6 +136,7 @@ export async function startGate(
       payTo,
       price,
       minimum,
+      ...(config.about?.description === undefined ? {} : { description: config.about.description }),
       processor: createX402Processor(walletClient, PAYMENT_TIMEOUT_MS),
       onUnconfirmed: (transaction) => {
         process.stderr.write(`x402 payment ${transaction} was sent and has not been seen to land.\n`);
@@ -145,6 +146,25 @@ export async function startGate(
     });
     process.stdout.write(`Also taking x402 payments, to ${payTo}. They are public.\n`);
   }
+
+  const seller: SellerIdentity = {
+    gate,
+    address:
+      config.trustedHeader === undefined
+        ? { trustedHops: config.trustedHops }
+        : { trustedHops: config.trustedHops, trustedHeader: config.trustedHeader },
+    apiId: config.apiId,
+    chainId: config.chainId,
+    vault: deployment.vault,
+    price,
+    receipts,
+    ...(x402 === undefined ? {} : { x402 }),
+    ...(config.about === undefined ? {} : { about: config.about }),
+    ...(config.docsUrl === undefined ? {} : { docsUrl: config.docsUrl }),
+    ...(config.maxBodyBytes === undefined ? {} : { maxBodyBytes: config.maxBodyBytes }),
+    ...(deployment.app === undefined ? {} : { appUrl: deployment.app }),
+  };
+  checkInfoPage(seller, api.pricePerCall);
 
   const settlement = createSettlementLoop({
     gate,
@@ -183,23 +203,7 @@ export async function startGate(
       ),
   });
 
-  const server = createServer(
-    handler({
-      gate,
-      address:
-        config.trustedHeader === undefined
-          ? { trustedHops: config.trustedHops }
-          : { trustedHops: config.trustedHops, trustedHeader: config.trustedHeader },
-      apiId: config.apiId,
-      chainId: config.chainId,
-      vault: deployment.vault,
-      price,
-      receipts,
-      ...(x402 === undefined ? {} : { x402 }),
-      ...(config.docsUrl === undefined ? {} : { docsUrl: config.docsUrl }),
-      ...(deployment.app === undefined ? {} : { appUrl: deployment.app }),
-    }),
-  );
+  const server = createServer(handler(seller));
 
   settlement.start();
   const port = await listen(server, config);

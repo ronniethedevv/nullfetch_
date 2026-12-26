@@ -169,6 +169,15 @@ describe("the API behind the gate", () => {
     }
   });
 
+  it("reads what the seller says about the API, and holds it to the route list", () => {
+    const about = (request: string) => JSON.stringify({ examples: [{ description: "Search.", request }] });
+    expect(loadGateConfig(env()).about).toBeUndefined();
+    expect(loadGateConfig(env({ NF_DESCRIPTION: ` ${about("POST /v1/search")} ` })).about?.examples).toHaveLength(1);
+    expect(() => loadGateConfig(env({ NF_DESCRIPTION: about("POST /admin") }))).toThrow(
+      /NF_DESCRIPTION, example 1: POST \/admin is not on the route list/,
+    );
+  });
+
   it("reads a price beside a route", () => {
     const config = loadGateConfig(env({ NF_ROUTES: "GET /v1/*, POST /v1/search x5" }));
     expect(config.routes).toEqual(["GET /v1/*", "POST /v1/search x5"]);

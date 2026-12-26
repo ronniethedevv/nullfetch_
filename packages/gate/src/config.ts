@@ -1,5 +1,7 @@
 import { isAddress } from "viem";
 import type { Address } from "viem";
+import { readDescription } from "./description.ts";
+import type { ApiDescription } from "./description.ts";
 import { GateStartupError } from "./errors.ts";
 import type { GateOptions } from "./gate.ts";
 import { parseRoutes } from "./routes.ts";
@@ -47,7 +49,9 @@ export type UpstreamConfig = Pick<
   "upstreamUrl" | "forward" | "upstreamHeaders" | "routes" | "chargeErrors" | "identifyBuyer" | "rewriteLinks"
 > & {
   maxBodyBytes?: number;
-  /** Where buyers can read how to use the API. Shown at `/nf/info`. */
+  /** What the API does and how it is called, in the seller's words. This and the next are shown at `/nf/info`. */
+  about?: ApiDescription;
+  /** Where buyers can read more. */
   docsUrl?: string;
 };
 
@@ -72,7 +76,9 @@ export function loadGateConfig(env: Env): GateConfig {
 
   // The gate builds both of these again. Built here as well so that a mistyped route is reported at
   // once, and not after every session has been read from the chain.
-  parseRoutes(config.routes);
+  const table = parseRoutes(config.routes);
+  const about = env.NF_DESCRIPTION?.trim() ?? "";
+  if (about !== "") config.about = readDescription(about, table);
   createUpstream({
     upstreamUrl: config.upstreamUrl,
     publicOrigin: config.publicOrigin,

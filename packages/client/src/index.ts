@@ -19,7 +19,11 @@ import { GATE_ERROR_CODES, NullFetchClientError, isGateErrorCode } from "./error
 import type { ClientErrorCode, GateErrorCode } from "./errors.ts";
 import { GATE_ERROR_HELP } from "./explain.ts";
 import {
+  INFO_BYTES,
   INFO_PATH,
+  MOST_EXAMPLES,
+  MOST_SAMPLE,
+  MOST_WORDS,
   SITE_REPORT_PATH,
   askSite,
   isSameListing,
@@ -27,7 +31,7 @@ import {
   readSiteInfo,
   readSiteReport,
 } from "./listing.ts";
-import type { ListingId, SiteInfo, SiteReport, SiteReportJson } from "./listing.ts";
+import type { Asked, CallExample, ListingId, SiteAnswer, SiteInfo, SiteReport, SiteReportJson } from "./listing.ts";
 import { pairingCode } from "./pairing.ts";
 import {
   NF_RECEIPT_TYPES,
@@ -66,7 +70,11 @@ export {
   impliedContentType,
   isLoopbackHost,
   EMPTY_BODY_HASH,
+  INFO_BYTES,
   INFO_PATH,
+  MOST_EXAMPLES,
+  MOST_SAMPLE,
+  MOST_WORDS,
   SITE_REPORT_PATH,
   askSite,
   isSameListing,
@@ -106,6 +114,8 @@ export {
   unitsCharged,
 };
 export type {
+  Asked,
+  CallExample,
   CanonicalTarget,
   ClientErrorCode,
   GateErrorCode,
@@ -116,6 +126,7 @@ export type {
   Receipt,
   ReceiptMessage,
   ReceiptSigners,
+  SiteAnswer,
   SiteInfo,
   SiteReport,
   SiteReportJson,

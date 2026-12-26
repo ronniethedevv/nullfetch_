@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { INFO_PATH, askSite, isSameListing, publicOrigin, readSiteInfo } from "../src/index.ts";
+import { INFO_PATH, askSite, isSameListing, publicOrigin, readSiteInfo, readSiteReport } from "../src/index.ts";
 
 const VAULT = "0xA75A504Fa387087eb923911c954BEF3EfbA9B207";
 const INFO = {
@@ -46,6 +46,7 @@ describe("asking a site which listing is its own", () => {
         { method: "POST", path: "/rpc", units: 1 },
         { method: "any", path: "/v1/*", units: 5 },
       ],
+      examples: [],
       docs: "https://docs.example.com/start",
     });
     expect(asked.map(({ url }) => url)).toEqual([`${ORIGIN}${INFO_PATH}`]);
@@ -110,7 +111,7 @@ describe("what a site may say", () => {
 
   it("keeps the listing when the rest is missing or wrong, and drops what is wrong", () => {
     const listing = { chainId: 97, vault: VAULT, apiId: 10n };
-    expect(readSiteInfo({ listing: INFO.listing })).toEqual({ listing, routes: [] });
+    expect(readSiteInfo({ listing: INFO.listing })).toEqual({ listing, routes: [], examples: [] });
     expect(
       readSiteInfo({
         listing: INFO.listing,
@@ -126,8 +127,76 @@ describe("what a site may say", () => {
           { method: "GET", path: "/kept", units: 2 },
         ],
       }),
-    ).toEqual({ listing, routes: [{ method: "GET", path: "/kept", units: 2 }] });
+    ).toEqual({ listing, routes: [{ method: "GET", path: "/kept", units: 2 }], examples: [] });
     expect(readSiteInfo({ ...INFO, routes: Array(500).fill(INFO.routes[0]) })?.routes).toHaveLength(100);
+  });
+
+  const CALL = { description: "A search.", method: "POST", path: "/v1/search?page=2", units: 5 };
+
+  it("can describe the API and show how it is called", () => {
+    const said = {
+      description: "Weather for any city.",
+      limits: "60 calls a minute.",
+      notCharged: "4xx and 5xx",
+      maxBodyBytes: 1_048_576,
+      takingCalls: false,
+      apiLearnsWhoIsCalling: false,
+      takesX402: true,
+      signsReceipts: true,
+    };
+    const headers = { "content-type": "application/json" };
+    const examples = [{ ...CALL, headers, body: { name: "San" }, answer: ["San Juan"], price: "0.005 cUSDC" }];
+
+    const info = readSiteInfo({ ...INFO, ...said, examples });
+
+    const shown = [{ ...CALL, headers, body: '{\n  "name": "San"\n}', answer: '[\n  "San Juan"\n]' }];
+    expect(info).toMatchObject({ ...said, examples: shown });
+    expect(info?.examples[0]).not.toHaveProperty("price");
+    // The web app passes on what it read, and that is read again.
+    expect(readSiteInfo({ ...info, listing: INFO.listing })).toEqual(info);
+  });
+
+  // All of it is shown to people deciding whether to pay, and any site can be made to say anything.
+  it("cannot hide, reorder or flood what is read", () => {
+    const flood = "a".repeat(50_000);
+    const info = readSiteInfo({
+      ...INFO,
+      description: " Real\u202e\u200b\n\n words ",
+      limits: flood,
+      notCharged: "nothing at all",
+      maxBodyBytes: -1,
+      takingCalls: "yes",
+      examples: [
+        { ...CALL, body: "one\u202e\n\ttwo\u0007", answer: flood },
+        { ...CALL, headers: { "x-a": "b\nc", "x y": "z", "x-n": 1 } },
+        { ...CALL, headers: [], body: null, answer: "" },
+        { ...CALL, description: "\u200b" },
+        { ...CALL, path: "https://elsewhere.example" },
+        "not a call",
+      ],
+    });
+
+    expect(info?.description).toBe("Real words");
+    expect(info?.limits).toHaveLength(500);
+    expect(info?.examples[0]).toMatchObject({ body: "one\n\ttwo", answer: `${"a".repeat(3_999)}…` });
+    expect(info?.examples[1]).toEqual({ ...CALL, headers: { "x-a": "b c" } });
+    expect(info?.examples[2]).toEqual(CALL);
+    expect(info?.examples).toHaveLength(3);
+    for (const name of ["notCharged", "maxBodyBytes", "takingCalls"]) expect(info).not.toHaveProperty(name);
+    expect(readSiteInfo({ ...INFO, examples: Array(80).fill(CALL) })?.examples).toHaveLength(50);
+  });
+
+  it("does not get to say when it was asked, or how fast it answered", () => {
+    const asked = { at: 1_798_000_000_000, ms: 120 };
+    const site = { ...INFO, asked };
+
+    expect(readSiteInfo(site)).not.toHaveProperty("asked");
+    expect(readSiteReport({ sites: [site] }).get(ORIGIN)?.asked).toEqual(asked);
+    for (const wrong of [{ at: "now", ms: 1 }, { at: 1, ms: -5 }, { at: 1 }, 120, null]) {
+      const answer = readSiteReport({ sites: [{ ...site, asked: wrong }] }).get(ORIGIN);
+      expect(answer?.listing.apiId, JSON.stringify(wrong)).toBe(10n);
+      expect(answer, JSON.stringify(wrong)).not.toHaveProperty("asked");
+    }
   });
 
   it("is the same listing only on the same chain, vault and number", () => {

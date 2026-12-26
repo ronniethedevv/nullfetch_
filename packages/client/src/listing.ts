@@ -5,10 +5,16 @@ import { isLoopbackHost } from "./canonical.ts";
 export const INFO_PATH = "/nf/info";
 
 /** A real answer is a few kilobytes. This is enough for a long price list and too little to choke on. */
-const INFO_BYTES = 64 * 1024;
+export const INFO_BYTES = 64 * 1024;
 const INFO_TIMEOUT_MS = 8_000;
 const MOST_ROUTES = 100;
 const MOST_TEXT = 300;
+
+/** How much a seller can say. The gate holds them to it at the start, and a reader stops there whoever wrote it. */
+export const MOST_WORDS = 500;
+export const MOST_EXAMPLES = 50;
+export const MOST_SAMPLE = 4_000;
+const MOST_HEADERS = 10;
 
 /** One listing on one deployment. The number alone is not enough: every vault has a listing 1. */
 export interface ListingId {
@@ -17,12 +23,40 @@ export interface ListingId {
   apiId: bigint;
 }
 
+/** One call the seller has written up: what it does, what to send and what comes back. */
+export interface CallExample {
+  description: string;
+  method: string;
+  /** As it would be called, query and all. */
+  path: string;
+  /** What it costs, as a multiple of the listing's price. */
+  units: number;
+  headers?: Record<string, string>;
+  /** Both as text to read, laid out when it was JSON. */
+  body?: string;
+  answer?: string;
+}
+
 /** What a site says about itself at `/nf/info`. Only `listing` settles anything. The rest is its own words. */
 export interface SiteInfo {
   listing: ListingId;
   routes: { method: string; path: string; units: number }[];
+  examples: CallExample[];
+  description?: string;
+  limits?: string;
   docs?: string;
+  notCharged?: (typeof NOT_CHARGED)[number];
+  maxBodyBytes?: number;
+  /** False while its gate cannot read the chain. */
+  takingCalls?: boolean;
+  apiLearnsWhoIsCalling?: boolean;
+  takesX402?: boolean;
+  signsReceipts?: boolean;
 }
+
+/** The two rules a gate can have for errors, in its own words. */
+const NOT_CHARGED = ["4xx and 5xx", "401 and 5xx"] as const;
+const YES_OR_NO = ["takingCalls", "apiLearnsWhoIsCalling", "takesX402", "signsReceipts"] as const;
 
 /**
  * Where a listing can be called by someone other than its seller, if anywhere.
@@ -79,22 +113,81 @@ export function readSiteInfo(value: unknown): SiteInfo | undefined {
   if (typeof chainId !== "number" || typeof vault !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(vault)) return undefined;
   if (typeof apiId !== "string" || !/^[1-9]\d{0,77}$/.test(apiId)) return undefined;
 
-  const routes: SiteInfo["routes"] = [];
-  for (const route of Array.isArray(value.routes) ? value.routes.slice(0, MOST_ROUTES) : []) {
-    if (!isRecord(route)) continue;
-    const { method, path, units } = route;
-    if (typeof method !== "string" || !/^[A-Za-z]{1,10}$/.test(method)) continue;
-    if (typeof path !== "string" || !path.startsWith("/") || path.length > MOST_TEXT || /\p{C}/u.test(path)) continue;
-    if (typeof units !== "number" || !Number.isSafeInteger(units) || units < 1) continue;
-    routes.push({ method, path, units });
-  }
+  const info: SiteInfo = {
+    listing: { chainId, vault: vault as Address, apiId: BigInt(apiId) },
+    routes: list(value.routes, MOST_ROUTES).flatMap((route) => {
+      const call = readCall(route, MOST_TEXT);
+      return call === undefined ? [] : [call];
+    }),
+    examples: list(value.examples, MOST_EXAMPLES).flatMap((example) => {
+      const call = readCall(example, MOST_WORDS);
+      const description = words(example.description);
+      if (call === undefined || description === undefined) return [];
+      const [body, answer] = [sample(example.body), sample(example.answer)];
+      const headers = readHeaders(example.headers);
+      return [
+        {
+          description,
+          ...call,
+          ...(headers === undefined ? {} : { headers }),
+          ...(body === undefined ? {} : { body }),
+          ...(answer === undefined ? {} : { answer }),
+        },
+      ];
+    }),
+  };
 
-  const info: SiteInfo = { listing: { chainId, vault: vault as Address, apiId: BigInt(apiId) }, routes };
+  const [description, limits] = [words(value.description), words(value.limits)];
+  if (description !== undefined) info.description = description;
+  if (limits !== undefined) info.limits = limits;
   if (typeof value.docs === "string" && value.docs.length <= MOST_TEXT && URL.canParse(value.docs)) {
     const docs = new URL(value.docs);
     if (docs.protocol === "https:") info.docs = docs.href;
   }
+  const notCharged = NOT_CHARGED.find((rule) => rule === value.notCharged);
+  if (notCharged !== undefined) info.notCharged = notCharged;
+  if (isCount(value.maxBodyBytes)) info.maxBodyBytes = value.maxBodyBytes;
+  for (const name of YES_OR_NO) {
+    const said = value[name];
+    if (typeof said === "boolean") info[name] = said;
+  }
   return info;
+}
+
+function readCall(
+  { method, path, units }: Record<string, unknown>,
+  most: number,
+): SiteInfo["routes"][number] | undefined {
+  if (typeof method !== "string" || !/^[A-Za-z]{1,10}$/.test(method)) return undefined;
+  if (typeof path !== "string" || !path.startsWith("/") || path.length > most || /\p{C}/u.test(path)) return undefined;
+  return isCount(units) ? { method, path, units } : undefined;
+}
+
+function readHeaders(value: unknown): Record<string, string> | undefined {
+  if (!isRecord(value)) return undefined;
+  const headers = Object.entries(value)
+    .filter((entry): entry is [string, string] => /^[\w-]{1,60}$/.test(entry[0]) && words(entry[1]) !== undefined)
+    .slice(0, MOST_HEADERS)
+    .map(([name, text]) => [name, words(text)] as const);
+  return headers.length === 0 ? undefined : (Object.fromEntries(headers) as Record<string, string>);
+}
+
+/** A seller's words on one line, without the characters that hide or reorder what is read. */
+function words(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const text = value.replace(/\s+/g, " ").replace(/\p{C}/gu, "").trim();
+  return text === "" ? undefined : upTo(MOST_WORDS, text);
+}
+
+/** What is sent or answered, as text to show. */
+function sample(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  const text = typeof value === "string" ? value : JSON.stringify(value, null, 2);
+  return text === "" ? undefined : upTo(MOST_SAMPLE, text.replace(/[^\P{C}\n\t]/gu, ""));
+}
+
+function upTo(most: number, text: string): string {
+  return text.length <= most ? text : `${text.slice(0, most - 1)}…`;
 }
 
 /**
@@ -105,23 +198,44 @@ export function readSiteInfo(value: unknown): SiteInfo | undefined {
  */
 export const SITE_REPORT_PATH = "/api/providers";
 
+/** When the web app asked a site, in milliseconds since 1970, and how long the answer took. */
+export interface Asked {
+  at: number;
+  ms: number;
+}
+
 /** The report as it travels: each site as it describes itself, or with no listing if it did not. */
 export interface SiteReportJson {
-  sites: {
+  sites: (Partial<Omit<SiteInfo, "listing">> & {
     origin: string;
     listing: { chainId: number; vault: string; apiId: string } | null;
-    routes: SiteInfo["routes"];
-    docs: string | null;
-  }[];
+    asked?: Asked;
+  })[];
+}
+
+export interface SiteAnswer extends SiteInfo {
+  asked?: Asked;
 }
 
 /** By origin. `undefined` for a site that gave no usable answer, and no entry for one that was not asked. */
-export type SiteReport = ReadonlyMap<string, SiteInfo | undefined>;
+export type SiteReport = ReadonlyMap<string, SiteAnswer | undefined>;
 
 export function readSiteReport(value: unknown): SiteReport {
   const sites = isRecord(value) ? value.sites : undefined;
   if (!Array.isArray(sites)) throw new TypeError("not a site report");
-  return new Map(sites.filter(isRecord).map((site) => [String(site.origin), readSiteInfo(site)]));
+  return new Map(
+    sites.filter(isRecord).map((site) => {
+      const info = readSiteInfo(site);
+      const asked = readAsked(site.asked);
+      return [String(site.origin), info === undefined || asked === undefined ? info : { ...info, asked }];
+    }),
+  );
+}
+
+/** Read from a report only. A site's own page has no say in when it was asked or how fast it was. */
+function readAsked(value: unknown): Asked | undefined {
+  if (!isRecord(value) || !isCount(value.at) || !isCount(value.ms)) return undefined;
+  return { at: value.at, ms: value.ms };
 }
 
 export function isSameListing(left: ListingId, right: ListingId): boolean {
@@ -148,6 +262,14 @@ async function textUpTo(answer: Response, limit: number): Promise<string> {
     }
     text += decoder.decode(value, { stream: true });
   }
+}
+
+function list(value: unknown, most: number): Record<string, unknown>[] {
+  return Array.isArray(value) ? value.slice(0, most).filter(isRecord) : [];
+}
+
+function isCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
