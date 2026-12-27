@@ -100,13 +100,14 @@ More from the same vault:
 - **A crash, and a full batch.** Twelve apps made 94 paid calls to a gate, and then it was killed. Started again, it
   [settled all twelve in one transaction](https://testnet.bscscan.com/tx/0xb46efd7f3410aa1d9eab9725783fbbe2b1af3e9917bdaca56d88f2d3c7815e1d),
   for exactly the totals it had signed in their receipts.
+- **A call through the Nym mixnet**, sent from the live agent console, paid for and
+  [settled](https://testnet.bscscan.com/tx/0xd064c728f26076d124e1f16677e03cb314602ccb4546023663d117b6206b2e44).
 - **Attacks the vault refused**, 24 of them, each with its transaction, in [docs/live-attacks.md](docs/live-attacks.md).
 
 From the vault before it, which worked the same way for all of these:
 
 - **A limit that was never used.** [Closing session 4](https://testnet.bscscan.com/tx/0xdd2ba8c7b3eac1fee8c68752f521865aec0c02edf9ca9d263255283031576fb2)
   gave the buyer all 0.02 cUSDC back, and they [withdrew it](https://testnet.bscscan.com/tx/0x8f213e32c5abacf079701f63fd03119652b1ff55844f5577c83c3daecf28a23c).
-- **A call through the Nym mixnet**, paid for and [settled](https://testnet.bscscan.com/tx/0x14c811834e88cc57e7d30df199d39a592087579b41e5609a942be18a77c1c447).
 - **A copied listing** that we [registered](https://testnet.bscscan.com/tx/0xf38cb68395a04faa387733a9bc5ccf9c9ba1612dda9e88b8e3c0a42d36713f1f)
   as a test. The app refused to approve it.
 
@@ -401,10 +402,12 @@ cannot tell you.
 What it does not do is hide anything on chain. A session's buyer and the listing it pays are public
 whatever route the calls take.
 
-A paid call has gone the whole way. On 2026-12-24 the live agent console, in an ordinary desktop
+Paid calls have gone the whole way. On 2026-12-24 the live agent console, in an ordinary desktop
 browser, sent one through the mixnet to the hosted seller. It was answered in 686 ms and
 [settled on chain](https://testnet.bscscan.com/tx/0x14c811834e88cc57e7d30df199d39a592087579b41e5609a942be18a77c1c447)
-four minutes later, for the price of one call.
+four minutes later, for the price of one call. On 2026-12-27 a second run did the same on the current
+contract, from the deposit to the withdrawal, and [its usage settled](https://testnet.bscscan.com/tx/0xd064c728f26076d124e1f16677e03cb314602ccb4546023663d117b6206b2e44)
+a minute after the app was revoked.
 
 ## For sellers
 

@@ -309,8 +309,12 @@ the live agent console sent it from an ordinary desktop browser to the hosted se
 four minutes later. The amount in that transaction is encrypted; read with the seller's own key, it is
 the price of one call.
 
-That is one call from one browser. Two earlier tries from the same browser failed, and neither was
-charged. They led to the slow-connection switch and the exit check described above.
+Two earlier tries from the same browser failed, and neither was charged. They led to the slow-connection
+switch and the exit check described above.
+
+On 2026-12-27 a second run did the same on the current contract, from the deposit to the withdrawal, and
+[its usage settled](https://testnet.bscscan.com/tx/0xd064c728f26076d124e1f16677e03cb314602ccb4546023663d117b6206b2e44)
+a minute after the app was revoked. That makes two runs, both ours.
 
 The address comparison got no answer from either side the first time. On a second try the same day it
 worked: the seller saw a different address from the caller's own, one that Nym publishes as a node,
