@@ -36,6 +36,7 @@ const log = (line) => console.log(`${((Date.now() - started) / 1000).toFixed(1).
 const context = await engine.launchPersistentContext(await mkdtemp(join(tmpdir(), "console-smoke-")), {
   ...options,
   viewport: { width: 1280, height: 1400 },
+  deviceScaleFactor: 2,
 });
 if (injected) {
   await context.route("**/assets/*.js", async (route) => {
@@ -69,6 +70,7 @@ async function compare(page, seconds) {
   const card = page.locator(".card", { has: button });
   // The runner's address is not a person's, and the seller's view is an exit gateway.
   log(`comparison: ${(await card.locator(".notice").innerText()).replaceAll("\n", " ")}`);
+  if (process.env.SHOT) await card.screenshot({ path: process.env.SHOT });
 }
 
 /** One visit: connect, send, and say whether the gate's answer came back. */

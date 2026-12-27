@@ -117,7 +117,15 @@ jobs:
           COMPARE_AFTER_S: ${{ inputs.compare_after_s }}
           VISITS: ${{ inputs.visits }}
           BROWSER: ${{ inputs.browser }}
+          SHOT: /tmp/comparison.png
         run: PLAYWRIGHT_FROM="$RUNNER_TEMP/pw/" node scripts/console-smoke.mjs
+      - name: Upload the comparison
+        if: ${{ !cancelled() && inputs.compare_after_s != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: comparison
+          path: /tmp/comparison.png
+          if-no-files-found: warn
 
   smoke:
     if: inputs.page_url == ''
