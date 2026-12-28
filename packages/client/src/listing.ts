@@ -211,11 +211,14 @@ export interface SiteReportJson {
     origin: string;
     listing: { chainId: number; vault: string; apiId: string } | null;
     asked?: Asked;
+    shortened?: boolean;
   })[];
 }
 
 export interface SiteAnswer extends SiteInfo {
   asked?: Asked;
+  /** True when the report had no room for all the routes or examples that the site gave. */
+  shortened?: boolean;
 }
 
 /** By origin. `undefined` for a site that gave no usable answer, and no entry for one that was not asked. */
@@ -228,9 +231,27 @@ export function readSiteReport(value: unknown): SiteReport {
     sites.filter(isRecord).map((site) => {
       const info = readSiteInfo(site);
       const asked = readAsked(site.asked);
-      return [String(site.origin), info === undefined || asked === undefined ? info : { ...info, asked }];
+      if (info === undefined) return [String(site.origin), undefined];
+      return [
+        String(site.origin),
+        { ...info, ...(asked === undefined ? {} : { asked }), ...(site.shortened === true ? { shortened: true } : {}) },
+      ];
     }),
   );
+}
+
+/**
+ * What a seller still has to say before the listing is shown first: what it sells, and one call to try.
+ *
+ * Anyone can check it, so nobody has to approve a listing. It says nothing about whether the words are true.
+ */
+export function whatIsMissing({ description, examples, shortened }: SiteAnswer): string | undefined {
+  const missing = [
+    ...(description === undefined ? ["no description"] : []),
+    // One that was left out of the report is not missing.
+    ...(examples.length === 0 && shortened !== true ? ["no example call"] : []),
+  ];
+  return missing.length === 0 ? undefined : missing.join(" and ");
 }
 
 /** Past this an answer says little about now. The report itself can be eleven minutes old when it arrives. */

@@ -114,7 +114,7 @@ export function RegisterCard({
       <TxState explorer={deployment.explorer} {...registration.state} done="API registered" />
       {registration.state.mined ? (
         <p>
-          Buyers see it once your gate is running there. <a href="#/seller/gate">Run the gate</a>
+          Buyers see it once your gate is running there and says what you sell. <a href="#/seller/gate">Run the gate</a>
         </p>
       ) : null}
     </section>

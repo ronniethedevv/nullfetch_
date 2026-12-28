@@ -4,7 +4,7 @@ import type { SiteAnswer } from "@nullfetch/client";
 import { Answering } from "../components/Answering.tsx";
 import { useDeployment } from "../components/Deployment.tsx";
 import { Arrow } from "../components/Icons.tsx";
-import { CheckPill, CheckText, ListedAs, ProviderNextStep } from "../components/ProviderIdentity.tsx";
+import { CheckPill, CheckText, ListedAs, MissingWords, ProviderNextStep } from "../components/ProviderIdentity.tsx";
 import { ReadNotice } from "../components/ReadNotice.tsx";
 import { CopyButton } from "../components/Value.tsx";
 import { useLinkedApi } from "../hooks/useLinkedApi.ts";
@@ -81,7 +81,7 @@ function ProviderPage({ provider, explorer }: { provider: Provider; explorer: st
             </p>
           )}
           {active ? null : <p className="notice err small">This provider is taking no new apps at the moment.</p>}
-          {check === "confirmed" ? null : <CheckText provider={provider} />}
+          {check === "confirmed" ? <MissingWords provider={provider} /> : <CheckText provider={provider} />}
         </div>
         <div className="buttons">
           {active ? <ProviderNextStep provider={provider} /> : null}

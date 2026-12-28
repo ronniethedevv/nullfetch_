@@ -1,4 +1,4 @@
-import { describeCheck } from "../lib/providers.ts";
+import { describeCheck, missingFrom } from "../lib/providers.ts";
 import type { Provider } from "../lib/providers.ts";
 import { explorerAddress, shortAddress } from "../lib/format.ts";
 
@@ -17,6 +17,7 @@ export function ProviderIdentity({ provider, explorer }: { provider: Provider; e
       </div>
       <ListedAs provider={provider} explorer={explorer} />
       <CheckText provider={provider} />
+      <MissingWords provider={provider} />
     </div>
   );
 }
@@ -54,6 +55,12 @@ export function CheckText({ provider }: { provider: Provider }): React.ReactElem
   const { tone, text } = describeCheck(provider);
   const quiet = tone === "ok" || provider.check === "checking";
   return <p className={quiet ? "dim small" : `notice ${tone} small`}>{text}</p>;
+}
+
+/** What keeps a confirmed listing off the main list. It can still be approved. */
+export function MissingWords({ provider }: { provider: Provider }): React.ReactElement | null {
+  const missing = missingFrom(provider);
+  return missing === undefined ? null : <p className="notice warn small">This seller has given {missing} yet.</p>;
 }
 
 /** A listing the site has disowned leads to the one it named, and nowhere else. */

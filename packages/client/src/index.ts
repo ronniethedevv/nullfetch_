@@ -32,6 +32,7 @@ import {
   publicOrigin,
   readSiteInfo,
   readSiteReport,
+  whatIsMissing,
 } from "./listing.ts";
 import type { Asked, CallExample, ListingId, SiteAnswer, SiteInfo, SiteReport, SiteReportJson } from "./listing.ts";
 import { pairingCode } from "./pairing.ts";
@@ -85,6 +86,7 @@ export {
   publicOrigin,
   readSiteInfo,
   readSiteReport,
+  whatIsMissing,
   NullFetchClientError,
   GATE_ERROR_CODES,
   GATE_ERROR_HELP,

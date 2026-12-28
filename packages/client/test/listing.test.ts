@@ -8,6 +8,7 @@ import {
   publicOrigin,
   readSiteInfo,
   readSiteReport,
+  whatIsMissing,
 } from "../src/index.ts";
 
 const VAULT = "0xA75A504Fa387087eb923911c954BEF3EfbA9B207";
@@ -208,6 +209,33 @@ describe("what a site may say", () => {
       expect(answer?.listing.apiId, JSON.stringify(wrong)).toBe(10n);
       expect(answer, JSON.stringify(wrong)).not.toHaveProperty("asked");
     }
+  });
+
+  it("has to say what it sells and give one example call, and is told which of them is missing", () => {
+    const answer = (over: object) => {
+      const said = readSiteReport({ sites: [{ ...INFO, ...over }] }).get(ORIGIN);
+      return said === undefined ? "no answer" : whatIsMissing(said);
+    };
+    const description = "Weather for any city.";
+    const examples = [{ description: "Now.", method: "GET", path: "/v1/now", units: 1 }];
+
+    expect(answer({ description, examples })).toBeUndefined();
+    expect(answer({ examples })).toBe("no description");
+    expect(answer({ description, examples: [] })).toBe("no example call");
+    expect(answer({})).toBe("no description and no example call");
+    // Neither counts when there is nothing in it.
+    expect(answer({ description: " \u200b\n", examples: [{ ...examples[0], description: "" }] })).toBe(
+      "no description and no example call",
+    );
+  });
+
+  it("is not told an example is missing when it was the report that had no room for it", () => {
+    const site = { ...INFO, description: "Weather for any city.", shortened: true };
+    const said = readSiteReport({ sites: [site] }).get(ORIGIN);
+    expect(said).toMatchObject({ shortened: true, examples: [] });
+    expect(said && whatIsMissing(said)).toBeUndefined();
+    // Only whoever made the report can say so. A site that says it of itself is not heard.
+    expect(readSiteInfo(site)).not.toHaveProperty("shortened");
   });
 
   it("sets the cheapest price, and whether a call can cost more", () => {

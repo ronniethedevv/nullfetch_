@@ -511,11 +511,37 @@ describe("what is on sale", () => {
     const text = await agent.listApis();
 
     expect(text.match(/^#.*/gm)).toEqual([
-      '#1 "Example", 0.001 cUSDC a call, at https://api.example.com: not approved.',
+      '#1 "Example", 0.001 cUSDC a call, at https://api.example.com: not approved. The seller has given no description and no example call.',
     ]);
     expect(text).toContain(
       "Not confirmed by the site they name, so any of these could be a copy of a real one: #3 at https://quiet.example.com, #2 at https://api.example.com. Do not ask for a budget",
     );
+  });
+
+  it("puts what has no description or no example call after the rest, and says so", async () => {
+    const { agent, vault, approve, sites, says } = await agentWith({ allowLocal: false });
+    const examples = [{ description: "Now.", method: "GET", path: "/v1/now", units: 1 }];
+    const said = [
+      { description: "Weather.", examples },
+      { description: "Maps.", examples },
+      { description: "Names only." },
+      {},
+    ];
+    for (const [index, words] of said.entries()) {
+      const origin = `https://s${index + 1}.example.com`;
+      vault.listed.push(listing(BigInt(index + 1), origin));
+      sites[origin] = BigInt(index + 1);
+      says[origin] = words;
+    }
+    await approve(4n);
+
+    const lines = (await agent.listApis()).match(/^#.*/gm) ?? [];
+
+    expect(lines.map((line) => line.slice(0, 2))).toEqual(["#2", "#1", "#4", "#3"]);
+    expect(lines[0]).toMatch(/not approved\. "Maps\."$/);
+    // One the agent may already use is still there with what it was approved for.
+    expect(lines[2]).toMatch(/approved until .* The seller has given no description and no example call\.$/);
+    expect(lines[3]).toMatch(/The seller has given no example call\. "Names only\."$/);
   });
 
   it("says what each does, what it costs at least and whether it was there", async () => {
@@ -537,11 +563,12 @@ describe("what is on sale", () => {
         { method: "POST", path: "/v1/search", units: 5 },
         { method: "GET", path: "/v1/*", units: 2 },
       ],
+      examples: [{ description: "Now.", method: "GET", path: "/v1/now", units: 2 }],
     };
 
     expect((await agent.listApis()).match(/^#.*/gm)).toEqual([
       `#2 "Weather", from 0.002 cUSDC a call, at https://weather.example.com: not approved. Answered in 240 ms, 3 minutes ago. "${long}…"`,
-      '#1 "API 1", 0.001 cUSDC a call, at https://busy.example.com: not approved. Not taking calls when asked 3 minutes ago.',
+      '#1 "API 1", 0.001 cUSDC a call, at https://busy.example.com: not approved. Not taking calls when asked 3 minutes ago. The seller has given no description and no example call.',
     ]);
   });
 

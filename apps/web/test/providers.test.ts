@@ -9,11 +9,12 @@ import {
   checkProviders,
   describeCheck,
   matchesSearch,
+  missingFrom,
   optionLabel,
   priceText,
   providerLink,
   requestText,
-  splitByCheck,
+  splitProviders,
 } from "../src/lib/providers.ts";
 import type { SiteCheck } from "../src/lib/providers.ts";
 import { createProvidersHandler } from "../src/server/providers.ts";
@@ -149,9 +150,15 @@ describe("how a listing is shown", () => {
     );
   });
 
+  const SAYS_ENOUGH = {
+    description: "Weather for any city.",
+    examples: [{ description: "Now.", method: "GET", path: "/v1/now", units: 2 }],
+  };
+
   it("puts confirmed listings first, by address, and never one of the others among them", () => {
     const sites = ["b", "a", "c"].map((name, index) =>
       site(String(index + 1), {
+        ...SAYS_ENOUGH,
         origin: `https://${name}.example.com`,
         listing: name === "c" ? null : { chainId: 97, vault: VAULT, apiId: String(index + 1) },
       }),
@@ -159,12 +166,53 @@ describe("how a listing is shown", () => {
     const listings = ["b", "a", "c", "a"].map((name, index) =>
       listing(BigInt(index + 1), { endpoint: `https://${name}.example.com` }),
     );
-    const { confirmed, rest } = splitByCheck(checkProviders(listings, DEPLOYMENT, readSiteReport({ sites })));
-    expect(confirmed.map(({ apiId }) => apiId)).toEqual([2n, 1n]);
+    const { listed, undescribed, rest } = splitProviders(
+      checkProviders(listings, DEPLOYMENT, readSiteReport({ sites })),
+    );
+    expect(listed.map(({ apiId }) => apiId)).toEqual([2n, 1n]);
+    expect(undescribed).toEqual([]);
     expect(rest.map(({ apiId, check }) => [apiId, check])).toEqual([
       [4n, "other"],
       [3n, "unanswered"],
     ]);
+  });
+
+  it("keeps a confirmed listing off the main list until it says what it sells and gives an example call", () => {
+    const { description, examples } = SAYS_ENOUGH;
+    const said: Record<string, object> = {
+      a: SAYS_ENOUGH,
+      b: { description },
+      c: { examples },
+      d: {},
+      e: { description, shortened: true },
+    };
+    const names = Object.keys(said);
+    const origin = (name: string) => `https://${name}.example.com`;
+    const providers = checkProviders(
+      names.map((name, index) => listing(BigInt(index + 1), { endpoint: origin(name) })),
+      DEPLOYMENT,
+      readSiteReport({
+        sites: names.map((name, index) => site(String(index + 1), { origin: origin(name), ...said[name] })),
+      }),
+    );
+
+    const { listed, undescribed, rest } = splitProviders(providers);
+    expect(listed.map(({ apiId }) => apiId)).toEqual([1n, 5n]);
+    expect(undescribed.map((provider) => [provider.apiId, missingFrom(provider)])).toEqual([
+      [2n, "no example call"],
+      [3n, "no description"],
+      [4n, "no description and no example call"],
+    ]);
+    expect(rest).toEqual([]);
+    // It is still that site's own listing, so a buyer who wants it can have it.
+    expect(undescribed.every((provider) => canApprove(provider, undefined))).toBe(true);
+  });
+
+  it("does not tell a copy, or a site that did not answer, to describe itself", () => {
+    const copy = checkOf(11n, readSiteReport({ sites: [site("10")] }));
+    const silent = checkOf(10n, readSiteReport({ sites: [site(null)] }));
+    expect([copy, silent].map(missingFrom)).toEqual([undefined, undefined]);
+    expect(splitProviders([copy, silent]).rest).toHaveLength(2);
   });
 
   it("finds a listing by address, name, what it does, route, owner or number", () => {
@@ -342,10 +390,14 @@ describe("the server's part of it", () => {
     for (const said of report.values()) {
       expect(said?.routes).toHaveLength(50);
       expect(said?.examples.length).toBeLessThan(3);
+      // What was left out is not held against the seller.
+      expect(said?.shortened).toBe(true);
     }
 
     const alone = await createProvidersHandler({ endpoints: async () => [ORIGIN], ask: async () => most })();
-    expect(readSiteReport(await alone.json()).get(ORIGIN)).toMatchObject(most);
+    const whole = readSiteReport(await alone.json()).get(ORIGIN);
+    expect(whole).toMatchObject(most);
+    expect(whole).not.toHaveProperty("shortened");
   });
 
   it("shares one round of questions between everyone who asks within a minute", async () => {

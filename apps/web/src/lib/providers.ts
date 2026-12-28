@@ -1,4 +1,4 @@
-import { cheapest, isSameListing, publicOrigin } from "@nullfetch/client";
+import { cheapest, isSameListing, publicOrigin, whatIsMissing } from "@nullfetch/client";
 import type { CallExample, SiteAnswer, SiteReport } from "@nullfetch/client";
 import type { Address } from "viem";
 import { formatAmount } from "./format.ts";
@@ -126,14 +126,26 @@ export function describeCheck({ check, site, names }: Pick<Provider, "check" | "
   }
 }
 
-/** Confirmed listings by address, which nobody can pay to change, and then the rest, newest first. */
-export function splitByCheck(providers: readonly Provider[]): { confirmed: Provider[]; rest: Provider[] } {
+/**
+ * The main list, and what stays behind a button.
+ *
+ * `listed` are confirmed and say what they sell, with an example call. `undescribed` are confirmed and do not yet.
+ * Both go by address, which nobody can pay to change. `rest` is what no site has confirmed, newest first.
+ */
+export function splitProviders(providers: readonly Provider[]): Record<"listed" | "undescribed" | "rest", Provider[]> {
+  const confirmed = providers
+    .filter(({ check }) => check === "confirmed")
+    .sort((a, b) => a.site.localeCompare(b.site, "en") || Number(b.apiId - a.apiId));
   return {
-    confirmed: providers
-      .filter(({ check }) => check === "confirmed")
-      .sort((a, b) => a.site.localeCompare(b.site, "en") || Number(b.apiId - a.apiId)),
+    listed: confirmed.filter((provider) => missingFrom(provider) === undefined),
+    undescribed: confirmed.filter((provider) => missingFrom(provider) !== undefined),
     rest: inOfferOrder(providers.filter(({ check }) => check !== "confirmed")),
   };
+}
+
+/** What a confirmed listing still has to say to be on the main list. For any other, nothing it says counts yet. */
+export function missingFrom({ said }: Pick<Provider, "said">): string | undefined {
+  return said === undefined ? undefined : whatIsMissing(said);
 }
 
 /** Every word typed has to be somewhere in the listing. */

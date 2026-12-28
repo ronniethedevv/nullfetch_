@@ -265,7 +265,8 @@ number: from then on the old listing counts as out of date.
 ### Say what your API does
 
 A buyer decides from your page under Providers, and an agent decides from the same text. Without your words, both
-see only a name, a price and a route list. So write a JSON file, such as `api.json`:
+see only a name, a price and a route list, and your listing is not on the main Providers list. It needs a description
+and at least one example. So write a JSON file, such as `api.json`:
 
 ```json
 {

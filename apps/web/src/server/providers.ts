@@ -83,7 +83,7 @@ export function createProvidersHandler(options: ProvidersOptions): () => Promise
 
 type SiteEntry = SiteReportJson["sites"][number];
 
-/** Leaves out the last of the examples, and then of the routes, when a site says more than its share. */
+/** Leaves out the last of the examples, and then of the routes, when a site says more than its share, and says so. */
 function fit({ routes = [], examples = [], ...rest }: SiteEntry, bytes: number): SiteEntry {
   const size = (value: unknown): number => Buffer.byteLength(JSON.stringify(value)) + 1;
   let left = bytes - size({ ...rest, routes: [], examples: [] });
@@ -91,7 +91,9 @@ function fit({ routes = [], examples = [], ...rest }: SiteEntry, bytes: number):
     const end = items.findIndex((item) => (left -= size(item)) < 0);
     return end === -1 ? items : items.slice(0, end);
   };
-  return { ...rest, routes: keep(routes), examples: keep(examples) };
+  const kept = { routes: keep(routes), examples: keep(examples) };
+  const shortened = kept.routes.length < routes.length || kept.examples.length < examples.length;
+  return { ...rest, ...kept, ...(shortened ? { shortened } : {}) };
 }
 
 export function readEndpoints(vault: Address, rpcUrl: string): () => Promise<string[]> {

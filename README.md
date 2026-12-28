@@ -191,7 +191,7 @@ npm test
 npm run test:contracts
 ```
 
-`npm test` prints one `Tests` line per workspace, which on this commit read 104, 416, 97, 25, 19, 58, 80 and 309, for 1,108 in all. `npm run test:contracts` ends with:
+`npm test` prints one `Tests` line per workspace, which on this commit read 106, 416, 97, 25, 19, 58, 81 and 315, for 1,117 in all. `npm run test:contracts` ends with:
 
 ```text
 Ran 17 test suites: 172 tests passed, 0 failed, 7 skipped (179 total tests)
@@ -201,7 +201,7 @@ The seven that skip are the fork tests. They print the reason and run only when
 `BNB_SMART_CHAIN_TESTNET_RPC_URL` is set; with it set the line reads 179 passed and 0 skipped, but
 that run reaches chain 97 and is no longer the no-network path. Elapsed times will not match.
 
-1,108 TypeScript tests and 179 contract tests. What they do not cover: on the path above, nothing
+1,117 TypeScript tests and 179 contract tests. What they do not cover: on the path above, nothing
 touches a live network, a wallet, or the Zama relayer. The chain side is covered by the
 [receipts above](#one-session-start-to-finish) and the attacks below.
 
@@ -316,6 +316,8 @@ names the listing, the listing is confirmed. A copy fails, because the real addr
 
 - **Providers** shows confirmed listings by web address, with what each does and costs. Each has a page of its
   own with its routes, limits and example calls. The rest are behind a button.
+- **To be on that list** a seller also has to say what the API does and give one example call. The page checks this by
+  itself, so nobody approves a listing. One without them can still be found and approved.
 - **Approving** a copy is refused. A listing that is only unconfirmed needs a tick to say you know whose
   it is.
 - **The agent tools and the helper** make the same check.
@@ -722,7 +724,7 @@ npm run test:contracts
 npm run dev:web
 ```
 
-1,108 TypeScript tests and 179 contract tests. Both run with no network: the seven fork tests that want
+1,117 TypeScript tests and 179 contract tests. Both run with no network: the seven fork tests that want
 a testnet RPC skip themselves unless `BNB_SMART_CHAIN_TESTNET_RPC_URL` is set. Two scanners run in CI
 alongside them, one failing the build on any plaintext amount in a public parameter, return value,
 event field or struct member except the price, and one walking the Solidity syntax tree for

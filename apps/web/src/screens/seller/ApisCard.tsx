@@ -8,7 +8,7 @@ import { amountProblem, formatAmount, parseAmount, shortAddress } from "../../li
 import { TOKEN_DECIMALS } from "../../lib/token.ts";
 import { VAULT_ABI, sessionStatus } from "../../lib/vault.ts";
 import { isLinkableEndpoint } from "../../lib/vault.ts";
-import { providerLink } from "../../lib/providers.ts";
+import { missingFrom, providerLink } from "../../lib/providers.ts";
 import type { Provider } from "../../lib/providers.ts";
 import type { SessionWithId } from "../../hooks/useVaultReads.ts";
 import type { Deployment } from "../../lib/deployment.ts";
@@ -181,20 +181,20 @@ export function ApisCard({
  * Whether buyers see this listing, and what to do when they do not.
  *
  * A listing reaches the Providers page once the site it names says it is its own, which a gate started
- * for that listing does by itself.
+ * for that listing does by itself, and once it says what it sells and gives an example call.
  */
 function SiteStatus({ api }: { api: Provider }): React.ReactElement {
   if (api.check === "confirmed") {
-    return (
+    const missing = missingFrom(api);
+    return missing === undefined ? (
       <p className="small">
         Buyers find it <a href={`#/providers?api=${api.apiId}`}>under Providers</a>. Put your link on your own site, so
         that they start from the right one.
-        {api.said?.description === undefined ? (
-          <>
-            {" "}
-            It does not say what it does yet. <a href="#/seller/gate">Add that</a>
-          </>
-        ) : null}
+      </p>
+    ) : (
+      <p className="notice warn small">
+        Your site confirms this listing, but it is not on the main Providers list, because it has {missing}.{" "}
+        <a href="#/seller/gate">Add that</a>
       </p>
     );
   }

@@ -307,9 +307,10 @@ cap. Nothing about this is fixed in the contract.
 The app checks instead. Every gate says at `/nf/info` which listing it serves, on which chain and vault,
 and only whoever runs that address can change the answer. A listing is confirmed when it names an address
 and the address names it back. The Providers page shows confirmed listings and keeps the rest behind a
-button. The approve step refuses a listing whose address names a different one, and asks the buyer to say
-they know whose it is when the address does not answer. `list_apis` in the agent tools leaves out what is
-not confirmed, and the helper stops when the seller disowns the listing a session pays.
+button, with those that give no description or no example call. That second rule helps a buyer choose. It is
+no sign of an honest seller. The approve step refuses a listing whose address names a different one, and asks
+the buyer to say they know whose it is when the address does not answer. `list_apis` in the agent tools leaves
+out what is not confirmed, and the helper stops when the seller disowns the listing a session pays.
 
 We tried it on 24 December 2026, on the vault before this one. Listing 11 there is a copy of the demo seller,
 registered from another wallet in

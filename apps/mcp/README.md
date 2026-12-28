@@ -41,12 +41,12 @@ Ask the agent what it can buy on NullFetch, or tell it to connect.
 
 ## What the agent gets
 
-| Tool        | What it does                                                                                                                        | Costs         |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| `list_apis` | The APIs on sale whose own site confirms the listing, and what each does. With a number, one API's prices, limits and example calls | Nothing       |
-| `connect`   | A link and a code for you, to approve a budget                                                                                      | Nothing       |
-| `status`    | What it is approved for, until when, and what its calls have cost so far                                                            | Nothing       |
-| `call`      | One request to an API it is approved for, never repeated once it may have been charged                                              | The API's fee |
+| Tool        | What it does                                                                                                                                                                             | Costs         |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| `list_apis` | The APIs on sale whose own site confirms the listing, and what each does. Those with no description or example call come last. With a number, one API's prices, limits and example calls | Nothing       |
+| `connect`   | A link and a code for you, to approve a budget                                                                                                                                           | Nothing       |
+| `status`    | What it is approved for, until when, and what its calls have cost so far                                                                                                                 | Nothing       |
+| `call`      | One request to an API it is approved for, never repeated once it may have been charged                                                                                                   | The API's fee |
 
 ## Settings
 

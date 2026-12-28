@@ -16,7 +16,7 @@ import { approvalStore } from "../../lib/approval.ts";
 import { Refused, send } from "../../lib/send.ts";
 import type { SendStep } from "../../lib/send.ts";
 import { VAULT_ABI, expiryFromDays } from "../../lib/vault.ts";
-import { canApprove, needsWord, optionLabel, priceText, splitByCheck } from "../../lib/providers.ts";
+import { canApprove, needsWord, optionLabel, priceText, splitProviders } from "../../lib/providers.ts";
 import type { Provider } from "../../lib/providers.ts";
 import { HELPER_COMMANDS, clientSnippet, generateSessionKey, sessionString } from "../../lib/session-key.ts";
 import { writeLabel } from "../../lib/labels.ts";
@@ -93,7 +93,7 @@ export function ApproveCard({
 
   const chosen = providers.find((api) => api.apiId.toString(10) === apiId);
   // Nobody can approve a paused one, so it is here only when a link brought the buyer to it.
-  const { confirmed, rest } = splitByCheck(providers.filter((api) => api.active || api === chosen));
+  const { listed, undescribed, rest } = splitProviders(providers.filter((api) => api.active || api === chosen));
   const offered = showRest ? rest : rest.filter((api) => api === chosen);
   const asking = agent === "damaged" ? undefined : agent;
   const capInput = capTyped ?? (asking === undefined ? "1" : "");
@@ -289,7 +289,7 @@ export function ApproveCard({
             API
             <select value={apiId} onChange={(event) => setApiId(event.target.value)}>
               <option value="">Choose one</option>
-              {[...confirmed, ...offered].map((api) => (
+              {[...listed, ...undescribed, ...offered].map((api) => (
                 <option key={api.apiId.toString(10)} value={api.apiId.toString(10)}>
                   {api.check === "confirmed" ? "" : "Not confirmed: "}
                   {optionLabel(api)}
