@@ -1768,6 +1768,25 @@ label.check input {
 .card > .facts > div {
   grid-template-columns: 124px 1fr;
 }
+/* What went wrong, over what to do about it on a phone and beside it on anything wider. */
+.card > .trouble > div {
+  grid-template-columns: 1fr;
+  gap: 2px 24px;
+  font-size: 15px;
+}
+.trouble dt {
+  color: var(--text);
+  font-weight: 600;
+}
+.trouble dd {
+  color: var(--text-2);
+  max-width: var(--measure);
+}
+@media (min-width: 760px) {
+  .card > .trouble > div {
+    grid-template-columns: 230px 1fr;
+  }
+}
 .toast {
   display: inline-flex;
   flex-wrap: wrap;
