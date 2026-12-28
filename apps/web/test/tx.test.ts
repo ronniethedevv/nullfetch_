@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { plainError } from "../src/components/Tx.tsx";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { FREE_TEST_BNB, LOW_TEST_BNB, isLow } from "../src/components/TestBnb.tsx";
+import { TxState, plainError } from "../src/components/Tx.tsx";
 import { connectProblem } from "../src/components/Wallet.tsx";
 import { Refused } from "../src/lib/send.ts";
 import { readContractQueryKey, readContractsQueryKey } from "wagmi/query";
@@ -20,8 +23,21 @@ describe("turning an error into words", () => {
     expect(plainError(new Error(refused))).toMatch(/Disconnect, connect again.*Nothing was sent/);
   });
 
-  it("points at the faucet when there is no gas", () => {
-    expect(plainError(new Error("insufficient funds for gas"))).toMatch(/faucet/);
+  it("says where to get test BNB when there is none for the fee", () => {
+    const error = new Error("insufficient funds for gas * price + value");
+    const html = renderToStaticMarkup(
+      createElement(TxState, { explorer: "https://scan.example", pending: false, error }),
+    );
+    expect(html).toMatch(/not have enough test BNB.*nothing was sent/);
+    expect(html).toContain(`href="${FREE_TEST_BNB}"`);
+    const other = { explorer: "https://scan.example", pending: false, error: new Error("chain mismatch") };
+    expect(renderToStaticMarkup(createElement(TxState, other))).not.toContain(FREE_TEST_BNB);
+  });
+
+  it("warns a wallet before its first transaction only when it cannot pay for one", () => {
+    expect([0n, LOW_TEST_BNB - 1n].map(isLow)).toEqual([true, true]);
+    // Not known is not none.
+    expect([undefined, LOW_TEST_BNB].map(isLow)).toEqual([false, false]);
   });
 
   // The words are the SDK's own, from 3.9.2. A person who has just pressed Deposit saw "Encryption

@@ -15,6 +15,7 @@ import { ConnectCard } from "../components/ConnectCard.tsx";
 import { useDeployment } from "../components/Deployment.tsx";
 import { Page } from "../components/Page.tsx";
 import { ReadNotice } from "../components/ReadNotice.tsx";
+import { TestBnbNotice } from "../components/TestBnb.tsx";
 import { ApisCard } from "./seller/ApisCard.tsx";
 import { DescribeCard } from "./seller/DescribeCard.tsx";
 import { RevenueCard } from "./seller/RevenueCard.tsx";
@@ -70,6 +71,7 @@ export function SellerScreen({ route }: { route: Route }): React.ReactElement {
     // `key` on the account, so that nothing one account typed or was told stays on the screen for the next.
     <Fragment key={address}>
       <ReadNotice failed={readFailed} />
+      <TestBnbNotice account={address} />
       <Page shown={route === "seller"}>
         <RevenueCard deployment={deployment} handle={revenueHandle} reveal={reveal} onWithdrawn={refresh} />
         <ApisCard

@@ -17,6 +17,7 @@ import { ConnectCard } from "../components/ConnectCard.tsx";
 import { useDeployment } from "../components/Deployment.tsx";
 import { Page } from "../components/Page.tsx";
 import { ReadNotice } from "../components/ReadNotice.tsx";
+import { TestBnbNotice } from "../components/TestBnb.tsx";
 import type { Route } from "../lib/route.ts";
 import type { Hex } from "viem";
 
@@ -60,6 +61,7 @@ export function BuyerScreen({ route }: { route: Route }): React.ReactElement {
         // `key` on the account, so that nothing one account typed or was told stays on the screen for the next.
         <Fragment key={address}>
           <ReadNotice failed={readFailed} />
+          {route === "buyer/routing" ? null : <TestBnbNotice account={address} />}
           <Page shown={route === "buyer" || route === "buyer/money"}>
             <ApprovalNotice account={address} />
             <BalanceCard handle={balanceHandle} reveal={reveal} onMoneyPage={route === "buyer/money"} />

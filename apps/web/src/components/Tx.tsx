@@ -1,5 +1,6 @@
 import { explorerTx } from "../lib/format.ts";
 import { Refused } from "../lib/send.ts";
+import { FREE_TEST_BNB, Out } from "./TestBnb.tsx";
 
 /**
  * The result of a transaction.
@@ -40,7 +41,7 @@ export function TxState({
   if (error != null) {
     return (
       <p className="notice err" role="alert">
-        {plainError(error)} {link}
+        {plainError(error)} {isShortOfGas(error) ? <Out href={FREE_TEST_BNB}>Where to get it</Out> : null} {link}
       </p>
     );
   }
@@ -60,6 +61,10 @@ export function TxState({
   );
 }
 
+function isShortOfGas({ message }: Error): boolean {
+  return /insufficient funds|gas \* price \+ value/i.test(message);
+}
+
 /**
  * A wallet or node error in words a person can act on.
  *
@@ -74,8 +79,8 @@ export function plainError(error: Error): string {
   }
   // Said by this app or the contract, in words chosen for it.
   if (error instanceof Refused) return message;
-  if (/insufficient funds|gas \* price \+ value/i.test(message)) {
-    return "That account does not have enough tBNB for gas. The BNB testnet faucet tops it up.";
+  if (isShortOfGas(error)) {
+    return "That account does not have enough test BNB for the network's fee, so nothing was sent. BNB Chain gives it away.";
   }
   if (
     /chain.*mismatch|wrong network|unsupported chain|does not match the target chain|to be on the same chain/i.test(
