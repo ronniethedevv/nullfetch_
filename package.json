@@ -34,7 +34,7 @@
     "agent": "node --env-file-if-exists=.env apps/agent-demo/src/cli.ts",
     "helper": "node --env-file-if-exists=.env apps/helper/src/cli.ts",
     "receipt": "node scripts/check-receipt.ts",
-    "nym:smoke": "npm run smoke --workspace packages/nym",
+    "nym:report": "node scripts/routing-report.ts",
     "scan:abi": "node scripts/abi-amount-scan.mjs",
     "scan:branch": "node scripts/solidity-branch-check.mjs",
     "test:scanners": "node scripts/test-scanners.mjs"

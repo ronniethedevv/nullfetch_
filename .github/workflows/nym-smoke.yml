@@ -2,9 +2,9 @@ name: nym-smoke
 
 # Live Routing Report against the Nym mixnet. Started by hand only: it depends on the live
 # mixnet, so a failure here is as likely to be Nym having a bad day as a bug in this repo, and
-# that is not something a default CI run should decide. It needs no secrets and no session: the
-# report proves that traffic leaves from somewhere else, which has to be checkable before anyone
-# has paid for anything.
+# that is not something a default CI run should decide. It needs no secrets and no session: that
+# traffic leaves from somewhere else has to be checkable before anyone has paid for anything. With
+# `approve_minutes`, someone can approve a budget while it runs and it measures paid calls too.
 on:
   workflow_dispatch:
     inputs:
@@ -12,11 +12,10 @@ on:
         description: "Origin of the demo seller, to record its view of the source address (optional)"
         required: false
         type: string
-      disable_cover_traffic:
-        description: "Turn cover traffic and Poisson timing OFF for this run (the comparison leg)"
+      approve_minutes:
+        description: "Wait this long for someone to approve the agent's budget, to measure paid calls too. The link is in the 'invite' artifact (optional)"
         required: false
-        default: false
-        type: boolean
+        type: string
       added_delay_ms:
         description: "Hold back everything the runner sends by this many milliseconds, to see what a slow link does (optional)"
         required: false
@@ -36,7 +35,7 @@ on:
         required: false
         type: string
       slow_link:
-        description: "With page_url: turn on 'My connection is slow' first"
+        description: "Send less filler: --slow-link, or 'My connection is slow' with page_url"
         required: false
         default: false
         type: boolean
@@ -63,9 +62,6 @@ on:
         default: "2"
         type: string
 
-# The comparison is two runs of this workflow and two artifacts, not one run that measures both:
-# a second tunnel in the same process cannot be relied on, and a half-finished comparison would be
-# worse than none.
 jobs:
   console:
     if: inputs.page_url != ''
@@ -130,7 +126,7 @@ jobs:
   smoke:
     if: inputs.page_url == ''
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -158,20 +154,29 @@ jobs:
             timeout 300 npm run --silent agent -- --route nym --calls 1 --vault "$vault" --report /tmp/agent-report.json 2>&1 |
             tee /tmp/agent.log || true
           grep -q 'call 1: the gate refused with' /tmp/agent.log
+      - run: sudo apt-get install -y -qq strace
+        if: ${{ !cancelled() }}
+      - name: The agent asks for a budget
+        if: ${{ !cancelled() && inputs.approve_minutes != '' }}
+        env:
+          NYM_REPORT_HOME: ${{ runner.temp }}/agent
+        run: node scripts/routing-report.ts ask | tee invite.txt
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && inputs.approve_minutes != '' }}
+        with:
+          name: invite
+          path: invite.txt
       - name: Routing report
         if: ${{ !cancelled() }}
         env:
-          DEMO_SELLER_URL: ${{ inputs.demo_seller_url }}
-          NYM_DISABLE_COVER_TRAFFIC: ${{ inputs.disable_cover_traffic }}
-          # The script writes relative to its own working directory, and `npm run --workspace` runs
-          # it inside packages/nym, so the default path put the report where the upload step does
-          # not look. Naming it absolutely keeps the two from drifting apart again.
-          NYM_REPORT_PATH: ${{ github.workspace }}/routing-report.json
-        run: npm run nym:smoke
+          NYM_REPORT_HOME: ${{ runner.temp }}/agent
+          NYM_APPROVAL_WAIT_MIN: ${{ inputs.approve_minutes }}
+          NYM_SLOW_LINK: ${{ inputs.slow_link }}
+        run: npm run nym:report
       - name: Upload the report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: routing-report${{ inputs.disable_cover_traffic && '-no-cover-traffic' || '' }}
+          name: routing-report
           path: routing-report.json
           if-no-files-found: warn

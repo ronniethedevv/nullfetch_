@@ -3,5 +3,5 @@
   "compilerOptions": {
     "types": ["node"]
   },
-  "include": ["smoke.ts", "check-receipt.ts"]
+  "include": ["smoke.ts", "check-receipt.ts", "routing-report.ts"]
 }
