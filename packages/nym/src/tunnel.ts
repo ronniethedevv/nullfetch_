@@ -30,7 +30,7 @@ export interface MixDriver {
   disconnectMixTunnel(): Promise<void>;
   /** Looks a name up through the tunnel, which only works if the exit sends something back. */
   lookUp?(hostname: string): Promise<unknown>;
-  /** Throws the tunnel away so that the next setup builds another. Only the web build has it. */
+  /** Throws the tunnel away so that the next setup builds another. The web build has it, and `createNodeDriver`. */
   restart?(): void;
 }
 

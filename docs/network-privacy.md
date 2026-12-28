@@ -3,8 +3,11 @@
 Encryption hides the amounts. It does nothing about who is asking. Without something in front of
 it, a seller's gate sees the caller's network address on every request, and the RPC provider sees
 which address reads which wallet and sends which transactions. NullFetch can send calls and chain reads
-through the Nym mixnet instead, and produces a report saying what actually happened on the wire. Not
+through the Nym mixnet instead, and [a report](#the-routing-report) says what actually happened on the wire. Not
 everything here does that by default, and [the table below](#what-is-routed-and-what-is-not) says what does.
+
+To give an agent this, add `--route nym` to the MCP server's settings. Nothing else changes: it is the same four
+tools, slower.
 
 This document says what that hides, what it does not, what is not routed at all, and how to check
 the claim rather than take it. `docs/confidentiality.md` covers the encrypted values.
@@ -33,35 +36,34 @@ and lowers that resistance.
 
 ## What is routed, and what is not
 
-| Traffic                                    | Route                                              |
-| ------------------------------------------ | -------------------------------------------------- |
-| The agent demo, `npm run agent`            | Mixnet                                             |
-| The agent console in the web app           | Mixnet                                             |
-| Your own program with `@nullfetch/client`  | Direct, unless you give it a routed fetch          |
-| The buyer dashboard's chain reads          | Mixnet, when the buyer turns the switch on         |
-| Calls through `npm run helper`             | Direct. The seller sees the buyer's address        |
-| Calls and chain reads by the MCP server    | Direct. The seller sees the agent's address        |
-| The check on which sellers are confirmed   | From the web app's server. Sellers see that server |
-| Transactions approved in a browser wallet  | Direct. The wallet uses its own connection         |
-| Calls to Zama's relayer                    | Direct                                             |
-| A seller's own gate and settlement traffic | Direct. A seller's server address is public anyway |
+| Traffic                                                                          | Route                                      | Why, where it goes directly                                                            |
+| -------------------------------------------------------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------- |
+| Everything the agent tools send: calls, chain reads, prices, the list of sellers | Mixnet, all of it, with `--route nym`      | Off by default, because it makes every call slower                                     |
+| Calls and chain reads through `npm run helper`                                   | Mixnet, all of it, with `--route nym`      | Off by default, for the same reason                                                    |
+| The agent console in the web app                                                 | Mixnet                                     |                                                                                        |
+| The agent demo, `npm run agent`                                                  | Mixnet                                     |                                                                                        |
+| The buyer dashboard's chain reads                                                | Mixnet, when the buyer turns the switch on | Off by default, for the same reason                                                    |
+| Your own program with `@nullfetch/client`                                        | Direct, unless you give it a routed fetch  | It is your program's choice                                                            |
+| Nym's directory and an entry gateway                                             | Direct                                     | They are how a connection to the mixnet is made. They see your address, not your calls |
+| Transactions approved in a browser wallet                                        | Direct                                     | The wallet uses its own connection, which a page cannot route                          |
+| Calls to Zama's relayer                                                          | Direct                                     | Zama's SDK has no way to supply another fetch                                          |
+| The check on which sellers are confirmed                                         | From the web app's server                  | Sellers see that server and nobody else                                                |
+| A seller's own gate and settlement traffic                                       | Direct                                     | A seller's server address is public anyway                                             |
 
 The wallet and the relayer are limitations, not oversights, and the app says so on screen rather than
-leaving them to be discovered. The helper is for programs that cannot sign, and it does not start a
-tunnel: an agent that needs its address hidden should use the client or the agent demo. It also looks the
-session up on chain when it starts, directly, so the RPC provider sees the buyer's address next to the
-session number. `--gate` with the seller's address skips that. The MCP server starts no tunnel either, and
-reads the chain directly each time it checks what it is approved for.
+leaving them to be discovered. They are only used by the person who approves the budget, and by nothing an
+agent or a program does afterwards.
+
+Without `--route nym`, the seller and the RPC provider see the address of the machine the agent tools or the
+helper run on. The helper also looks its session up on chain when it starts, so the RPC provider sees that
+address next to the session number. `--gate` with the seller's address skips that.
 
 Finding out which sellers are confirmed means asking every one of them, and anyone can become one. Asked
 from a browser, opening the Providers page would show the buyer's address to all of them. So the web app's
 server asks, always all of them at once, and neither they nor the server learn which one a buyer is
 interested in. A provider's own page is filled from the same answer, so opening one asks nobody. The agent
-tools get the list from the same place. Looking at one seller with `list_apis` and a number asks that seller
-directly, and so does the helper when it starts.
-
-A browser extension's wallet sends its own transactions over its own connection. A web page cannot
-route that and should not pretend to.
+tools get the list from the same place. Looking at one seller with `list_apis` and a number does ask that seller,
+and so does the helper when it starts, over whichever route is on.
 
 Zama's SDK, at the version this is built against, exposes the relayer URL, retry count and retry
 delay, and no hook for supplying a different fetch. Patching the global `fetch` to force it would
@@ -83,7 +85,15 @@ read from the setup promise rather than from the driver's own status call, becau
 that call keeps reporting `connecting` indefinitely, and a screen gated on it would show a healthy
 tunnel that does not exist.
 
-In the browser there is a second layer. A leak guard replaces `fetch` and `XMLHttpRequest` for the
+Each place has a second layer, for a mistake in our own code.
+
+In the agent tools and the helper, Nym's client runs in a thread of its own. With `--route nym` the rest of the
+program is not allowed to open a connection at all, except to the machine it is on. An attempt is refused before
+the name is even looked up, so a request that forgot the mixnet fails instead of going out. The thread is given
+the requests and none of the program's keys or settings. This is a guard against mistakes and not a sandbox: it
+covers TCP connections, the only kind the program makes, and code that set out to get round it could.
+
+In the browser, a leak guard replaces `fetch` and `XMLHttpRequest` for the
 duration, and refuses a direct request to a routed host rather than sending it. It records each
 refusal, and a refusal that the page did not deliberately ask for is what marks a bypass. It cannot
 see `WebSocket`, `sendBeacon`, `EventSource`, image and script sources or cross-origin frames, so the
@@ -101,16 +111,15 @@ JSON-RPC call once a host has been reached. Our own runs are further down and si
 The first request to a host is the slow one: 7 to 13 seconds in our runs from a fast connection, because
 the name lookup and the TLS connection both go over the mixnet too. A paid call is the wrong request to spend
 on that. It is signed with a time the gate stops accepting after a minute, and it is never repeated. So the
-agent console and the agent demo first ask the seller's free `/nf/whoami`, for up to a minute or two, and sign
-nothing until it answers. If it never does, nothing was sent that could be charged for. The console then reads what
+agent console, the agent demo, the agent tools and the helper first ask the seller's free `/nf/whoami`, for up to a
+minute or two, and sign nothing until it answers. If it never does, nothing was sent that could be charged for. The console then reads what
 the seller sells at `/nf/info`, also free and also through the mixnet, and sends the cheapest example it finds there.
 
 Some exits do not work. In 2 of the 24 tunnels we brought up while measuring this, the exit gateway accepted the
 connection and then sent nothing back at all, and from the outside that looks like a tunnel that is up. So before the
-agent console, the buyer app or the agent demo calls a tunnel ready, it looks up the name of the host it is about to
-use, through the tunnel. If nothing comes back in 25 seconds, the web pages drop that exit and build a tunnel through
-another one, once. The agent demo runs in Node, where Nym's client can only be started once, so it stops and says so.
-No request is sent through an exit that has not answered.
+tunnel is called ready, the program or page looks up the name of the host it is about to
+use, through the tunnel. If nothing comes back in 25 seconds, that exit is dropped and a tunnel is built through another
+one, once. No request is sent through an exit that has not answered.
 
 It also costs upload, all the time the tunnel is up. Nym's client sends a packet at a steady rate whether or
 not there is anything to say, so that someone watching the line cannot tell when a real request goes out. On
@@ -118,22 +127,26 @@ a connection with less upload than that needs, the packets queue and real reques
 they time out. The tunnel comes up and then nothing gets through it. We measured where that starts by
 narrowing the upload of a machine running the agent console in Chrome, one to five runs at each speed, on 2026-12-23:
 
-| upload      | everything on (the default) | "My connection is slow" |
-| ----------- | --------------------------- | ----------------------- |
-| 2000 kbit/s | works                       |                         |
-| 1500        | works                       |                         |
-| 1300        | works                       |                         |
-| 1200        | works, 12 seconds a request |                         |
-| 1100        | 1 run in 3 got an answer    | works                   |
-| 1000        | no answers in 3 runs        | works                   |
-| 400         | tunnel does not come up     | works                   |
-| 250         |                             | works                   |
-| 200         |                             | tunnel up, no answers   |
+| upload      | everything on (the default) | "My connection is slow", or `--slow-link` |
+| ----------- | --------------------------- | ----------------------------------------- |
+| 2000 kbit/s | works                       |                                           |
+| 1500        | works                       |                                           |
+| 1300        | works                       |                                           |
+| 1200        | works, 12 seconds a request |                                           |
+| 1100        | 1 run in 3 got an answer    | works                                     |
+| 1000        | no answers in 3 runs        | works                                     |
+| 400         | tunnel does not come up     | works                                     |
+| 250         |                             | works                                     |
+| 200         |                             | tunnel up, no answers                     |
 
 The switch, off by default, stops the steady stream and keeps the slower one of cover messages. The seller
 and the exit gateway see exactly what they saw before, and the seller still does not get your address. What
 gets weaker is the protection against someone watching your own connection, who can tell more easily when
 you send. The routing report says which way a run was made.
+
+That filler is about a megabit a second, or ten gigabytes a day. So the agent tools and the helper build the tunnel when
+something first has to be sent, shut it after ten minutes without use, and build another for the next request. An agent
+that has waited 40 seconds for a tunnel is told that nothing was sent, and can ask again.
 
 Two consequences worth stating. Routed calls use a 60 second timeout, which is long enough that a
 screen has to show tunnel state rather than appear frozen. And aborting or timing out does not
@@ -151,71 +164,57 @@ caller's own address back in the response and stores none of it.
 
 ## The Routing Report
 
-A run can produce `routing-report.json`, which is the evidence for everything above. It makes three
-checks.
+[docs/routing-report.json](routing-report.json) is a real one. `npm run nym:report` made it on a GitHub machine on
+2026-12-28, by using the agent tools as an agent does: each tool five times directly, then five times through the
+mixnet, with a budget approved on BSC Testnet and real paid calls.
 
-**A positive check.** Fetch an echo service directly and through the mixnet. If the two legs report
-different addresses, the routed request did not leave from this machine's own address. Then look the
-routed address up in Nym's published lists. That turns "the two differ" into a statement about
-where it came out.
+**Every flow.** All the agent tools sent went through Nym: 91 requests to three hosts. The only direct connections were the
+5 that Nym's own client made to build the tunnel, to Nym's directory and an entry gateway.
 
-The lookup reports which list held it, not a yes or no, because two of the answers are different
-facts. An address in the set of active exit gateways is the strongest finding. An address that is a
-published Nym node but not in that subset still shows a Nym node relayed the call, and in practice
-this is the common answer: of the three runs recorded below, two came out of nodes Nym was not
-advertising as exit gateways at the time. Only an address in neither list fails a run, and only
-once both lists were read, since these endpoints are marked unstable by Nym and a list that will
-not load reads as `unknown` rather than as a failure.
+**The source address.** Asked directly, an echo service saw the machine's own address, in `68.220.0.0/16`. Through Nym it
+saw one in `137.74.0.0/16`, an address Nym publishes as one of its nodes, though not as an active exit gateway. The
+seller, asked separately, saw `137.74.0.0/16` too.
 
-**A negative check.** Watch for direct connections for the whole run and record every one. The rule
-is deny by default rather than matching on a hostname, because matching a name would miss a
-connection made straight to an IP address. Connections during setup, to the nym-api and the entry
-gateway, are expected and recorded as such. Any undeclared connection after the tunnel is up is a
-bypass and fails the run.
+**No way round.** The report makes three checks that nothing went out by accident:
 
-**Enforcement, where there is any.** In Node there is none in process: a detected bypass fails the
-run and the test. In the browser the leak guard refuses the request and the content security policy
-covers what the guard cannot see.
+- It watches every connection the program opens while the tools run. There were none.
+- Then it sends the seller a direct request on purpose. It was refused before the seller's name was looked up.
+- Last, it starts the real program under `strace`, where the operating system lists every name it looks up and every
+  address it connects to, and uses `list_apis`. Run directly, it looked up all three hosts. Run through Nym, it looked up
+  none of them. That list comes from the operating system and not from our code.
 
-### What a report looks like
+**What it costs in time.** The tunnel took 14 seconds to build, once. After that:
 
-The schema below is produced by the report builder in `packages/nym/src/report.ts`. The values are
-placeholders. The live runs are further down.
+| one request                       | times each way | directly | through Nym | slowest through Nym |
+| --------------------------------- | -------------- | -------- | ----------- | ------------------- |
+| Read the chain (BSC Testnet)      | 71             | 98 ms    | 871 ms      | 5,061 ms            |
+| Get the list of confirmed sellers | 5              | 14 ms    | 1,034 ms    | 9,212 ms            |
+| Read the seller's prices          | 5              | 155 ms   | 613 ms      | 7,830 ms            |
+| Pay for an API call               | 5              | 205 ms   | 739 ms      | 957 ms              |
+| Fetch the seller's signed receipt | 5              | 146 ms   | 664 ms      | 759 ms              |
 
-```json
-{
-  "about": "This report proves that an intermediary relayed the traffic, that the source address the destination saw belongs to Nym's published set of active exit gateways, and that no direct connection of the observed class was made during the run. It proves nothing about mixing, nothing about timing correlation by someone watching both ends, and nothing about any run but this one. In Node it is also self-attestation: the same codebase audits itself, against a demo seller that is also ours.",
-  "generatedAt": "2026-12-22T10:00:00.000Z",
-  "pass": true,
-  "flows": [
-    { "destination": "demo-seller.example:443", "route": "nym", "calls": 2, "medianMs": 1480 },
-    { "destination": "bsc-testnet-rpc.publicnode.com:443", "route": "nym", "calls": 1, "medianMs": 980 },
-    {
-      "destination": "api.ipify.org:443",
-      "route": "direct",
-      "reason": "the direct leg of the source-address comparison, which is the point of the check",
-      "calls": 1,
-      "medianMs": 90
-    }
-  ],
-  "sourceAddress": {
-    "service": "https://api.ipify.org",
-    "routedSourceDiffersFromDirect": true,
-    "routedSourceRole": "active-exit-gateway",
-    "directSource": "203.0.113.x",
-    "routedSource": "198.51.100.x"
-  },
-  "bypass": { "pass": true, "bypasses": [], "counts": { "setup": 2, "app": 0 } },
-  "latency": { "tunnelSetupMs": 11200, "routedMedianMs": 1120, "directMedianMs": 90 }
-}
-```
+| what the agent waits for                                    | times each way | directly | through Nym | slowest through Nym |
+| ----------------------------------------------------------- | -------------- | -------- | ----------- | ------------------- |
+| `list_apis`: what is on sale                                | 5              | 238 ms   | 4,635 ms    | 19,158 ms           |
+| `list_apis` with a number: one seller's prices and examples | 5              | 370 ms   | 2,281 ms    | 9,394 ms            |
+| `status`: what is approved and spent                        | 5              | 432 ms   | 4,175 ms    | 6,336 ms            |
+| `call`: pay for an answer and keep its receipt              | 5              | 810 ms   | 4,640 ms    | 5,551 ms            |
 
-A report passes only when every check passed: no undeclared direct connection, the two source
-addresses differ, and the exit lookup did not come back false. Any direct flow in `flows` carries a
-reason, and a direct connection without one is in `bypass.bypasses` instead.
+A tool makes several requests, one after another, so the agent feels more than one of these delays. None of the requests
+failed, either way. The slowest are first requests to a host, which also open the connection through the mixnet.
 
-The caveat is in the file rather than only in this document, because a file named
-`routing-report.json` containing `pass: true` invites a stronger reading than the evidence supports.
+### What passes and what does not
+
+A report passes only if every check did: the two addresses differ, Nym's lists do not rule the second one out, nothing
+went direct during the run, the deliberate attempt was refused, the watched program looked up nothing it should not have, and
+every tool worked.
+
+The lookup says which of Nym's lists held the address, because the answers are different facts. One in the set of
+active exit gateways is the strongest finding. One that is a published node outside that set still shows that a Nym node
+relayed the call, and is common. Only an address in neither list fails a run, and only if both lists could be read:
+Nym marks these endpoints as unstable, and a list that will not load reads as `unknown`.
+
+The agent console makes a smaller report of its own, in the page, and so does the agent demo.
 
 ### It stores comparisons, not addresses
 
@@ -246,24 +245,29 @@ themselves against a seller they control.
 ## Running it yourself
 
 ```bash
-npm run nym:smoke
+npm run nym:report
 ```
 
-This needs a real mixnet connection and takes a minute or two. It is also a manual GitHub workflow,
-`nym-smoke`, which uploads the report as an artifact and can be run a second time with cover traffic
-disabled to compare the latency cost.
+It needs a real mixnet connection and takes about two minutes. It needs no wallet: without a budget it covers everything
+but `status` and paid calls. To have those as well, give it some minutes to wait, open the link it prints and approve a small
+budget:
+
+```bash
+NYM_APPROVAL_WAIT_MIN=15 npm run nym:report
+```
+
+It is also a manual GitHub workflow, `nym-smoke`, which keeps the report as an artifact. The `strace` check is skipped, and
+left out of the report, on a machine that does not have it.
 
 It does not run in CI. A mixnet route is chosen fresh each time and cannot be made deterministic, so
 a test that depends on one would fail for reasons that have nothing to do with the code. What CI
 does check is that the routed path is the only path: unit tests assert that every gate and RPC call
-goes through the injected fetch, and that a rejecting mixnet fetch surfaces an error rather than
-falling back to the global one.
+goes through the injected fetch, that a rejecting mixnet fetch surfaces an error rather than
+falling back, and that a direct connection is refused.
 
-## The live runs
+## Earlier live runs
 
-[docs/routing-report.json](routing-report.json) is a real report from a real mixnet, not the schema
-above. It came from the `nym-smoke` workflow on a GitHub Actions runner on 2026-12-23, and these
-are measurements rather than Nym's published figures.
+Four runs of an earlier, smaller report, on GitHub machines on 2026-12-23. It timed an echo service and not the agent tools.
 
 | run | tunnel setup | routed median | direct median | where the address was                 | what the run recorded |
 | --- | ------------ | ------------- | ------------- | ------------------------------------- | --------------------- |
@@ -293,8 +297,7 @@ address was an active exit gateway. Run 2's FAIL is that check being too narrow 
 anything going wrong: the traffic left through a Nym node, as the run's own report records. Run 1
 passed and produced no artifact, because the process did not exit after writing its report and the
 job was cancelled at its twenty minute timeout, which cancelled the upload with it. Runs 3 and 4 ran
-under the check described above, and run 4's report is the one committed here. Each defect was found by
-the run that hit it, and fixed before the next.
+under the check described above. Each defect was found by the run that hit it, and fixed before the next.
 
 **Signed calls** have gone through as well. The workflow signs a request with a key that was never approved,
 sends it to the hosted seller through the mixnet, and expects the gate's refusal back. On 2026-12-23 four

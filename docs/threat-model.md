@@ -156,8 +156,9 @@ contract.
 
 Calls from the agent console, and from the agent demo in this repository, go through the Nym mixnet. The
 buyer app can send its chain reads the same way with a switch that is off by default. The MCP server and the
-helper connect directly, so a seller sees the address of the machine they run on. So does a program of your
-own that uses the client, unless you give it a routed fetch.
+helper send everything through it with `--route nym`, which is off by default too. Without it a seller sees the
+address of the machine they run on. So does a program of your own that uses the client, unless you give it a routed
+fetch.
 
 What routing changes: the seller's server and the RPC provider see the address of a Nym exit gateway
 instead of yours. The entry gateway sees your address but not where the traffic is going. The exit
@@ -179,19 +180,23 @@ nothing retries a paid call by itself.
 
 ### What a Routing Report proves
 
-A run produces a report listing routed flows, any direct connection observed, and a comparison
-between the address an echo service saw directly and the address the seller reported seeing. A PASS
+A run produces a report listing every flow, any direct connection observed, and a comparison
+between the address an echo service saw directly and the one it saw through the mixnet. A PASS
 means no direct connection of the observed class was seen during that run. It does not mean nothing
 could have reached a routed host. The detector watches a specific set of outbound paths, and a path
 it does not watch would not appear.
 
-[docs/routing-report.json](routing-report.json) is a real one, from the `nym-smoke` workflow on
-2026-12-23. Read it for what it says rather than for the PASS: the two addresses differed, the
-routed one was an active Nym exit gateway, the demo seller saw that same range, and no undeclared
-direct connection was made. An earlier run left through a published node that was not an advertised
-exit gateway, and the report distinguishes the two rather than reporting a bare yes. It says
-nothing about mixing, nothing about an observer watching both ends, and nothing about any run but
-that one. In Node it is also self-attestation: the same codebase audits itself.
+[docs/routing-report.json](routing-report.json) is a real one, made by the agent tools on
+2026-12-28. Read it for what it says rather than for the PASS: the two addresses differed, the
+routed one was an address Nym publishes as one of its nodes, though not as an active exit gateway, the demo
+seller saw that same range, and no undeclared direct connection was made. It says nothing about mixing, nothing
+about an observer watching both ends, and nothing about any run but that one. It is also self-attestation, with one exception: the operating system listed what the
+program looked up and connected to, and none of our hosts was among it.
+
+In the agent tools and the helper, `--route nym` also stops the program from opening a connection of its own to
+anything but the machine it is on. Nym's client runs in a separate thread, which is the only part that may connect. That is a
+guard against a mistake in our code and not a sandbox. It covers TCP connections, and code that set out to get round it
+could.
 
 In the browser, a leak guard wraps `fetch` and `XMLHttpRequest` and refuses a direct request to a
 routed host rather than sending it. It does not see `WebSocket`, `sendBeacon` or `EventSource`, so
@@ -425,8 +430,8 @@ needs the project's own buyer and seller keys, so it is a record to read rather 
 
 What is not covered: the contract has not been audited. The figures in `docs/gas-and-fhe-costs.md`
 come from testnet. There is a workflow that can test the network privacy claims against the mixnet,
-outside CI because a mixnet route cannot be made deterministic. It ran three times on 2026-12-23, and
-[network-privacy.md](network-privacy.md) has what each run showed and what is still missing.
+outside CI because a mixnet route cannot be made deterministic.
+[network-privacy.md](network-privacy.md) has what its runs showed and what a report of this kind cannot tell you.
 
 Reporting a problem: open an issue in this repository. Do not include a session string, a private key
 or a signed request in it.

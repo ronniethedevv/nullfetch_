@@ -191,7 +191,7 @@ npm test
 npm run test:contracts
 ```
 
-`npm test` prints one `Tests` line per workspace, which on this commit read 106, 416, 97, 25, 19, 58, 81 and 315, for 1,117 in all. `npm run test:contracts` ends with:
+`npm test` prints one `Tests` line per workspace, which on this commit read 106, 416, 118, 26, 19, 63, 88 and 315, for 1,151 in all. `npm run test:contracts` ends with:
 
 ```text
 Ran 17 test suites: 172 tests passed, 0 failed, 7 skipped (179 total tests)
@@ -201,7 +201,7 @@ The seven that skip are the fork tests. They print the reason and run only when
 `BNB_SMART_CHAIN_TESTNET_RPC_URL` is set; with it set the line reads 179 passed and 0 skipped, but
 that run reaches chain 97 and is no longer the no-network path. Elapsed times will not match.
 
-1,117 TypeScript tests and 179 contract tests. What they do not cover: on the path above, nothing
+1,151 TypeScript tests and 179 contract tests. What they do not cover: on the path above, nothing
 touches a live network, a wallet, or the Zama relayer. The chain side is covered by the
 [receipts above](#one-session-start-to-finish) and the attacks below.
 
@@ -385,23 +385,28 @@ access list.
 
 Encryption hides the amounts. It does nothing about who is asking. Without something in front of it
 the seller's gate sees the caller's address on every request, and the RPC provider sees which
-address reads which wallet. The agent demo and the agent console send their calls to the seller through
-the Nym mixnet, and the buyer app can send its chain reads the same way, so the destination sees an exit
-gateway instead. The MCP server and the helper connect directly.
+address reads which wallet. The agent console sends its calls to the seller through the Nym mixnet, so the
+destination sees a Nym node instead. The agent tools and the helper send everything that way with `--route nym`, and the
+buyer app can send its chain reads that way. All three are off by default, because it is slower.
 
 Routed mode fails closed. If the tunnel is not up the request is not sent, with no fallback to a
-direct connection under any timeout. A run produces a Routing Report, which compares the source
-address the destination saw against the one a direct call shows, looks that address up in Nym's
-published lists, and records every direct connection made during the run.
+direct connection under any timeout.
 
-[docs/routing-report.json](docs/routing-report.json) is one such report from a real mixnet, written
-by the `nym-smoke` workflow on 2026-12-23. The tunnel came up in 6.5 seconds, calls went out at a
-702 ms median against 29 ms direct, and no undeclared direct connection was made. The hosted demo
-seller was asked what address it saw, and answered with the range of an active Nym exit gateway,
-not the one the call came from. Four runs that day all brought a tunnel up and all found the two
-addresses different; [docs/network-privacy.md](docs/network-privacy.md) has the table, what each
-run recorded, including the one that recorded a failure and why, and what a report of this kind
-cannot tell you.
+[docs/routing-report.json](docs/routing-report.json) is the Routing Report of a real run on 2026-12-28. The agent
+tools were used directly and then through the mixnet, with paid calls on BSC Testnet:
+
+|                                   | directly | through Nym |
+| --------------------------------- | -------- | ----------- |
+| Read the chain (BSC Testnet)      | 98 ms    | 871 ms      |
+| Get the list of confirmed sellers | 14 ms    | 1,034 ms    |
+| Read the seller's prices          | 155 ms   | 613 ms      |
+| Pay for an API call               | 205 ms   | 739 ms      |
+| Fetch the seller's signed receipt | 146 ms   | 664 ms      |
+
+The seller saw an address in the range of a Nym node and not the machine's own. Nothing went out directly, and a direct request made on
+purpose was refused before it left. The only direct connections were the 5 with which Nym's client built the tunnel.
+[docs/network-privacy.md](docs/network-privacy.md) lists every flow and why some are not routed, and says what a report of
+this kind cannot tell you.
 
 What it does not do is hide anything on chain. A session's buyer and the listing it pays are public
 whatever route the calls take.
@@ -521,7 +526,7 @@ it cannot reach, or it could approve a budget for itself. For an agent that read
 An agent that finds a gate on its own is told where to go: a call with no session is answered with where
 the prices are and where its owner can approve it. If the seller also takes [x402](#if-you-know-x402), the
 answer says so in x402's own way. Calls go out directly, so the seller sees the address
-of the machine. For the mixnet, use `npm run agent`.
+of the machine. With `--route nym` in the agent's settings, all of it goes through the [Nym mixnet](#network-privacy).
 
 ### With a program you already have
 
@@ -560,8 +565,8 @@ Some things to know about it:
   total since it started. The web app shows what was really taken. A call with no clear answer is marked and
   left out of the total, since it may or may not have been charged. An answer that breaks off halfway stays
   in the total, though the seller normally gives that charge back.
-- **It connects directly**, so the seller sees your network address. For the mixnet, use the client or
-  the agent demo.
+- **It connects directly**, so the seller sees your network address. `npm run helper -- --route nym` sends everything
+  through the Nym mixnet instead, slower.
 
 ### From your own code
 
@@ -724,7 +729,7 @@ npm run test:contracts
 npm run dev:web
 ```
 
-1,117 TypeScript tests and 179 contract tests. Both run with no network: the seven fork tests that want
+1,151 TypeScript tests and 179 contract tests. Both run with no network: the seven fork tests that want
 a testnet RPC skip themselves unless `BNB_SMART_CHAIN_TESTNET_RPC_URL` is set. Two scanners run in CI
 alongside them, one failing the build on any plaintext amount in a public parameter, return value,
 event field or struct member except the price, and one walking the Solidity syntax tree for

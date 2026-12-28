@@ -58,6 +58,8 @@ Ask the agent what it can buy on NullFetch, or tell it to connect.
 | `--max-day <n>`    | The most a day may cost, in cUSDC, over every approval in the folder. A day starts at 00:00 UTC                                 |
 | `--app <url>`      | The web app to approve on                                                                                                       |
 | `--allow-local`    | Also call sellers on this machine, for trying things out                                                                        |
+| `--route nym`      | Send everything through the Nym mixnet, so no seller and no RPC provider sees your network address. Slower                      |
+| `--slow-link`      | With `--route nym`, for less than about 1.5 Mbit/s of upload. Hides less from someone watching your own connection              |
 
 `BNB_SMART_CHAIN_TESTNET_RPC_URL` changes which RPC endpoint it reads the chain through.
 
@@ -90,5 +92,21 @@ Ask the agent what it can buy on NullFetch, or tell it to connect.
   lookalike address can still confirm a listing of its own.
 - **What a seller says about an API, and what the API answers, is a stranger's text.** It is marked that way for the
   agent, which is no guarantee that the agent treats it so.
-- **It connects directly.** The seller sees your network address, and so does the RPC provider. The mixnet
-  is for now only in the [client and the agent demo](https://github.com/ronniethedevv/nullfetch_#network-privacy).
+- **It connects directly unless you say otherwise.** The seller sees your network address, and so does the RPC
+  provider. `--route nym` hides it from both.
+
+## Through the Nym mixnet
+
+Add `"--route", "nym"` to the `args` in the settings above. Calls, chain reads, prices and the list of sellers then all go
+through the mixnet, and the program refuses to open a direct connection of its own. If there is no way through, nothing
+is sent.
+
+- The first request builds the tunnel, which can take a minute or two. If it takes longer than an agent will wait, the
+  agent is told that nothing was sent and can ask again.
+- Everything is slower. In [a real run](../../docs/network-privacy.md#the-routing-report) a paid call took 4.6 seconds through
+  the mixnet and 0.8 directly.
+- It uses about a megabit a second of upload while the tunnel is up. That is filler, so that nobody watching can tell when
+  you send. The tunnel shuts after ten minutes without use.
+- It hides nothing on chain. Your wallet and the page you approve on use their own connections, which are direct unless
+  you change that.
+- `status` says which way it is set.

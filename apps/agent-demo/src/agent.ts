@@ -11,6 +11,8 @@ import {
   openRoute,
 } from "@nullfetch/nym";
 import type { BypassDetector, MixDriver, RoutedFlow, RoutingReport, SourceCheck } from "@nullfetch/nym";
+import { createNodeDriver } from "@nullfetch/nym/src/node-driver.ts";
+import type { NodeDriver } from "@nullfetch/nym/src/node-driver.ts";
 import type { AgentOptions } from "./options.ts";
 
 /** Why the run ended. */
@@ -30,7 +32,7 @@ export interface AgentResult {
 export interface RunOptions {
   options: AgentOptions;
   /** Injected in tests, so the suite never opens a tunnel or touches a network. */
-  driver?: MixDriver;
+  driver?: MixDriver & Partial<Pick<NodeDriver, "connections">>;
   directFetch?: typeof globalThis.fetch;
   detector?: BypassDetector;
   /** Skips the echo-service comparison, which a unit test has no network for. */
@@ -59,15 +61,18 @@ export async function runAgent(run: RunOptions): Promise<AgentResult> {
   const flows: RoutedFlow[] = [];
   const routed = options.route === "nym";
 
-  // The detector starts before the tunnel, because tunnel setup is itself part of what it has to
-  // see: those direct connections are expected, and separating them from the app's own is the
-  // whole point of the phase.
+  // Nym's client runs in a thread, where one whose exit is dead can be replaced. It keeps its own list of what it
+  // connected to in order to build the tunnel. Anything this detector sees was opened by the agent itself.
   const detector = routed ? (run.detector ?? createBypassDetector({ declaredDirect: declaredDirect() })) : undefined;
 
+  const driver = run.driver ?? createNodeDriver();
   const tunnel = routed
     ? createTunnel({
         checkHost: new URL(options.gate).hostname,
-        ...(run.driver === undefined ? {} : { driver: run.driver }),
+        driver,
+        onStage: ({ step, exit }) => {
+          if (step === "building" && exit > 1) log("that exit sent nothing back, trying another");
+        },
       })
     : undefined;
 
@@ -149,12 +154,14 @@ export async function runAgent(run: RunOptions): Promise<AgentResult> {
           : await checkSourceAddress({ routedFetch: createNymFetch(tunnel), directFetch: direct });
 
       const setupMs = tunnel.setupMs();
+      const seen = detector.check();
+      const setup = seen.counts.setup + ((await driver.connections?.()) ?? []).length;
       result.report = buildRoutingReport({
         routed: flows,
         coverTraffic: "full",
         declaredDirect: declaredDirect().map((flow) => ({ destination: `${flow.host}:443`, reason: flow.reason })),
         sourceAddress: source,
-        bypass: detector.check(),
+        bypass: { ...seen, counts: { ...seen.counts, setup } },
         ...(setupMs === undefined ? {} : { tunnelSetupMs: setupMs }),
       });
       // A bypass fails the run whatever else happened: Node cannot stop one in-process, so

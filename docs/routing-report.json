@@ -1,74 +1,225 @@
 {
-  "about": "This report proves that an intermediary relayed the traffic, that the source address the destination saw belongs to Nym's published set of active exit gateways, and that no direct connection of the observed class was made during the run. It proves nothing about mixing, nothing about timing correlation by someone watching both ends, and nothing about any run but this one. In Node it is also self-attestation: the same codebase audits itself, against a demo seller that is also ours.",
-  "generatedAt": "2026-12-23T17:12:35.553Z",
+  "about": "This report proves that an intermediary relayed the traffic, that the source address the destination saw belongs to Nym's published set of nodes though not to the active exit-gateway subset of it, and that no direct connection of the observed class was made during the run. It proves nothing about mixing, nothing about timing correlation by someone watching both ends, and nothing about any run but this one. In Node it is also self-attestation: the same codebase audits itself, against a demo seller that is also ours.",
+  "generatedAt": "2026-12-28T14:24:02.853Z",
   "pass": true,
   "flows": [
     {
-      "destination": "api.ipify.org:443",
+      "destination": "bsc-testnet-rpc.publicnode.com:443",
+      "purpose": "Read the chain (BSC Testnet)",
       "route": "nym",
-      "calls": 4,
-      "medianMs": 681
+      "calls": 71,
+      "medianMs": 871
+    },
+    {
+      "destination": "nullfetch-demo.vercel.app:443",
+      "purpose": "Get the list of confirmed sellers",
+      "route": "nym",
+      "calls": 5,
+      "medianMs": 1034
     },
     {
       "destination": "nullfetch-seller.fly.dev:443",
+      "purpose": "Read the seller's prices",
       "route": "nym",
-      "calls": 1,
-      "medianMs": 7184
+      "calls": 5,
+      "medianMs": 613
     },
     {
-      "destination": "validator.nymtech.net:443",
-      "route": "direct",
-      "reason": "Nym's published exit set, read to classify the routed address",
-      "calls": 0
+      "destination": "nullfetch-seller.fly.dev:443",
+      "purpose": "Pay for an API call",
+      "route": "nym",
+      "calls": 5,
+      "medianMs": 739
     },
     {
-      "destination": "api.ipify.org:443",
-      "route": "direct",
-      "reason": "the direct leg of the source address comparison",
-      "calls": 0
+      "destination": "nullfetch-seller.fly.dev:443",
+      "purpose": "Fetch the seller's signed receipt",
+      "route": "nym",
+      "calls": 5,
+      "medianMs": 664
     },
     {
-      "destination": "icanhazip.com:443",
+      "destination": "Nym's directory and an entry gateway",
       "route": "direct",
-      "reason": "the direct leg of the source address comparison",
-      "calls": 0
-    },
-    {
-      "destination": "checkip.amazonaws.com:443",
-      "route": "direct",
-      "reason": "the direct leg of the source address comparison",
-      "calls": 0
-    },
-    {
-      "destination": "direct timing leg",
-      "route": "direct",
-      "reason": "the latency comparison needs an unrouted baseline",
-      "calls": 3,
-      "medianMs": 29
+      "reason": "Nym's own client builds the mixnet connection with these. They see this machine's address, not what is sent",
+      "calls": 5
     }
   ],
   "sourceAddress": {
     "service": "https://api.ipify.org",
     "routedSourceDiffersFromDirect": true,
-    "routedSourceRole": "active-exit-gateway",
-    "directSource": "20.55.0.0/16",
-    "routedSource": "138.226.0.0/16"
+    "routedSourceRole": "published-node",
+    "directSource": "68.220.0.0/16",
+    "routedSource": "137.74.0.0/16"
   },
   "bypass": {
     "pass": true,
     "bypasses": [],
     "counts": {
       "setup": 5,
-      "app": 4
+      "app": 0
     }
   },
+  "coverTraffic": "full",
   "latency": {
-    "tunnelSetupMs": 6516,
-    "routedMedianMs": 702,
-    "directMedianMs": 29
+    "tunnelSetupMs": 13896,
+    "requests": [
+      {
+        "request": "Read the chain (BSC Testnet)",
+        "direct": {
+          "calls": 71,
+          "failed": 0,
+          "medianMs": 98,
+          "slowestMs": 1155
+        },
+        "nym": {
+          "calls": 71,
+          "failed": 0,
+          "medianMs": 871,
+          "slowestMs": 5061
+        }
+      },
+      {
+        "request": "Get the list of confirmed sellers",
+        "direct": {
+          "calls": 5,
+          "failed": 0,
+          "medianMs": 14,
+          "slowestMs": 44
+        },
+        "nym": {
+          "calls": 5,
+          "failed": 0,
+          "medianMs": 1034,
+          "slowestMs": 9212
+        }
+      },
+      {
+        "request": "Read the seller's prices",
+        "direct": {
+          "calls": 5,
+          "failed": 0,
+          "medianMs": 155,
+          "slowestMs": 408
+        },
+        "nym": {
+          "calls": 5,
+          "failed": 0,
+          "medianMs": 613,
+          "slowestMs": 7830
+        }
+      },
+      {
+        "request": "Pay for an API call",
+        "direct": {
+          "calls": 5,
+          "failed": 0,
+          "medianMs": 205,
+          "slowestMs": 527
+        },
+        "nym": {
+          "calls": 5,
+          "failed": 0,
+          "medianMs": 739,
+          "slowestMs": 957
+        }
+      },
+      {
+        "request": "Fetch the seller's signed receipt",
+        "direct": {
+          "calls": 5,
+          "failed": 0,
+          "medianMs": 146,
+          "slowestMs": 154
+        },
+        "nym": {
+          "calls": 5,
+          "failed": 0,
+          "medianMs": 664,
+          "slowestMs": 759
+        }
+      }
+    ],
+    "tools": [
+      {
+        "tool": "list_apis",
+        "direct": {
+          "calls": 5,
+          "failed": 0,
+          "medianMs": 238,
+          "slowestMs": 517
+        },
+        "nym": {
+          "calls": 5,
+          "failed": 0,
+          "medianMs": 4635,
+          "slowestMs": 19158
+        }
+      },
+      {
+        "tool": "list_apis with a number",
+        "direct": {
+          "calls": 5,
+          "failed": 0,
+          "medianMs": 370,
+          "slowestMs": 1399
+        },
+        "nym": {
+          "calls": 5,
+          "failed": 0,
+          "medianMs": 2281,
+          "slowestMs": 9394
+        }
+      },
+      {
+        "tool": "status",
+        "direct": {
+          "calls": 5,
+          "failed": 0,
+          "medianMs": 432,
+          "slowestMs": 1487
+        },
+        "nym": {
+          "calls": 5,
+          "failed": 0,
+          "medianMs": 4175,
+          "slowestMs": 6336
+        }
+      },
+      {
+        "tool": "call",
+        "direct": {
+          "calls": 5,
+          "failed": 0,
+          "medianMs": 810,
+          "slowestMs": 1835
+        },
+        "nym": {
+          "calls": 5,
+          "failed": 0,
+          "medianMs": 4640,
+          "slowestMs": 5551
+        }
+      }
+    ]
   },
-  "sellerView": {
+  "bypassAttempt": {
     "destination": "nullfetch-seller.fly.dev:443",
-    "truncated": "138.226.0.0/16"
-  }
+    "outcome": "refused",
+    "refusedBeforeIt": 0
+  },
+  "fromOutside": {
+    "direct": {
+      "toolsAnswered": 2,
+      "hostsLookedUp": ["bsc-testnet-rpc.publicnode.com", "nullfetch-demo.vercel.app", "nullfetch-seller.fly.dev"],
+      "addressesConnectedTo": 3
+    },
+    "nym": {
+      "toolsAnswered": 2,
+      "hostsLookedUp": [],
+      "addressesConnectedTo": 2
+    }
+  },
+  "sellerSaw": "137.74.0.0/16",
+  "paidCall": true
 }

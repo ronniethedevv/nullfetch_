@@ -16,7 +16,7 @@ An agent cannot approve itself. A person has to open the web app and approve it 
 
 ## For agents
 
-- [MCP server](https://github.com/ronniethedevv/nullfetch_/blob/main/apps/mcp/README.md): four tools, `list_apis`, `connect`, `status` and `call`, and how to set it up
+- [MCP server](https://github.com/ronniethedevv/nullfetch_/blob/main/apps/mcp/README.md): four tools, `list_apis`, `connect`, `status` and `call`, and how to set it up. With `--route nym` everything they send goes through the Nym mixnet
 - [Skill](https://github.com/ronniethedevv/nullfetch_/blob/main/skills/nullfetch/SKILL.md): how to use them well
 
 ## Docs

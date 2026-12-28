@@ -163,6 +163,36 @@ describe("an agent run", () => {
     expect(result.ok).toBe(false);
   });
 
+  it("replaces an exit that sends nothing back, and says what was reached to build the tunnel", async () => {
+    vi.useFakeTimers();
+    try {
+      const restart = vi.fn();
+      const lookUp = vi.fn(() => (restart.mock.calls.length === 0 ? new Promise(() => {}) : Promise.resolve()));
+      const lines: string[] = [];
+      const running = runAgent({
+        options: options(["--calls", "1"]),
+        driver: {
+          ...answering([ok("0x10")]),
+          lookUp,
+          restart,
+          connections: async () => [{ phase: "setup", host: "entry.example.com", port: 443 }],
+        },
+        detector: { ...CLEAN_DETECTOR, check: () => ({ pass: true, bypasses: [], counts: { setup: 0, app: 0 } }) },
+        sourceCheck: GOOD_SOURCE,
+        log: (line) => lines.push(line),
+      });
+      await vi.advanceTimersByTimeAsync(30_000);
+      const result = await running;
+
+      expect(lookUp).toHaveBeenCalledTimes(2);
+      expect(lines).toContain("that exit sent nothing back, trying another");
+      expect(result.ok).toBe(true);
+      expect(result.report?.bypass.counts.setup).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("fails the run when the routed leg left from this machine's own address", async () => {
     const result = await runAgent({
       options: options(["--calls", "1"]),
