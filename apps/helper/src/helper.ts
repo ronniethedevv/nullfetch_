@@ -14,6 +14,7 @@ import type { NullFetchClient } from "@nullfetch/client";
 import { PayloadTooLarge, readRawBody, sendJson, sendResponse } from "@nullfetch/gate/src/adapter.ts";
 import { createLinkRewriter } from "@nullfetch/gate/src/links.ts";
 import { HOP_BY_HOP } from "@nullfetch/gate/src/upstream.ts";
+import { NymError } from "@nullfetch/nym/src/errors.ts";
 import { OverLimit } from "./limits.ts";
 
 /** Held in memory to be hashed. A gate has a limit of its own, and it is usually far lower. */
@@ -28,13 +29,18 @@ export interface HelperOptions {
   /** The address this is reached at, such as `http://127.0.0.1:8402`. */
   origin: string;
   /**
+   * Gets a free answer from the seller before each paid call goes there. Given when the client sends through the Nym
+   * mixnet, where the first request to a host is slow and the one most likely to be lost.
+   */
+  openWay?: (() => Promise<void>) | undefined;
+  /**
    * Holds each call against the buyer's own limits before it is signed, and throws `OverLimit` to stop it. What it
    * gives back is told what the call cost, once that is known.
    */
   hold?: (call: { method: string; path: string }) => Promise<(units: number) => Promise<void>>;
   /**
    * Called once for every request that was sent on, when the seller's answer starts or it is clear that none will,
-   * and for every one that a limit held back.
+   * and for every one that a limit held back or that found no way through the mixnet.
    */
   onCall?: (call: Call) => void;
   /** Called the first time a header of each name is kept back. Never given the value. */
@@ -48,9 +54,10 @@ export interface Call {
   status: number | undefined;
   /**
    * What it cost, as a multiple of the listing's price, 0 when it was free. A refusal by the gate costs nothing.
-   * When it is unclear, nothing said what the call cost and it may have been charged. One that was held was never sent.
+   * When it is unclear, nothing said what the call cost and it may have been charged. One that was held or unsent never
+   * left.
    */
-  units: number | "refused" | "unclear" | "held";
+  units: number | "refused" | "unclear" | "held" | "unsent";
 }
 
 /**
@@ -82,6 +89,10 @@ export function createHelper(options: HelperOptions): (request: IncomingMessage,
       const method = request.method ?? "GET";
       const path = (request.url ?? "/").split("?", 1)[0] ?? "/";
       const body = await readRawBody(request, MAX_BODY_BYTES);
+      await options.openWay?.().catch((error: unknown) => {
+        options.onCall?.({ method, path, status: undefined, units: "unsent" });
+        throw new Unsent(error);
+      });
       const settle = await options.hold?.({ method, path: request.url ?? "/" }).catch((error: unknown) => {
         if (error instanceof OverLimit) options.onCall?.({ method, path, status: undefined, units: "held" });
         throw error;
@@ -112,6 +123,13 @@ export function createHelper(options: HelperOptions): (request: IncomingMessage,
     } catch (error) {
       fail(response, error);
     }
+  }
+}
+
+/** A call that found no way to the seller, so that nothing was signed or sent. */
+class Unsent extends Error {
+  public constructor(cause: unknown) {
+    super(cause instanceof NymError ? cause.message : "The seller could not be reached. Nothing was sent.");
   }
 }
 
@@ -241,6 +259,10 @@ function fail(response: ServerResponse, error: unknown): void {
   }
   if (error instanceof NullFetchClientError) {
     sendJson(response, 400, { error: error.code, message: error.message });
+    return;
+  }
+  if (error instanceof Unsent) {
+    sendJson(response, 503, { error: "mixnet_unavailable", message: error.message });
     return;
   }
   // Read by some SDKs, which otherwise send a failed call again by themselves.

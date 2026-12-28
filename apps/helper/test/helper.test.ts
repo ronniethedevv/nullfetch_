@@ -8,6 +8,7 @@ import { createNullFetchClient } from "@nullfetch/client";
 import { createGate } from "@nullfetch/gate/src/gate.ts";
 import type { GateOptions } from "@nullfetch/gate/src/gate.ts";
 import { createSellerHandler } from "@nullfetch/gate/src/server.ts";
+import { NymError } from "@nullfetch/nym/src/errors.ts";
 import { privateKeyToAccount } from "viem/accounts";
 import { afterEach, describe, expect, it } from "vitest";
 import { createHelper } from "../src/helper.ts";
@@ -45,7 +46,13 @@ async function listen(): Promise<{ url: string; use(handler: Handler): void; sto
 }
 
 /** An API, a real gate in front of it, and the helper in front of that, each on its own port. */
-async function setUp(api: Handler, options: Partial<GateOptions> = {}, setAside = 100_000n, limits: Limits = {}) {
+async function setUp(
+  api: Handler,
+  options: Partial<GateOptions> = {},
+  setAside = 100_000n,
+  limits: Limits = {},
+  openWay?: () => Promise<void>,
+) {
   const behind = await listen();
   const received: { url: string; headers: IncomingHttpHeaders }[] = [];
   behind.use((request, response) => {
@@ -88,6 +95,7 @@ async function setUp(api: Handler, options: Partial<GateOptions> = {}, setAside 
     createHelper({
       client,
       origin: local.url,
+      openWay,
       hold: (call) => guard.hold({ ...call, origin: client.origin, pricePerCall: session.pricePerCall }),
       onCall: (call) => calls.push(call),
       onKeptBack: (header) => keptBack.push(header),
@@ -499,5 +507,45 @@ describe("a limit the buyer set", () => {
     for (let count = 0; count < 3; count += 1) expect((await fetch(`${helper.url}/v1/report`)).status).toBe(402);
 
     expect((await fetch(`${helper.url}/v1/a`)).status).toBe(200);
+  });
+});
+
+describe("through the mixnet", () => {
+  it("opens the way before anything paid is sent", async () => {
+    const sent: number[] = [];
+    const helper = await setUp(
+      (_request, response) => response.end("hello"),
+      {},
+      100_000n,
+      {},
+      async () => {
+        sent.push(helper.received.length);
+      },
+    );
+    expect(await (await fetch(`${helper.url}/v1/a`)).text()).toBe("hello");
+    expect(sent).toEqual([0]);
+    expect(helper.calls).toMatchObject([{ status: 200, units: 1 }]);
+  });
+
+  it("sends nothing when there is no way, and says that it can be tried again", async () => {
+    const helper = await setUp(
+      (_request, response) => response.end("hello"),
+      {},
+      100_000n,
+      {},
+      async () => {
+        throw new NymError("seller_not_reached", "The paid call was not sent and nothing was charged.");
+      },
+    );
+    const answer = await fetch(`${helper.url}/v1/a`);
+    expect(answer.status).toBe(503);
+    expect(answer.headers.get("x-should-retry")).toBeNull();
+    expect(await answer.json()).toEqual({
+      error: "mixnet_unavailable",
+      message: "The paid call was not sent and nothing was charged.",
+    });
+    expect(helper.received).toEqual([]);
+    expect(helper.owed()).toBe(0n);
+    expect(helper.calls).toEqual([{ method: "GET", path: "/v1/a", status: undefined, units: "unsent" }]);
   });
 });

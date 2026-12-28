@@ -1,6 +1,8 @@
 import { GATE_ERROR_HELP, askSite, isSameListing, parseSessionString } from "@nullfetch/client";
 import type { ListingId } from "@nullfetch/client";
 import { VAULT_ABI } from "@nullfetch/gate/src/vault-abi.ts";
+import { mixnetProblem } from "@nullfetch/nym/src/errors.ts";
+import { nymHttpTransport } from "@nullfetch/nym/src/transport.ts";
 import { createPublicClient, http } from "viem";
 import type { Address } from "viem";
 import { UsageError } from "./options.ts";
@@ -55,10 +57,11 @@ export async function findSeller(
   try {
     record = await vault.session(sessionId);
     listing = await vault.listing(record.apiId);
-  } catch {
+  } catch (error) {
     // Not the cause itself: an RPC error quotes the address it was sent to, which can hold a key.
     throw new UsageError(
-      `Session ${sessionId} could not be read from the vault. Either it does not exist, or the RPC endpoint did not answer.`,
+      mixnetProblem(error) ??
+        `Session ${sessionId} could not be read from the vault. Either it does not exist, or the RPC endpoint did not answer.`,
     );
   }
 
@@ -91,8 +94,11 @@ export async function checkSeller(origin: string, listing: ListingId, fetch?: ty
   );
 }
 
-export function readVault(vault: Address, rpcUrl: string): VaultReader {
-  const client = createPublicClient({ transport: http(rpcUrl) });
+/** @param routed  The mixnet's `fetch`, when the chain is to be read through it. */
+export function readVault(vault: Address, rpcUrl: string, routed?: typeof globalThis.fetch): VaultReader {
+  const client = createPublicClient({
+    transport: routed === undefined ? http(rpcUrl) : nymHttpTransport(rpcUrl, routed),
+  });
   return {
     session: (id) => client.readContract({ address: vault, abi: VAULT_ABI, functionName: "getSession", args: [id] }),
     listing: (id) => client.readContract({ address: vault, abi: VAULT_ABI, functionName: "getApi", args: [id] }),

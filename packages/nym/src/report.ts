@@ -80,6 +80,7 @@ const ROLE_LINE: Record<NymSourceRole, string> = {
 
 export interface OutboundFlow {
   destination: string;
+  purpose?: string;
   route: "nym" | "direct";
   /** Required for a direct flow: why it is not routed. */
   reason?: string;
@@ -127,16 +128,23 @@ export interface BuildReportOptions {
  * comparisons and truncated networks.
  */
 export function buildRoutingReport(options: BuildReportOptions): RoutingReport {
-  const byDestination = new Map<string, RoutedFlow[]>();
+  const groups = new Map<string, [RoutedFlow, ...RoutedFlow[]]>();
   for (const flow of options.routed) {
-    const list = byDestination.get(flow.destination) ?? [];
-    list.push(flow);
-    byDestination.set(flow.destination, list);
+    const key = JSON.stringify([flow.destination, flow.purpose]);
+    const group = groups.get(key);
+    if (group === undefined) groups.set(key, [flow]);
+    else group.push(flow);
   }
 
   const flows: OutboundFlow[] = [];
-  for (const [destination, calls] of byDestination) {
-    const flow: OutboundFlow = { destination, route: "nym", calls: calls.length };
+  for (const calls of groups.values()) {
+    const [{ destination, purpose }] = calls;
+    const flow: OutboundFlow = {
+      destination,
+      ...(purpose === undefined ? {} : { purpose }),
+      route: "nym",
+      calls: calls.length,
+    };
     const median = medianOf(answered(calls));
     if (median !== undefined) flow.medianMs = median;
     flows.push(flow);
@@ -197,7 +205,8 @@ export function formatRoutingReport(report: RoutingReport): string {
   lines.push("Flows");
   for (const flow of report.flows) {
     const median = flow.medianMs === undefined ? "" : `  ${flow.medianMs}ms median`;
-    const reason = flow.reason === undefined ? "" : `  (${flow.reason})`;
+    const why = flow.reason ?? flow.purpose;
+    const reason = why === undefined ? "" : `  (${why})`;
     lines.push(`  ${flow.route.padEnd(6)} ${flow.destination}  ${flow.calls} call(s)${median}${reason}`);
   }
   lines.push("");

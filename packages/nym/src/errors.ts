@@ -14,6 +14,8 @@ export const NYM_ERROR_CODES = [
   "exit_silent",
   /** A routed request was made before the tunnel was ready. */
   "tunnel_not_ready",
+  /** The tunnel is being built, and the request did not wait for it any longer. */
+  "still_connecting",
   /** The tunnel is up and a free request to the seller got no answer, so no paid one was sent. */
   "seller_not_reached",
   /** The tunnel was shut down, or a request was made after `disconnect`. */
@@ -42,4 +44,16 @@ export class NymError extends Error {
 export function isNymError(error: unknown, code?: NymErrorCode): error is NymError {
   if (!(error instanceof NymError)) return false;
   return code === undefined || error.code === code;
+}
+
+/**
+ * What went wrong with the mixnet itself, when that is what is behind an error, however deep in it.
+ *
+ * Undefined for a request that failed on its way somewhere: that names the host, and an RPC endpoint's can hold a key.
+ */
+export function mixnetProblem(error: unknown): string | undefined {
+  for (let cause = error; cause instanceof Error; cause = cause.cause) {
+    if (cause instanceof NymError) return cause.destination === undefined ? cause.message : undefined;
+  }
+  return undefined;
 }

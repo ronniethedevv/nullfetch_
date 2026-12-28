@@ -41,6 +41,20 @@ describe("settings", () => {
     );
   });
 
+  it("go directly unless told to use the mixnet, and then only where the chain can be read through it", () => {
+    const parse = (argv: string[], rpc = "") => parseSettings(argv, { BNB_SMART_CHAIN_TESTNET_RPC_URL: rpc });
+    expect(parse([])).toMatchObject({ route: "direct", slowLink: false });
+    expect(parse(["--slow-link", "--route", "nym", "--port", "9000"])).toMatchObject({
+      route: "nym",
+      slowLink: true,
+      port: 9000,
+    });
+    expect(() => parse(["--route", "tor"])).toThrow(/^--route needs nym or direct\./);
+    expect(() => parse(["--slow-link"])).toThrow(/only for --route nym/);
+    expect(() => parse(["--route", "nym"], "http://rpc.example.com/secret")).toThrow(/_RPC_URL has to be an https/);
+    expect(() => parse(["--route", "nym"], "http://rpc.example.com/secret")).not.toThrow(/secret/);
+  });
+
   it("say which one is wrong", () => {
     expect(() => parseSettings(["--port", "70000"], {})).toThrow(/^--port needs a number up to 65535\./);
     expect(() => parseSettings(["--max-call", "1,5"], {})).toThrow(/^--max-call needs an amount in cUSDC/);
@@ -189,6 +203,13 @@ describe("the program itself", () => {
     const helper = run(["--port", "18403", "--gate", "http://localhost:18403"], { NULLFETCH_SESSION: SESSION });
     expect(await helper.ended).toBe(1);
     expect(helper.output()).toMatch(/where this would listen/);
+  });
+
+  it("will not send for a seller that the mixnet cannot reach", async () => {
+    const helper = run(["--route", "nym", "--gate", "http://127.0.0.1:9"], { NULLFETCH_SESSION: SESSION });
+    expect(await helper.ended).toBe(1);
+    expect(helper.output()).toMatch(/HTTPS on port 443/);
+    expect(helper.output()).not.toContain("Signing for session");
   });
 
   it("says what is wrong rather than printing a stack", async () => {

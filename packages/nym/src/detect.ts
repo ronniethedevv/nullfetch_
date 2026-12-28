@@ -53,8 +53,9 @@ const CHANNEL = "net.client.socket";
  * names inside the mixnet, so anything that resolves a routed host locally and connects to the
  * result has already leaked who is asking.
  *
- * Node has no way to stop such a connection in-process, so detection is all there is: the agent
- * run and the test fail on a bypass rather than prevent it.
+ * It finds a bypass and does not stop one. Where Nym's client runs in the program itself that is all
+ * there is, because its own connections cannot be told from anyone else's. Where it has a thread to
+ * itself, `refuseDirectConnections` stops them.
  */
 export function createBypassDetector(options: { declaredDirect?: DeclaredFlow[] } = {}): BypassDetector {
   const declared = new Map((options.declaredDirect ?? []).map((flow) => [flow.host.toLowerCase(), flow.reason]));

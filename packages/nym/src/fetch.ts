@@ -13,6 +13,8 @@ export interface NymFetchOptions {
 export interface RoutedFlow {
   /** `host:port`. Never a path: a path can carry a session id or an address. */
   destination: string;
+  /** What the request was for, where whoever recorded it knows. */
+  purpose?: string;
   route: "nym";
   /** Milliseconds, measured around the routed call. */
   ms: number;

@@ -20,6 +20,7 @@ export function createReport(pricePerCall: bigint | undefined): (call: Call) => 
     const line = `${status ?? "---"}  ${cost.padEnd(7)}  ${method} ${printable(path)}`;
     if (units === "unclear") return `${line}  (may have been charged)\n`;
     if (units === "held") return `${line}  (over a limit, not sent)\n`;
+    if (units === "unsent") return `${line}  (no way through the mixnet, not sent)\n`;
     if (units === "refused" || units === 0) return `${line}\n`;
     total += BigInt(units);
     const all = pricePerCall === undefined ? `x${total}` : `${formatUnits(total * pricePerCall, TOKEN_DECIMALS)} cUSDC`;

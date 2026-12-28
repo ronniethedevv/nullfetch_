@@ -1,3 +1,4 @@
+import { isRoutable } from "@nullfetch/nym/src/routable.ts";
 import deployments from "../../../deployments.json" with { type: "json" };
 import { readAmount } from "./limits.ts";
 import type { Limits } from "./limits.ts";
@@ -7,6 +8,10 @@ export interface HelperSettings {
   /** The seller's gate, when it was given. Otherwise the chain is asked. */
   gate: string | undefined;
   limits: Limits;
+  /** How everything this sends goes out: from this machine's own address, or through the Nym mixnet. */
+  route: "direct" | "nym";
+  /** For a connection that cannot carry all of the filler Nym's client sends. */
+  slowLink: boolean;
   rpcUrl: string;
   chainId: 97;
   vault: `0x${string}`;
@@ -32,6 +37,10 @@ only its address.
   --gate <origin>    the seller's address, to skip looking it up on chain
   --max-call <n>     the most one call may cost, in cUSDC, such as 0.01
   --max-day <n>      the most a day may cost, counted from when this starts
+  --route nym        send everything through the Nym mixnet, so that the seller and the RPC endpoint do
+                     not see this machine's address. Slower. Without it, everything goes directly
+  --slow-link        with --route nym, on a connection where it does not get through: sends less filler,
+                     which makes it easier for someone watching your line to see when you make a call
 
 A call over a limit is not sent. The price is the one the seller gives at /nf/info.
 
@@ -42,13 +51,22 @@ BNB_SMART_CHAIN_TESTNET_RPC_URL changes which RPC endpoint is asked.`;
 export function parseSettings(argv: readonly string[], env: Record<string, string | undefined>): HelperSettings {
   let port = DEFAULT_PORT;
   let gate: string | undefined;
+  let route: HelperSettings["route"] = "direct";
+  let slowLink = false;
   const limits: Limits = {};
-  for (let index = 0; index < argv.length; index += 2) {
-    const [name, value] = [argv[index], argv[index + 1]];
+  for (let index = 0; index < argv.length; index += 1) {
+    const name = argv[index];
+    if (name === "--slow-link") {
+      slowLink = true;
+      continue;
+    }
+    const value = argv[(index += 1)];
     if (name === "--port" && value !== undefined && /^\d{1,5}$/.test(value) && Number(value) <= 65_535) {
       port = Number(value);
     } else if (name === "--gate" && value !== undefined) {
       gate = value;
+    } else if (name === "--route" && (value === "nym" || value === "direct")) {
+      route = value;
     } else if (name === "--max-call" && readAmount(value) !== undefined) {
       limits.perCall = readAmount(value);
     } else if (name === "--max-day" && readAmount(value) !== undefined) {
@@ -60,12 +78,19 @@ export function parseSettings(argv: readonly string[], env: Record<string, strin
   if (gate !== undefined && (limits.perCall ?? limits.perDay) !== undefined) {
     throw new UsageError("A limit needs the session's price, which is on chain. Leave out --gate.");
   }
-  const rpcUrl = env.BNB_SMART_CHAIN_TESTNET_RPC_URL?.trim() ?? "";
+  if (slowLink && route === "direct") throw new UsageError("--slow-link is only for --route nym.");
+  const rpcUrl = env.BNB_SMART_CHAIN_TESTNET_RPC_URL?.trim() || DEFAULT_RPC_URL;
+  // Not quoted: it can hold a key.
+  if (route === "nym" && !isRoutable(rpcUrl)) {
+    throw new UsageError("With --route nym, BNB_SMART_CHAIN_TESTNET_RPC_URL has to be an https address on port 443.");
+  }
   return {
     port,
     gate,
     limits,
-    rpcUrl: rpcUrl === "" ? DEFAULT_RPC_URL : rpcUrl,
+    route,
+    slowLink,
+    rpcUrl,
     chainId: 97,
     vault: deployments["97"].vault as `0x${string}`,
   };
@@ -74,6 +99,7 @@ export function parseSettings(argv: readonly string[], env: Record<string, strin
 const NEEDS: Partial<Record<string, string>> = {
   "--port": "a number up to 65535",
   "--gate": "the seller's address",
+  "--route": "nym or direct",
   "--max-call": "an amount in cUSDC, such as 0.01",
   "--max-day": "an amount in cUSDC, such as 0.01",
 };

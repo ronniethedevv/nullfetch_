@@ -1,14 +1,11 @@
 #!/usr/bin/env node
-import { join } from "node:path";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
-import { createGuard, inFolder, openDayBook } from "@nullfetch/helper/src/limits.ts";
-import { createAgent } from "./agent.ts";
-import { openKeyStore } from "./keys.ts";
-import { openReceipts } from "./receipts.ts";
+import { openMixnet } from "@nullfetch/nym/src/mixnet.ts";
+import type { Mixnet } from "@nullfetch/nym/src/mixnet.ts";
+import { refuseDirectConnections } from "@nullfetch/nym/src/node-guard.ts";
+import { assemble } from "./assemble.ts";
 import { createServer } from "./server.ts";
 import { USAGE, UsageError, parseSettings } from "./settings.ts";
-import { openTotals } from "./totals.ts";
-import { readVault } from "./vault.ts";
 
 // Standard output belongs to the protocol once this is serving. Anything for a person goes to
 // standard error.
@@ -18,21 +15,15 @@ try {
     process.stdout.write(`${USAGE}\n`);
   } else {
     const settings = parseSettings(argv, process.env);
-    const agent = createAgent({
-      ...settings,
-      keys: openKeyStore(settings.home),
-      // By vault, because each one numbers its sessions from 1.
-      totals: openTotals(join(settings.home, "calls", `${settings.chainId}-${settings.vault}`)),
-      receipts: openReceipts(join(settings.home, "receipts", `${settings.chainId}-${settings.vault}`)),
-      guard: createGuard({
-        limits: settings.limits,
-        days: openDayBook(inFolder(join(settings.home, "spent", String(settings.chainId)))),
-      }),
-      vault: readVault(settings.vault, settings.rpcUrl),
-      vaultAddress: settings.vault,
-    });
+    let mixnet: Mixnet | undefined;
+    if (settings.route === "nym") {
+      refuseDirectConnections();
+      mixnet = openMixnet({ checkHost: new URL(settings.rpcUrl).hostname, slowLink: settings.slowLink });
+    }
+    const agent = assemble(settings, mixnet);
     serveStdio(() => createServer(agent));
-    process.stderr.write(`nullfetch-mcp is ready. Its keys are in ${settings.home}.\n`);
+    const how = mixnet === undefined ? "" : " Everything it sends goes through the Nym mixnet.";
+    process.stderr.write(`nullfetch-mcp is ready. Its keys are in ${settings.home}.${how}\n`);
   }
 } catch (error) {
   process.stderr.write(`${error instanceof UsageError ? error.message : "nullfetch-mcp could not start."}\n`);

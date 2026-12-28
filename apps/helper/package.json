@@ -13,6 +13,7 @@
   "dependencies": {
     "@nullfetch/client": "*",
     "@nullfetch/gate": "*",
+    "@nullfetch/nym": "*",
     "viem": "2.58.14"
   },
   "devDependencies": {

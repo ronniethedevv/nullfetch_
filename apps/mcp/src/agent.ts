@@ -22,6 +22,7 @@ import {
 import type { GateErrorCode, NullFetchClient, SiteAnswer, SiteInfo } from "@nullfetch/client";
 import { OverLimit } from "@nullfetch/helper/src/limits.ts";
 import type { Guard } from "@nullfetch/helper/src/limits.ts";
+import { NymError } from "@nullfetch/nym/src/errors.ts";
 import { formatUnits } from "viem";
 import type { Address, PrivateKeyAccount } from "viem";
 import { readAnswer } from "./answer.ts";
@@ -39,6 +40,8 @@ const CALL_TIMEOUT_MS = 50_000;
 const INFO_TIMEOUT_MS = 10_000;
 /** Longer than the web app gives a site to answer. */
 const REPORT_TIMEOUT_MS = 20_000;
+/** A paid call that starts later than this into a tool call could be given up on before its answer is here. */
+const LATEST_START_MS = 35_000;
 
 /** A listing costs its owner almost nothing, so there can be any number of them. */
 const MOST_LISTED = 50;
@@ -60,6 +63,11 @@ export interface AgentOptions {
   /** The only wallet whose approvals count. */
   wallet?: Address | undefined;
   allowLocal?: boolean;
+  /**
+   * Gets a free answer from a seller before a paid call goes there. Given when everything goes through the Nym
+   * mixnet, and `fetch` is then the mixnet's own.
+   */
+  openWay?: ((origin: string) => Promise<void>) | undefined;
   fetch?: typeof globalThis.fetch;
   now?: () => number;
   timeoutMs?: number;
@@ -104,7 +112,7 @@ interface Approval extends Session {
  * takes no decision that costs more than the buyer agreed to, and has no way to raise it.
  */
 export function createAgent(options: AgentOptions): Agent {
-  const { keys, totals, receipts, guard, vault, app } = options;
+  const { keys, totals, receipts, guard, vault, app, openWay } = options;
   const allowLocal = options.allowLocal === true;
   const fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
   const now = options.now ?? (() => Math.floor(Date.now() / 1000));
@@ -297,7 +305,8 @@ Use list_apis with a number to see what that API sells and how to call it.`;
         });
         const part = answer.ok ? (await readAnswer(answer)).part : undefined;
         text = part?.type === "text" ? part.text : `(It answered ${answer.status}.)`;
-      } catch {
+      } catch (error) {
+        if (error instanceof NymError) throw new Refusal(unreachable(error, api));
         throw new Refusal(`API #${api} did not answer at ${origin}. It may be offline.`);
       }
       const info = siteInfoIn(text);
@@ -331,6 +340,11 @@ Use list_apis with a number to see what that API sells and how to call it.`;
       if (live.length === 0) lines.push("Nothing is approved now. Use connect to ask for a budget.");
       const limits = await guard.describe().catch(() => "What was spent today could not be read.");
       if (limits !== undefined) lines.push(`${limits} The person you work for set that, on this machine.`);
+      if (openWay !== undefined) {
+        lines.push(
+          "Everything sent from here goes through the Nym mixnet, so sellers and the RPC endpoint do not see this machine's address. That makes it slower. Nothing is sent when the mixnet cannot be reached.",
+        );
+      }
       const waiting = accounts.find(({ address }) => !used.has(address.toLowerCase()));
       if (waiting !== undefined) lines.push(`Waiting to be approved:\n${invitation(waiting)}`);
       lines.push(
@@ -345,6 +359,7 @@ Use list_apis with a number to see what that API sells and how to call it.`;
     },
 
     async call(request, signal) {
+      const began = Date.now();
       const { api, path } = request;
       const { usable } = await approvals(await keys.list());
       const session = usable.find((candidate) => candidate.apiId === api && isLive(candidate));
@@ -360,6 +375,17 @@ Use list_apis with a number to see what that API sells and how to call it.`;
       const method = (request.method ?? (body === undefined ? "GET" : "POST")).toUpperCase();
       if (body !== undefined && (method === "GET" || method === "HEAD")) {
         throw new Refusal(`A ${method} request cannot have a body. Nothing was sent.`);
+      }
+
+      if (openWay !== undefined) {
+        await openWay(origin).catch((error: unknown) => {
+          throw error instanceof NymError ? new Refusal(unreachable(error, api)) : error;
+        });
+        if (Date.now() - began > LATEST_START_MS) {
+          throw new Refusal(
+            `It took a while to reach API #${api} through the Nym mixnet, so the paid call was not sent. The way is open now. Make the call again.`,
+          );
+        }
       }
 
       const settle = await guard
@@ -524,6 +550,12 @@ function isJson(text: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** Before anything paid is sent. Nym's own errors say that nothing was, all but the one about the address. */
+function unreachable(error: NymError, api: bigint): string {
+  if (error.code !== "not_routable") return error.message;
+  return `API #${api} is not at an https address on port 443, and nothing else can be reached through the Nym mixnet. Nothing was sent.`;
 }
 
 /** Failures that come before a request could have been sent. */

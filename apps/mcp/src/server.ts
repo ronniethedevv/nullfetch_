@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import type { CallToolResult } from "@modelcontextprotocol/server";
+import { mixnetProblem } from "@nullfetch/nym/src/errors.ts";
 import { z } from "zod";
 import { Refusal } from "./agent.ts";
 import type { Agent } from "./agent.ts";
@@ -97,5 +98,8 @@ async function answer(work: Promise<string | Part[]>): Promise<CallToolResult> {
 function problem(error: unknown): string {
   const message = error instanceof Error ? error.message : "";
   if (message.startsWith("The key file ")) return message;
-  return "The vault could not be read, so nothing was sent. The RPC endpoint may be busy. Try again in a moment.";
+  return (
+    mixnetProblem(error) ??
+    "The vault could not be read, so nothing was sent. The RPC endpoint may be busy. Try again in a moment."
+  );
 }

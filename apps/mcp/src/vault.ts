@@ -1,4 +1,5 @@
 import { VAULT_ABI } from "@nullfetch/gate/src/vault-abi.ts";
+import { nymHttpTransport } from "@nullfetch/nym/src/transport.ts";
 import { createPublicClient, http } from "viem";
 import type { Address } from "viem";
 import { bscTestnet } from "viem/chains";
@@ -34,8 +35,10 @@ export interface VaultReader {
   listing(apiId: bigint): Promise<Listing | undefined>;
 }
 
-export function readVault(address: Address, rpcUrl: string): VaultReader {
-  const client = createPublicClient({ chain: bscTestnet, transport: http(rpcUrl) });
+/** @param routed  The mixnet's `fetch`, when the chain is to be read through it. */
+export function readVault(address: Address, rpcUrl: string, routed?: typeof globalThis.fetch): VaultReader {
+  const transport = routed === undefined ? http(rpcUrl) : nymHttpTransport(rpcUrl, routed);
+  const client = createPublicClient({ chain: bscTestnet, transport });
   const vault = { address, abi: VAULT_ABI } as const;
   /** Which key each session was opened for. That never changes, so each is looked up once. */
   const keyOf = new Map<bigint, string>();
