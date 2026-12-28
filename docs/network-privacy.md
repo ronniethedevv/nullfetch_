@@ -166,7 +166,8 @@ caller's own address back in the response and stores none of it.
 
 [docs/routing-report.json](routing-report.json) is a real one. `npm run nym:report` made it on a GitHub machine on
 2026-12-28, by using the agent tools as an agent does: each tool five times directly, then five times through the
-mixnet, with a budget approved on BSC Testnet and real paid calls.
+mixnet, with a budget approved on BSC Testnet and real paid calls. The seller
+[settled them](https://testnet.bscscan.com/tx/0x5038cd2d29510d68f7f83288e6d3823036f1d77705e5238a9d7f47f8d13f73af) six minutes later.
 
 **Every flow.** All the agent tools sent went through Nym: 91 requests to three hosts. The only direct connections were the
 5 that Nym's own client made to build the tunnel, to Nym's directory and an entry gateway.

@@ -103,7 +103,8 @@ More from the same vault:
   [settled all twelve in one transaction](https://testnet.bscscan.com/tx/0xb46efd7f3410aa1d9eab9725783fbbe2b1af3e9917bdaca56d88f2d3c7815e1d),
   for exactly the totals it had signed in their receipts.
 - **A call through the Nym mixnet**, sent from the live agent console, paid for and
-  [settled](https://testnet.bscscan.com/tx/0xd064c728f26076d124e1f16677e03cb314602ccb4546023663d117b6206b2e44).
+  [settled](https://testnet.bscscan.com/tx/0xd064c728f26076d124e1f16677e03cb314602ccb4546023663d117b6206b2e44). An agent's tools
+  made ten more, five of them through the mixnet, and the seller [settled the ten](https://testnet.bscscan.com/tx/0x5038cd2d29510d68f7f83288e6d3823036f1d77705e5238a9d7f47f8d13f73af).
 - **Attacks the vault refused**, 24 of them, each with its transaction, in [docs/live-attacks.md](docs/live-attacks.md).
 
 From the vault before it, which worked the same way for all of these:
