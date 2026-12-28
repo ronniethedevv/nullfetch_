@@ -106,7 +106,10 @@ set-aside can be returned by anyone, and nobody can hold it hostage by refusing 
 The 60 second figure is the request window: a signed request is refused if its timestamp is more
 than 5 seconds ahead of the seller's clock or more than 60 seconds behind it, and its nonce is
 remembered for 180 seconds, which is longer than the window so that no nonce expires while it is
-still valid.
+still valid. A caller whose clock is wrong is refused before anything is served, so the client signs that call
+again by the time the seller's answer gives, once, if the two clocks are less than a day apart. A seller could
+name a false time and get a request signed for it. That request is good for nothing but its own gate, where the
+seller does the counting anyway.
 
 ## What can stop a withdrawal
 
@@ -270,7 +273,7 @@ tells the agent not to do it, which is a request and not a barrier.
 **An agent holds its own key, in a file.** The MCP server keeps each key it makes in a folder that only its
 user can open. An agent that can run commands is that user, so it can read the key and spend from the
 budget without the server. The server's own limits, that it calls only listed APIs at a public https
-address, never retries, passes on no header that looks like a credential, and keeps to `--max-call` and
+address, never repeats a call that may have been served, passes on no header that looks like a credential, and keeps to `--max-call` and
 `--max-day` when they are set, keep a careless agent out of trouble and do not hold a determined one. Those
 two go by the seller's own price list. A seller that charges more than it lists is found out from its answer,
 so the first such call gets through. The cap, the expiry and revoking do. The names, prices and
@@ -328,8 +331,9 @@ What the check does not do:
   instructions, which is no guarantee that an agent treats them so.
 - "Answered in 240 ms" is about one free page at the seller's gate, timed once by the web app's server. A gate can be
   quick and the API behind it slow, or wrong.
-- It covers the first 500 listings on the vault, which is as many as the app reads. Listing costs only gas, so
-  someone could fill those places, and a seller who registers after that would not be shown.
+- It covers the first 2,000 listings on the vault, which is as many as the app reads, and up to 500 different
+  addresses among them. Listing costs only gas, so someone could fill those places. A seller who registers after
+  2,000 would not be shown, and one whose address is past the 500 could not be confirmed.
 - The vault does not enforce it. A program that opens a session by itself is warned by nothing.
 
 The app also checks the scheme before making an endpoint clickable, since a `javascript:` or `data:` URL

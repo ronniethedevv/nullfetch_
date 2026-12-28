@@ -37,11 +37,13 @@ The vault has no owner, no roles, no pause and no upgrade path. Its constructor 
 immutable address, the token.
 
 The web app reads the vault with no wallet connected. The Providers page works that way in full, and
-the buyer and seller screens need a wallet to show anything of your own. The [agent console](https://nullfetch-demo.vercel.app/agent) runs without
+the buyer and seller screens need a wallet to show anything of your own. A new wallet also needs a little test BNB
+for the network's fees, and [BNB Chain gives it away](https://docs.bnbchain.org/bnb-smart-chain/developers/faucet/)
+through a Telegram bot and its Discord. Its web faucet wants 0.002 real BNB in the wallet first. The [agent console](https://nullfetch-demo.vercel.app/agent) runs without
 a wallet.
 
 The demo seller is a JSON-RPC endpoint for BSC testnet behind a gate, at 0.001 cUSDC a call. It is
-listing 1. The ones after it are our own test runs, registered at local addresses, so nobody else can call them.
+listing 1. The ones after it are our own test runs, registered at addresses that nobody else can call.
 Its prices are at [/nf/info](https://nullfetch-seller.fly.dev/nf/info), free to read. To pay it, open Providers,
 choose it and press Approve an app, then paste the session string into the agent console, or use
 [any of the other ways](#for-buyers-and-agents). It runs on one small machine
@@ -612,9 +614,11 @@ const client = createNullFetchClient({
 });
 ```
 
-The client never retries a paid call, and hands a redirect back rather than following it. Aborting
-does not cancel a request already inside the tunnel, so the gate may have served and metered it
-either way. Whether to repeat it belongs to whoever is paying.
+The client never repeats a call that may have been served, and hands a redirect back rather than following it.
+Aborting does not cancel a request already inside the tunnel, so the gate may have served and metered it
+either way. Whether to repeat it belongs to whoever is paying. If the seller refuses a call because this
+machine's clock is wrong, nothing was served, so the client signs it again by the seller's clock and sends it once
+more.
 
 ### If you know x402
 

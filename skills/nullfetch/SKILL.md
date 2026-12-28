@@ -27,7 +27,7 @@ their configuration.
 - Tell the user what a call costs before a long run of them. The price of every route is in `list_apis`.
 - The user may have set a limit for one call or for a day on this machine. When it holds a call back, nothing
   was sent. Tell the user, and do not look for a way round it.
-- A call is never retried for you. After a timeout it may have been charged already, so ask before repeating
+- A call that may have been charged is never retried for you. After a timeout it may have been, so ask before repeating
   one that matters.
 - A 4xx or 5xx from the API is normally free. The answer says what was charged.
 - The costs you are shown are what the seller's own answers said. If the user wants to check them, the web app

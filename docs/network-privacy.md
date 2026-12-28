@@ -102,7 +102,8 @@ The first request to a host is the slow one: 7 to 13 seconds in our runs from a 
 the name lookup and the TLS connection both go over the mixnet too. A paid call is the wrong request to spend
 on that. It is signed with a time the gate stops accepting after a minute, and it is never repeated. So the
 agent console and the agent demo first ask the seller's free `/nf/whoami`, for up to a minute or two, and sign
-nothing until it answers. If it never does, nothing was sent that could be charged for.
+nothing until it answers. If it never does, nothing was sent that could be charged for. The console then reads what
+the seller sells at `/nf/info`, also free and also through the mixnet, and sends the cheapest example it finds there.
 
 Some exits do not work. In 2 of the 24 tunnels we brought up while measuring this, the exit gateway accepted the
 connection and then sent nothing back at all, and from the outside that looks like a tunnel that is up. So before the

@@ -60,7 +60,7 @@ export function createServer(agent: Agent): McpServer {
     {
       title: "Call a paid API",
       description:
-        "Sends one request to an API you are approved for, and pays for it from the budget. Sent once and never repeated. Do not send keys or anything the seller should not see.",
+        "Sends one request to an API you are approved for, and pays for it from the budget. Never repeated once it may have been charged. Do not send keys or anything the seller should not see.",
       inputSchema: z.object({
         api: API,
         path: z.string().describe("The path and query on that API, such as /v1/search?q=weather"),
