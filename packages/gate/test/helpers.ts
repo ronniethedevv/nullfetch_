@@ -70,7 +70,9 @@ export function fakeSource(sessions: SessionRecord[]) {
 }
 
 export function makeClient(
-  options: { now: () => number; key?: string; origin?: string } = { now: () => 1_700_000_000 },
+  options: { now: () => number; key?: string; origin?: string; fetch?: typeof globalThis.fetch } = {
+    now: () => 1_700_000_000,
+  },
 ): NullFetchClient {
   return createNullFetchClient({
     session: `7:${options.key ?? SESSION_KEY}`,
@@ -78,6 +80,7 @@ export function makeClient(
     chainId: CHAIN_ID,
     vault: VAULT,
     now: options.now,
+    ...(options.fetch && { fetch: options.fetch }),
   });
 }
 

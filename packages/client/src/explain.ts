@@ -17,7 +17,7 @@ export const GATE_ERROR_HELP: Readonly<Record<GateErrorCode, string>> = {
   session_expired: "This session has expired. Open a new one.",
   unknown_session:
     "The seller does not know this session. Check the id in the session string, and that this seller settles against the same vault the app was approved on.",
-  stale_request: `The seller refused the timestamp. This machine's clock is more than ${MAX_CLOCK_SKEW_SECONDS} seconds ahead of the seller's, or more than ${MAX_REQUEST_AGE_SECONDS} seconds behind it.`,
+  stale_request: `The seller refused the timestamp. This machine's clock is more than ${MAX_CLOCK_SKEW_SECONDS} seconds ahead of the seller's, or more than ${MAX_REQUEST_AGE_SECONDS} seconds behind it. Set the clock right and try again.`,
   replay: "That request was already sent. Each signed request can be used once, and the seller remembers the nonce.",
   bad_signature: "The signature did not match. Check the session string and the origin.",
   route_not_served: "This seller does not sell that method and path. Nothing was charged.",

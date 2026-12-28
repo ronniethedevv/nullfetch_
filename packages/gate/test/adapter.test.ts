@@ -125,6 +125,30 @@ describe("the Node handler", () => {
     expect(await response.json()).toEqual({ error: "payload_too_large" });
   });
 
+  // Over real HTTP, because the time the client goes by is the one Node puts on the refusal.
+  it.each([8, -70, 7 * 3600])("serves and meters once a caller whose clock is %i seconds off", async (off) => {
+    const port = await openPort();
+    const gate = await gateFor(port.url);
+    port.use(gate);
+    const sent: number[] = [];
+    const client = makeClient({
+      now: () => Math.floor(Date.now() / 1000) + off,
+      origin: port.url,
+      fetch: async (url, init) => {
+        const answer = await fetch(url, init);
+        sent.push(answer.status);
+        return answer;
+      },
+    });
+
+    for (const body of ['{"id":1}', '{"id":2}']) {
+      const response = await client.fetch("/rpc", { method: "POST", body });
+      expect(await response.json()).toEqual({ result: "0x1" });
+    }
+    expect(sent).toEqual([401, 200, 200]);
+    expect(gate.ledger.usageOf(7n).unsettled).toBe(PRICE * 2n);
+  });
+
   it("meters a served call, so the gate's books move", async () => {
     const port = await openPort();
     const gate = await gateFor(port.url);

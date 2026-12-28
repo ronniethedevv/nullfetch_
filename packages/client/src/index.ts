@@ -196,8 +196,10 @@ export interface NullFetchClient {
   /**
    * Signs and sends one request, to a whole URL or to a path on the seller, such as `/v1/search`.
    *
-   * Never retries, and hands a redirect back rather than following it: either would be another paid
-   * call, and that is the caller's to make.
+   * Never repeats a call that may have been served, and hands a redirect back rather than following it: either
+   * would be another paid call, and that is the caller's to make. One refusal is answered here. When the seller
+   * turns a call away because this machine's clock is wrong, nothing was served, so the call is signed again by
+   * the seller's clock and sent once more. The calls after it start out right.
    */
   fetch(url: string | URL, init?: NullFetchRequestInit): Promise<Response>;
   /**
@@ -223,6 +225,14 @@ export interface NullFetchClient {
 
 const DEFAULT_ROUTED_TIMEOUT_MS = 60_000;
 
+/**
+ * How far a seller's clock can be from this machine's and still be believed.
+ *
+ * Someone who set the time by hand in the wrong time zone is hours out. Past a day, it is not a clock that needs
+ * a correction but a machine that does.
+ */
+const MOST_CLOCK_ERROR_SECONDS = 86_400;
+
 export function createNullFetchClient(options: NullFetchClientOptions): NullFetchClient {
   const { sessionId, signer, address } = resolveIdentity(options);
   const origin = sellerOrigin(options.origin);
@@ -231,6 +241,8 @@ export function createNullFetchClient(options: NullFetchClientOptions): NullFetc
   const timeoutMs = options.timeoutMs ?? (routed ? DEFAULT_ROUTED_TIMEOUT_MS : undefined);
   const now = options.now ?? (() => Math.floor(Date.now() / 1000));
   const nonce = options.nonce ?? randomNonce;
+  /** Seconds to add to this machine's clock to get the seller's. Learnt from the seller, and only when it refuses. */
+  let clockError = 0;
   /** What was signed for each answer, for as long as the caller holds on to it. */
   const asked = new WeakMap<Response, SignedRequest>();
 
@@ -262,7 +274,7 @@ export function createNullFetchClient(options: NullFetchClientOptions): NullFetc
       path: target.path,
       contentType: canonicalContentType(headers),
       bodyHash: hashBody(init.body),
-      ts: BigInt(now()),
+      ts: BigInt(now() + clockError),
       nonce: nonceToBytes32(nonce()),
     };
 
@@ -296,35 +308,44 @@ export function createNullFetchClient(options: NullFetchClientOptions): NullFetc
     };
   }
 
+  async function sendOnce(url: string | URL, init: NullFetchRequestInit): Promise<Response> {
+    const signed = await sign(url, init);
+    const signal = combineSignals(init.signal, timeoutMs);
+
+    // Only these reach the network. `redirect: "manual"` because the signature covers one address:
+    // sent on to the next, it would be refused there, and the caller would see that refusal in
+    // place of where the API had pointed them.
+    const request: RequestInit = {
+      method: signed.method,
+      headers: signed.headers,
+      redirect: "manual",
+    };
+    if (init.body !== null && init.body !== undefined) {
+      request.body = init.body as BodyInit;
+    }
+    if (signal !== undefined) {
+      request.signal = signal;
+    }
+
+    // One attempt. A timeout or an abort does not cancel a request already in the mixnet, so the
+    // gate may still have served and metered it; retrying here would charge the buyer twice.
+    const response = await fetchImpl(signed.url, request);
+    asked.set(response, signed);
+    return response;
+  }
+
   return {
     sessionId,
     address,
     origin,
     sign,
     async fetch(url, init = {}) {
-      const signed = await sign(url, init);
-      const signal = combineSignals(init.signal, timeoutMs);
-
-      // Only these reach the network. `redirect: "manual"` because the signature covers one address:
-      // sent on to the next, it would be refused there, and the caller would see that refusal in
-      // place of where the API had pointed them.
-      const request: RequestInit = {
-        method: signed.method,
-        headers: signed.headers,
-        redirect: "manual",
-      };
-      if (init.body !== null && init.body !== undefined) {
-        request.body = init.body as BodyInit;
-      }
-      if (signal !== undefined) {
-        request.signal = signal;
-      }
-
-      // One attempt. A timeout or an abort does not cancel a request already in the mixnet, so the
-      // gate may still have served and metered it; retrying here would charge the buyer twice.
-      const response = await fetchImpl(signed.url, request);
-      asked.set(response, signed);
-      return response;
+      const response = await sendOnce(url, init);
+      const learnt = await clockErrorBy(response, now);
+      if (learnt === undefined || learnt === clockError) return response;
+      clockError = learnt;
+      await response.body?.cancel();
+      return sendOnce(url, init);
     },
     async receipt(response, body) {
       const signed = asked.get(response);
@@ -424,6 +445,29 @@ function resolveIdentity(options: NullFetchClientOptions): {
     signer,
     address: typeof maybeAddress === "string" ? (maybeAddress as Address) : undefined,
   };
+}
+
+/**
+ * How far this machine's clock is from the seller's, if that is why the seller turned the call away.
+ *
+ * Only for a refusal by the gate itself, which is free: an answer from the API behind it says what it cost, and a
+ * refusal does not. The `Date` was written before the answer travelled, so what comes out is a little behind the
+ * seller's clock and never ahead of it, and behind is the side a gate allows more on.
+ *
+ * A seller that lies about the time gets a request signed for that time, for itself alone. It counts the calls
+ * anyway, so there is nothing in it for the seller.
+ */
+async function clockErrorBy(response: Response, now: () => number): Promise<number | undefined> {
+  if (response.status !== 401 || response.headers.has(CHARGED_HEADER)) return undefined;
+  const sellersTime = Date.parse(response.headers.get("date") ?? "") / 1000;
+  const difference = Math.floor(sellersTime) - now();
+  if (!(Math.abs(difference) <= MOST_CLOCK_ERROR_SECONDS)) return undefined;
+  // From a copy, so that the caller can still read the answer if this is not the refusal it looks like.
+  const body: unknown = await response
+    .clone()
+    .json()
+    .catch(() => undefined);
+  return (body as { error?: unknown } | null | undefined)?.error === "stale_request" ? difference : undefined;
 }
 
 function defaultFetch(): typeof globalThis.fetch {

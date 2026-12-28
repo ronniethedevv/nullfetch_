@@ -347,3 +347,118 @@ describe("what a call cost", () => {
     expect(unitsCharged(answer("1".repeat(10)), "/v1/a")).toBeUndefined();
   });
 });
+
+describe("a clock that is wrong", () => {
+  const SELLERS_TIME = 1_700_000_000;
+  /** A gate as far as time goes: it refuses what a real one refuses, and says what its own clock reads. */
+  function gate(answer: () => Response = () => new Response("{}", { headers: { "x-nf-charged": "1" } })) {
+    const stamps: number[] = [];
+    const nonces: unknown[] = [];
+    const impl = (async (_url: string | URL | Request, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      const ts = Number(headers.get(NF_HEADERS.ts));
+      stamps.push(ts - SELLERS_TIME);
+      nonces.push(headers.get(NF_HEADERS.nonce));
+      return ts > SELLERS_TIME + 5 || SELLERS_TIME - ts > 60 ? refusal() : answer();
+    }) as typeof globalThis.fetch;
+    return { impl, stamps, nonces };
+  }
+  const refusal = (headers: Record<string, string> = { date: new Date(SELLERS_TIME * 1000).toUTCString() }) =>
+    new Response('{"error":"stale_request"}', { status: 401, headers });
+  const paying = (off: number, fetch: typeof globalThis.fetch) =>
+    createNullFetchClient({
+      session: `7:${KEY}`,
+      origin: ORIGIN,
+      chainId: 97,
+      vault: VAULT,
+      fetch,
+      now: () => SELLERS_TIME + off,
+    });
+
+  for (const [name, off] of [
+    ["8 seconds fast", 8],
+    ["70 seconds slow", -70],
+    ["in the wrong time zone", 7 * 3600],
+  ] as const) {
+    it(`is put right by the seller's own, when it is ${name}`, async () => {
+      const { impl, stamps, nonces } = gate();
+      const client = paying(off, impl);
+      expect((await client.fetch("/v1")).status).toBe(200);
+      expect(stamps).toEqual([off, 0]);
+      expect(nonces[0]).not.toBe(nonces[1]);
+      // The next one starts out right.
+      expect((await client.fetch("/v1")).status).toBe(200);
+      expect(stamps).toEqual([off, 0, 0]);
+    });
+  }
+
+  it("sends the same body again, under a signature of its own", async () => {
+    const seen: RequestInit[] = [];
+    const { impl } = gate();
+    const client = paying(30, (async (url: string, init?: RequestInit) => {
+      seen.push(init ?? {});
+      return impl(url, init);
+    }) as typeof globalThis.fetch);
+    await client.fetch("/v1", { method: "POST", body: '{"q":"cats"}' });
+    expect(seen.map(({ body }) => body)).toEqual(['{"q":"cats"}', '{"q":"cats"}']);
+    const signatures = seen.map(({ headers }) => new Headers(headers).get(NF_HEADERS.sig));
+    expect(signatures[0]).not.toBe(signatures[1]);
+  });
+
+  it("asks no more than twice, whatever the seller says", async () => {
+    let calls = 0;
+    const answer = await paying(0, (async () => {
+      calls += 1;
+      return refusal({ date: new Date((SELLERS_TIME + calls * 100) * 1000).toUTCString() });
+    }) as unknown as typeof globalThis.fetch).fetch("/v1");
+    expect(calls).toBe(2);
+    expect(await answer.json()).toEqual({ error: "stale_request" });
+  });
+
+  const leftAlone: [string, () => Response][] = [
+    ["does not say the time", () => refusal({})],
+    ["gives a time that is none", () => refusal({ date: "yesterday" })],
+    ["is more than a day away", () => refusal({ date: new Date((SELLERS_TIME + 90_000) * 1000).toUTCString() })],
+    ["agrees about the time", () => refusal()],
+    [
+      "passed on an answer of the API behind it",
+      () => refusal({ date: new Date((SELLERS_TIME + 100) * 1000).toUTCString(), "x-nf-charged": "0" }),
+    ],
+    [
+      "refused for another reason",
+      () =>
+        new Response('{"error":"bad_signature"}', {
+          status: 401,
+          headers: { date: new Date((SELLERS_TIME + 100) * 1000).toUTCString() },
+        }),
+    ],
+  ];
+  for (const [name, answer] of leftAlone) {
+    it(`sends nothing twice when the seller ${name}`, async () => {
+      const { impl, calls } = recordingFetch(answer);
+      const response = await paying(0, impl).fetch("/v1");
+      expect(calls()).toBe(1);
+      expect(response.status).toBe(401);
+      // Still there to be read.
+      expect(await response.json()).toHaveProperty("error");
+    });
+  }
+
+  it("never repeats a call that was answered, or one that got no answer", async () => {
+    const late = { date: new Date((SELLERS_TIME + 100) * 1000).toUTCString() };
+    for (const status of [200, 402, 409, 503]) {
+      const { impl, calls } = recordingFetch(
+        () => new Response('{"error":"stale_request"}', { status, headers: late }),
+      );
+      await paying(0, impl).fetch("/v1");
+      expect(calls()).toBe(1);
+    }
+    let tries = 0;
+    const silent = (async () => {
+      tries += 1;
+      throw new Error("no answer");
+    }) as unknown as typeof globalThis.fetch;
+    await expect(paying(0, silent).fetch("/v1")).rejects.toThrow("no answer");
+    expect(tries).toBe(1);
+  });
+});
