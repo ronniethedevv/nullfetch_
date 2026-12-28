@@ -539,10 +539,14 @@ function CallCard({
   if (result === undefined) return null;
   if (result.ok) {
     return (
-      <p className="notice ok">
-        The seller served it in {result.ms} ms
-        {result.blockNumber === undefined ? "" : ` and answered with block ${result.blockNumber.toString(10)}`}.
-      </p>
+      <>
+        <p className="notice ok">
+          The seller served it in {result.ms} ms
+          {result.blockNumber === undefined ? "" : ` and answered with block ${result.blockNumber.toString(10)}`}.
+        </p>
+        <SentCall result={result} />
+        {result.answer === undefined ? null : <pre className="snippet">{result.answer}</pre>}
+      </>
     );
   }
   return (
@@ -551,6 +555,7 @@ function CallCard({
         {result.message ?? "The call failed."}
         {result.code === undefined ? "" : ` (${result.code})`}
       </p>
+      <SentCall result={result} />
       {result.unreached === true && !slowLink ? (
         <p>
           Try again with a new tunnel. If it keeps happening, your upload is probably too slow for the filler Nym's
@@ -558,6 +563,26 @@ function CallCard({
         </p>
       ) : null}
     </>
+  );
+}
+
+/** Which call it was and what it cost, since the seller chose it and not the person who pressed the button. */
+function SentCall({ result: { sent, units } }: { result: CallResult }): React.ReactElement | null {
+  if (sent === undefined) return null;
+  const cost =
+    units === undefined
+      ? ""
+      : units === 0
+        ? "It was free."
+        : `It cost ${units === 1 ? "" : `${units} times `}the seller's price per call.`;
+  return (
+    <p className="dim small">
+      Sent the seller's own example,{" "}
+      <span className="mono">
+        {sent.method} {sent.path}
+      </span>
+      : {sent.description} {cost}
+    </p>
   );
 }
 

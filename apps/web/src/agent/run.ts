@@ -1,4 +1,5 @@
-import { GATE_ERROR_HELP, createNullFetchClient, isGateErrorCode } from "@nullfetch/client";
+import { GATE_ERROR_HELP, askSite, createNullFetchClient, isGateErrorCode, unitsCharged } from "@nullfetch/client";
+import type { CallExample } from "@nullfetch/client";
 // Imported file by file rather than through `@nullfetch/nym`, whose index re-exports the Node
 // bypass detector: that pulls `node:diagnostics_channel` into a browser bundle. Types are safe to
 // take from anywhere, because they erase.
@@ -10,7 +11,7 @@ import {
   readEchoAddress,
   truncate,
 } from "../../../../packages/nym/src/source-check.ts";
-import { destinationOf } from "../../../../packages/nym/src/routable.ts";
+import { assertRoutable, destinationOf } from "../../../../packages/nym/src/routable.ts";
 import { openRoute } from "../../../../packages/nym/src/route.ts";
 import type { DirectConnection } from "../../../../packages/nym/src/detect.ts";
 import type { RoutedFlow } from "../../../../packages/nym/src/fetch.ts";
@@ -40,6 +41,12 @@ export interface CallResult {
   message?: string;
   /** The tunnel was up and no answer came through it, so nothing was signed or paid for. */
   unreached?: true;
+  /** Which of the seller's own examples was sent. */
+  sent?: Pick<CallExample, "description" | "method" | "path">;
+  /** What it cost, in prices per call, by the seller's own answer. */
+  units?: number;
+  /** The start of what the API answered, when it is text and not a block number. */
+  answer?: string;
 }
 
 export interface CallOptions {
@@ -57,8 +64,17 @@ export interface CallOptions {
 /** Finding the seller is free and is repeated when it fails. Sending is paid for, and is not. */
 export type CallStage = "finding" | "sending";
 
+/** How much of an answer is shown. It is there to be recognised, not read. */
+const MOST_ANSWER = 600;
+
+/** What a direct attempt would ask for. It is always refused, and would have been free if it ever were not. */
+const REFUSED_CALL: Pick<CallExample, "method" | "path" | "headers" | "body"> = { method: "GET", path: "/nf/info" };
+
 /**
- * One signed `eth_blockNumber` through the gate.
+ * One of the seller's own example calls, signed and sent through the gate.
+ *
+ * The seller says what it sells, so this works at any of them: the page knows no API of its own. The cheapest example
+ * is the one, because this is a test and somebody pays for it.
  *
  * The client is built per call rather than kept, because the session string can change between
  * calls and nothing in this page holds it any longer than it has to.
@@ -76,36 +92,62 @@ export async function sendTestCall(options: CallOptions): Promise<CallResult> {
     routed: options.route === "nym",
   });
 
-  const url = `${options.origin.replace(/\/$/, "")}/rpc`;
-
   try {
+    let call = REFUSED_CALL;
+    let sent: CallResult["sent"];
     if (options.route === "nym") {
+      assertRoutable(options.origin);
       options.onStage?.("finding");
       await openRoute(options.fetchImpl, options.origin);
+      const info = await askSite(client.origin, { fetch: options.fetchImpl });
+      const example = info?.examples.toSorted((one, other) => one.units - other.units)[0];
+      if (example === undefined) return { ok: false, ms: now() - started, message: nothingToSend(info !== undefined) };
+      call = example;
+      sent = { description: example.description, method: example.method, path: example.path };
     }
     options.onStage?.("sending");
     started = now();
-    const response = await client.fetch(url, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_blockNumber", params: [] }),
+    const response = await client.fetch(call.path, {
+      method: call.method,
+      ...(call.headers === undefined ? {} : { headers: call.headers }),
+      ...(call.body === undefined ? {} : { body: call.body }),
     });
     const ms = now() - started;
-    const body: unknown = await response.json().catch(() => undefined);
+    const text = await response.text().catch(() => "");
+    const units = unitsCharged(response, new URL(call.path, client.origin).pathname);
+    const about = { status: response.status, ms, ...(sent && { sent }), ...(units !== undefined && { units }) };
 
-    if (!response.ok) {
-      return { ok: false, status: response.status, ms, ...gateError(response.status, body) };
+    if (!response.ok) return { ok: false, ...about, ...gateError(response.status, parsed(text)) };
+
+    const result = (parsed(text) as { result?: unknown } | null | undefined)?.result;
+    if (call.body?.includes("eth_blockNumber") && typeof result === "string" && /^0x[0-9a-fA-F]+$/.test(result)) {
+      return { ok: true, ...about, blockNumber: BigInt(result) };
     }
-
-    const result = (body as { result?: unknown } | undefined)?.result;
-    const call: CallResult = { ok: true, status: response.status, ms };
-    if (typeof result === "string" && /^0x[0-9a-fA-F]+$/.test(result)) call.blockNumber = BigInt(result);
-    return call;
+    const readable = /json|text|xml/i.test(response.headers.get("content-type") ?? "");
+    return { ok: true, ...about, ...(readable && text !== "" && { answer: shortened(text) }) };
   } catch (error) {
     const failed: CallResult = { ok: false, ms: now() - started, message: callFailure(error, options.route) };
     if (isNymError(error, "seller_not_reached")) failed.unreached = true;
     return failed;
   }
+}
+
+function nothingToSend(isGate: boolean): string {
+  return isGate
+    ? "This seller has published no example call, so there is nothing to test with. Nothing was sent or charged."
+    : "This address did not say what it sells. Try again, and if it goes on, it may not be a NullFetch seller. Nothing was sent or charged.";
+}
+
+function parsed(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+function shortened(text: string): string {
+  return text.length <= MOST_ANSWER ? text : `${text.slice(0, MOST_ANSWER).replace(/\p{Cs}$/u, "")}…`;
 }
 
 /**
