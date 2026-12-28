@@ -184,8 +184,7 @@ export async function runAgent(run: RunOptions): Promise<AgentResult> {
  * gateway. Both happen after `enterAppPhase()`, so a detector that was not told about them reports
  * the report's own comparison leg as a bypass and fails the run. That is what used to happen: the
  * list held the relayer alone, so `npm run agent --route nym` could never pass its own check,
- * whatever the tunnel did. `packages/nym/src/smoke.ts` has always declared these; the two callers
- * of the same detector disagreed, and this one was wrong.
+ * whatever the tunnel did.
  */
 function declaredDirect(): Array<{ host: string; reason: string }> {
   return [

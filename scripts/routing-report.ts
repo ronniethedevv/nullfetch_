@@ -56,6 +56,7 @@ function purposeOf(url: URL): string {
   if (url.host === HOSTS.list && url.pathname === SITE_REPORT_PATH) return "Get the list of confirmed sellers";
   if (url.host === HOSTS.seller && url.pathname === INFO_PATH) return "Read the seller's prices";
   if (url.host === HOSTS.seller && url.pathname === "/nf/whoami") return "Open the way to the seller";
+  if (url.host === HOSTS.seller && url.pathname.startsWith("/nf/receipt/")) return "Fetch the seller's signed receipt";
   if (url.host === HOSTS.seller) return "Pay for an API call";
   return "Other";
 }
