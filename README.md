@@ -743,8 +743,8 @@ start the demo seller with `npm run dev:demo-rpc` and the agent with
 
 ## Prior work
 
-NullFetch v1 (github.com/ronniethedevv/nullfetch) was built for Zama's Builder Program
-Season 3 on Sepolia. It verified encrypted API keys with on-chain attestations. This version is a
+NullFetch v1 (github.com/ronniethedevv/nullfetch) was built for the Zama Developer Program,
+Season 3, on Sepolia. It verified encrypted API keys with on-chain attestations. This version is a
 new codebase written during the hackathon: the vault contract with encrypted balances and
 set-asides, signed sessions, encrypted batch settlement, the gate and client packages, Nym routing
 with the Routing Report, and the web app.
